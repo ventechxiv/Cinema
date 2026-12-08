@@ -88,7 +88,7 @@ snapping, undo/redo; presets; saved per territory/ward/plot/room; no D3D leaks a
 | Screens stay when the game UI is hidden or in group pose | Verified working in game (2026-12-07) |
 | Frame-time cost with 4 mirrored screens | Tested in game: 33.44 ms at the 30 FPS cap while capturing with 4 screens (no measurable cost at that cap) |
 
-## Phase 4 — Multiplayer streaming · *In development* (milestone 1 of 3 verified in game on one PC, 2026-12-07; milestone 2 verified in game on one PC 2026-12-07 after the A52 frame-rate fix; two-PC and internet test is M3)
+## Phase 4 — Multiplayer streaming · *In development* (milestone 1 of 3 verified in game on one PC, 2026-12-07; milestone 2 verified in game on one PC 2026-12-07 after the A52 frame-rate fix; milestone 3 (invites, hosting at home) built and released for testing 2026-12-07, internet test pending)
 
 Acceptance: while the region editor is open, viewers keep receiving the previous crop (the uncropped
 source is only ever shown locally).
@@ -126,7 +126,10 @@ a VPN, if you use one, must not carry the server's traffic; check the ISP does n
 | Reconnection after a 10 s network drop | Tested (probe with the local server stopped 10–14 s while live and watching: recovers by itself; A47 fixed). Verified working in game on one PC (user, 2026-12-07: server stopped 10 s, back by itself 7 s after restart). Over a real network: M3 |
 | Latency < 500 ms | Tested on one PC (probe, game closed: hardware medians 70 / 58 ms, max 98 ms; software 43 / 61 ms. Runs made alongside the running game: 81–500 ms, AUDIT A50). In game and two PCs: pending |
 | A/V offset < 80 ms, clap test ≤ 40 ms | In development (in game by ear: in step, user 2026-12-07; measured on two PCs in M3) |
-| Two PCs, 5 viewers without extra upload | Not started (M3) |
+| Two PCs, 5 viewers without extra upload | Not started (M3: needs the friend test over the internet) |
+| Invite codes: watch-only token for one room, made on the host's PC (name, 6 h / 1 day / 7 days), pasted on the Watch tab; checked before use (room, no publish rights, expiry, wss:// or local address only) | Tested (19 unit tests). Joining through an invite over the public address: not yet checked |
+| Hosting on the broadcaster's PC (`tools/hosting`): own keys, Caddy TLS, DuckDNS, UPnP forwards only while running, firewall rules for two programs | Tested on the dev PC (certificate obtained, public address answers, token-less requests refused; AUDIT A53–A57) |
+| Testing release through a custom Dalamud repo (v0.1.0.0) | Released 2026-12-07 |
 
 ## Phase 5 — Rooms and permissions · *Not started*
 

@@ -4,7 +4,7 @@
 
 | Suite | Command | Covers |
 |---|---|---|
-| Unit (199 tests) | `dotnet test tests/Cinema.Tests` | IPC framing round-trips, hostile payloads (bad lengths, unknown types, path-like ids, foreign texture names, NaN stats), token checks, region clamping, quality presets, CaptureController (consent gate, source selection, lifecycle, generations, stop reasons, disconnect, live options), audio mixer (prime, underrun, resync, clipping, gain/mute, meters, stereo order, concurrency), audio resolution, mic-consent rules, hostile audio messages, world-screen geometry (corners, facing, projection, angle wrap, snapping, sanitising), layout undo/redo (one step per drag, depth cap, limits), per-location storage and keys, dev tokens (claims, signature), server/room/name checks, LiveController (consent, capture tie, stale ids, companion loss), protocol v3 live/watch messages incl. hostile values, hardware-encoder switch (old messages default to on), H.264 NAL scan and SPS/PPS prepend, view matrix with a zeroed 4th column (A51), frame pacer (A52) |
+| Unit (218 tests) | `dotnet test tests/Cinema.Tests` | IPC framing round-trips, hostile payloads (bad lengths, unknown types, path-like ids, foreign texture names, NaN stats), token checks, region clamping, quality presets, CaptureController (consent gate, source selection, lifecycle, generations, stop reasons, disconnect, live options), audio mixer (prime, underrun, resync, clipping, gain/mute, meters, stereo order, concurrency), audio resolution, mic-consent rules, hostile audio messages, world-screen geometry (corners, facing, projection, angle wrap, snapping, sanitising), layout undo/redo (one step per drag, depth cap, limits), per-location storage and keys, dev tokens (claims, signature), server/room/name checks, LiveController (consent, capture tie, stale ids, companion loss), protocol v3 live/watch messages incl. hostile values, hardware-encoder switch (old messages default to on), H.264 NAL scan and SPS/PPS prepend, view matrix with a zeroed 4th column (A51), frame pacer (A52), invite codes (A53–A54) |
 | Capture probe | see below | Launched exactly like the plugin (shared pipe + launch code, apphost on the XIVLauncher runtime): process name, runtime, + real GPU: handshake, enumeration, monitor capture, FPS cap, non-blank frames, live region change, stats, stop, window capture, region apply/lift on a still window, audio (app list, one-app capture level, live volume and mute, desktop mode excludes the parent tree, mic on/off live, A/V timestamps, no levels after stop), auto-stop on window close, live (with a server URL: refused without its capture, go live, watch on the same companion, picture detail, sound track, viewer count, broadcast crop, capture stop ends the broadcast, leave, encoder named, screen-to-viewer latency with a switching window, a second broadcast with hardware encoding off), shutdown |
 
 ```powershell
@@ -26,6 +26,11 @@ An optional fourth argument watches for that many seconds instead of 4 (the comp
 and decoder stats every 5 s). For the latency check the probe shows a 240 px window in the main
 monitor's top-left corner that switches between two greys about once a second (no fast flashing)
 and times each change until the watched picture shows it.
+
+**Hosting test (M3):** with `Start-CinemaServer.ps1` running, set `$env:CINEMA_PROBE_KEYS` to the
+server's `livekit-keys.yaml` and add a fifth argument, the public address
+(`… ws://127.0.0.1:7880 4 wss://<name>.duckdns.org`). The probe broadcasts on this PC's address and
+watches through an invite code for the public one, the way a guest joins.
 
 **Run the probe with the game closed** (it shows a test window and Paint, plays a tone and opens the
 microphone, and it competes with the game for the GPU) and **with something moving on the main

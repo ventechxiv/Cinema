@@ -18,8 +18,49 @@ internal sealed partial class MainWindow
     private string? liveMessage;
     private string? watchMessage;
     private bool showSecret;
+    private string inviteGuest = "";
+    private string? inviteMessage;
+    private bool inviteMessageIsError;
+    private string? serverMessage;
+
+    private static readonly (string Label, double Hours)[] InviteLifetimes = [("6 hours", 6), ("1 day", 24), ("7 days", 168)];
 
     private string DisplayName => LiveText.IsDisplayName(config.LiveDisplayName) ? config.LiveDisplayName : DefaultDisplayName;
+
+    /// <summary>The address put into invites: the public one if set, otherwise the one this PC uses.</summary>
+    private string InviteServerUrl => config.LiveInviteUrl.Trim().Length > 0 ? config.LiveInviteUrl.Trim() : config.LiveServerUrl;
+
+    /// <summary>Folder where tools/hosting/Install-CinemaServer.ps1 keeps this PC's server keys and name.</summary>
+    private static string LocalServerFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CinemaServer");
+
+    /// <summary>
+    /// Fills in the server set up on this PC by the hosting scripts: this PC connects over loopback, guests
+    /// get the public wss:// name in their invites. The keys are read from that private folder.
+    /// </summary>
+    private string? UseThisPcServer()
+    {
+        try
+        {
+            var keysFile = Path.Combine(LocalServerFolder, "livekit-keys.yaml");
+            var domainFile = Path.Combine(LocalServerFolder, "duckdns-domain.txt");
+            if (!File.Exists(keysFile) || !File.Exists(domainFile)) return "No Cinema server is set up on this PC (see SELF_HOSTING.md).";
+            var line = File.ReadLines(keysFile).FirstOrDefault(l => l.Contains(':')) ?? "";
+            var colon = line.IndexOf(':');
+            var key = colon > 0 ? line[..colon].Trim() : "";
+            var secret = colon > 0 ? line[(colon + 1)..].Trim() : "";
+            var domain = File.ReadAllText(domainFile).Trim();
+            if (key.Length == 0 || secret.Length < 32 || !domain.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') || domain.Length is 0 or > 63)
+                return "The server files on this PC look damaged; run Install-CinemaServer.ps1 again.";
+            config.LiveServerUrl = "ws://127.0.0.1:7880";
+            config.LiveInviteUrl = $"wss://{domain}.duckdns.org";
+            config.LiveApiKey = key;
+            config.LiveApiSecret = secret;
+            save();
+            return null;
+        }
+        catch (IOException e) { return "Could not read the server files: " + e.Message; }
+        catch (UnauthorizedAccessException e) { return "Could not read the server files: " + e.Message; }
+    }
 
     /// <summary>Server address and keys are filled in and well-formed.</summary>
     private bool ServerReady(out string? problem)
@@ -86,6 +127,7 @@ internal sealed partial class MainWindow
             if (ImGui.Button("■  Stop broadcast", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopLive();
             ImGui.PopStyleColor(2);
             ImGui.TextColored(Theme.Muted, "Stopping the capture also ends the broadcast.");
+            DrawInvite(live.BroadcastRoom ?? config.LiveRoom);
             return;
         }
 
@@ -112,6 +154,61 @@ internal sealed partial class MainWindow
         if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
         else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why)
             ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
+        DrawInvite(config.LiveRoom);
+    }
+
+    /// <summary>Makes a watch-only invite code for one guest and copies it (M3: friends watch without the server keys).</summary>
+    private void DrawInvite(string room)
+    {
+        ImGui.Spacing();
+        if (!ImGui.CollapsingHeader("Invite a viewer##invite")) return;
+        ImGui.TextWrapped($"Makes a code that lets one person watch room \"{room}\" on your server until it expires. "
+            + "They paste it on their Watch tab and never see your server keys.");
+
+        ImGui.SetNextItemWidth(200);
+        ImGui.InputTextWithHint("Their name##inviteGuest", "shown in the room", ref inviteGuest, LiveLimits.MaxNameLength);
+        var index = Math.Clamp(config.InviteLifetimeIndex, 0, InviteLifetimes.Length - 1);
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.BeginCombo("Valid for##inviteLife", InviteLifetimes[index].Label))
+        {
+            for (var i = 0; i < InviteLifetimes.Length; i++)
+            {
+                if (ImGui.Selectable(InviteLifetimes[i].Label, i == index))
+                {
+                    config.InviteLifetimeIndex = i;
+                    save();
+                }
+            }
+            ImGui.EndCombo();
+        }
+
+        var guest = inviteGuest.Trim();
+        var ready = ServerReady(out var problem);
+        var ok = ready && LiveText.IsRoomName(room) && LiveText.IsDisplayName(guest);
+        if (!ready) ImGui.TextColored(Theme.Muted, problem!);
+        else if (!LiveText.IsRoomName(room)) ImGui.TextColored(Theme.Muted, "Enter a room name above first.");
+
+        if (!ok) ImGui.BeginDisabled();
+        if (ImGui.Button("Copy invite to clipboard##inviteCopy"))
+        {
+            try
+            {
+                var lifetime = TimeSpan.FromHours(InviteLifetimes[index].Hours);
+                var code = InviteCode.Create(config.LiveApiKey, config.LiveApiSecret, InviteServerUrl, room, guest, lifetime, DateTimeOffset.UtcNow);
+                ImGui.SetClipboardText(code);
+                inviteMessage = $"Invite for {guest} copied, valid until {DateTimeOffset.Now.Add(lifetime):g}. Send it to them privately.";
+                inviteMessageIsError = false;
+            }
+            catch (ArgumentException e)
+            {
+                inviteMessage = e.Message;
+                inviteMessageIsError = true;
+            }
+        }
+        if (!ok) ImGui.EndDisabled();
+        if (inviteMessage is not null) ImGui.TextColored(inviteMessageIsError ? Theme.Warn : Theme.Good, inviteMessage);
+        ImGui.TextColored(Theme.Warn, "Anyone with the code can watch this room until it expires: one code per person, sent privately.");
+        ImGui.TextColored(Theme.Muted, "Two people using the same code push each other out of the room.");
     }
 
     private void DrawGoLiveModal()
@@ -212,6 +309,49 @@ internal sealed partial class MainWindow
             return;
         }
 
+        // An invite from a host: server, room and a watch-only token, no keys needed (M3).
+        if (config.WatchInvite.Length > 0)
+        {
+            if (InviteCode.TryParse(config.WatchInvite, DateTimeOffset.UtcNow, out var invite, out var inviteProblem))
+            {
+                var host = Uri.TryCreate(invite!.ServerUrl, UriKind.Absolute, out var inviteUri) ? inviteUri.Authority : "?";
+                ImGui.TextColored(Theme.Good, $"Invite: room \"{invite.Room}\" on {host}");
+                ImGui.TextColored(Theme.Muted, $"You appear as \"{invite.GuestName}\". Valid until {invite.Expires.ToLocalTime():g}.");
+                if (ImGui.Button("Join", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+                    watchMessage = Describe(live.RequestWatch(invite.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+            }
+            else
+            {
+                ImGui.TextColored(Theme.Warn, inviteProblem!);
+            }
+            if (ImGui.SmallButton("Forget this invite##forgetInvite"))
+            {
+                config.WatchInvite = "";
+                watchMessage = null;
+                save();
+            }
+            DrawWatchFooter(invited: true);
+            return;
+        }
+
+        if (ImGui.Button("Paste invite##pasteInvite", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+        {
+            var text = ImGui.GetClipboardText();
+            if (InviteCode.TryParse(text, DateTimeOffset.UtcNow, out _, out var pasteProblem))
+            {
+                config.WatchInvite = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
+                watchMessage = null;
+                save();
+            }
+            else
+            {
+                watchMessage = pasteProblem;
+            }
+        }
+        ImGui.TextColored(Theme.Muted, "Copy the invite someone sent you, then press Paste invite.");
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.Muted, "Or, on a server you run yourself (keys in Settings):");
+
         var room = config.WatchRoom;
         ImGui.SetNextItemWidth(220);
         if (ImGui.InputText("Room##watchRoom", ref room, LiveLimits.MaxRoomLength)) config.WatchRoom = room;
@@ -221,26 +361,32 @@ internal sealed partial class MainWindow
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
 
         if (!ready || !roomOk) ImGui.BeginDisabled();
-        if (ImGui.Button("Join", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+        if (ImGui.Button("Join##joinOwn", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
         {
             var token = MintToken(config.WatchRoom, publish: false);
-            var result = token is null
-                ? WatchResult.InvalidSettings
-                : live.RequestWatch(config.LiveServerUrl, token, config.WatchRoom, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted);
-            watchMessage = result switch
-            {
-                WatchResult.Sent => null,
-                WatchResult.NotConnected => "The capture companion is not connected.",
-                WatchResult.AlreadyWatching => "Already watching.",
-                _ => "The server address, keys or room name are not valid.",
-            };
+            watchMessage = token is null
+                ? Describe(WatchResult.InvalidSettings)
+                : Describe(live.RequestWatch(config.LiveServerUrl, token, config.WatchRoom, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
         }
         if (!ready || !roomOk) ImGui.EndDisabled();
+        DrawWatchFooter(invited: false);
+    }
+
+    private static string? Describe(WatchResult r) => r switch
+    {
+        WatchResult.Sent => null,
+        WatchResult.NotConnected => "The capture companion is not connected.",
+        WatchResult.AlreadyWatching => "Already watching.",
+        _ => "The server address, keys or room name are not valid.",
+    };
+
+    private void DrawWatchFooter(bool invited)
+    {
         if (watchMessage is not null) ImGui.TextColored(Theme.Warn, watchMessage);
         else if (live.WatchStatus is { State: LiveState.Failed or LiveState.Off, Detail: { } why }) ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
         ImGui.Spacing();
-        ImGui.TextWrapped("Joining sends nothing from your PC: watching only receives. Others in the room see your display name "
-            + $"(\"{DisplayName}\", set in Settings), never your character name.");
+        ImGui.TextWrapped("Joining sends nothing from your PC: watching only receives. Others in the room see "
+            + (invited ? "the name in the invite" : $"your display name (\"{DisplayName}\", set in Settings)") + ", never your character name.");
     }
 
     private void DrawWatchPicture()
@@ -260,7 +406,7 @@ internal sealed partial class MainWindow
         }
         else
         {
-            var text = !live.IsWatching ? "Enter a room and press Join."
+            var text = !live.IsWatching ? "Paste an invite, or enter a room, then press Join."
                 : live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…"
                 : r?.Error ?? "Waiting for the picture…";
             var ts = ImGui.CalcTextSize(text);
@@ -309,10 +455,23 @@ internal sealed partial class MainWindow
             // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
             config.LiveApiKey = "devkey";
             config.LiveApiSecret = "secret";
+            config.LiveInviteUrl = "";
             if (config.LiveServerUrl.Length == 0) config.LiveServerUrl = "ws://127.0.0.1:7880";
             save();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses.");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Use this PC's Cinema server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's Cinema server.";
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
+        if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
+
+        var inviteUrl = config.LiveInviteUrl;
+        ImGui.SetNextItemWidth(300);
+        if (ImGui.InputTextWithHint("Address for invites##liveInviteUrl", "same as the server address", ref inviteUrl, LiveLimits.MaxUrlLength)) config.LiveInviteUrl = inviteUrl.Trim();
+        if (ImGui.IsItemDeactivatedAfterEdit()) save();
+        if (config.LiveInviteUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveInviteUrl, out var inviteUrlProblem))
+            ImGui.TextColored(Theme.Warn, inviteUrlProblem!);
+        ImGui.TextColored(Theme.Muted, "The address guests connect to, if it differs from yours (e.g. your wss:// name when the server runs on this PC).");
         ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
         ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
 

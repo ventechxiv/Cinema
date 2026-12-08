@@ -55,6 +55,10 @@ Privacy is a requirement, not an option.
 - Test-server keys you enter are stored **unencrypted** in Cinema's settings file, and anyone with
   them can control that server. Only use keys of a test server you run yourself. Phase 5 removes the
   need for them.
+- Invites (M3) contain a watch-only pass for one room and the server's address, never the server keys.
+  Treat an invite like a ticket: whoever has it can watch until it expires. Joining with an invite
+  connects you to the server named in it, whose operator (the host) sees your IP address; only join
+  invites from people you trust. Hosting at home means guests connect to your home IP address.
 - Media goes through the server (SFU), so other participants don't get your IP address from Cinema;
   the server operator does. Cinema does not record; viewers could still record their own screen.
 

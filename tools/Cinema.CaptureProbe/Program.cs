@@ -211,8 +211,26 @@ unsafe
         var watchSeconds = args.Length > 3 && int.TryParse(args[3], out var ws) ? Math.Clamp(ws, 4, 600) : 4;
         const string room = "probe-room";
         var now = DateTimeOffset.UtcNow;
-        var pubToken = Cinema.Shared.Live.DevToken.Mint("devkey", "secret", room, "probe-broadcaster", "Probe broadcaster", true, false, now);
-        var subToken = Cinema.Shared.Live.DevToken.Mint("devkey", "secret", room, "probe-viewer", "Probe viewer", false, true, now);
+        // Keys: the dev server's unless CINEMA_PROBE_KEYS names a LiveKit keys file ("key: secret", M3 hosting).
+        var (apiKey, apiSecret) = ("devkey", "secret");
+        var keysFile = Environment.GetEnvironmentVariable("CINEMA_PROBE_KEYS");
+        if (!string.IsNullOrEmpty(keysFile))
+        {
+            var line = File.ReadLines(keysFile).First(l => l.Contains(':'));
+            (apiKey, apiSecret) = (line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim());
+        }
+        var pubToken = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-broadcaster", "Probe broadcaster", true, false, now);
+        var subToken = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-viewer", "Probe viewer", false, true, now);
+        // Optional 5th argument: the public address for invites (e.g. wss://name.duckdns.org). The viewer then
+        // joins exactly as a guest does: through an invite code, parsed, over that address.
+        var watchUrl = liveUrl;
+        if (args.Length > 4)
+        {
+            var code = Cinema.Shared.Live.InviteCode.Create(apiKey, apiSecret, args[4], room, "Probe guest", TimeSpan.FromHours(1), now);
+            var parsed = Cinema.Shared.Live.InviteCode.TryParse(code, now, out var invite, out var inviteProblem);
+            Check(parsed && invite!.ServerUrl == args[4] && invite.Room == room, $"invite code made and read back ({code.Length} chars{(parsed ? "" : ": " + inviteProblem)})");
+            if (parsed) (watchUrl, subToken) = (invite!.ServerUrl, invite.Token);
+        }
         var video = new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 30, 2500);
 
         // Refused without a matching capture session.
@@ -227,7 +245,7 @@ unsafe
         var live = ReadUntil(m => m is LiveStatus { LiveId: 2, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
         Check(live?.State == Cinema.Shared.Live.LiveState.Live, $"broadcast live in {goLive.ElapsedMilliseconds} ms ({live?.Detail ?? "no detail"})");
 
-        Write(new StartWatch(1, liveUrl, subToken, 1f, true)); // muted: the probe doesn't need to hear itself
+        Write(new StartWatch(1, watchUrl, subToken, 1f, true)); // muted: the probe doesn't need to hear itself
         var watchSurface = ReadUntil(m => m is WatchSurface { WatchId: 1 }, 15000) as WatchSurface;
         Check(watchSurface is not null, $"watching announced a surface ({watchSurface?.Width}×{watchSurface?.Height})");
         Check(watchSurface is { Width: <= 1280, Height: <= 720 }, "watched picture fits the 720p limit");
@@ -277,7 +295,7 @@ unsafe
         Write(new StartLive(3, 6, liveUrl, pubToken, video with { HardwareEncoder = false }, null, false));
         var soft = ReadUntil(m => m is LiveStatus { LiveId: 3, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
         Check(soft?.State == Cinema.Shared.Live.LiveState.Live, $"software broadcast live ({soft?.Detail ?? "no detail"})");
-        Write(new StartWatch(2, liveUrl, subToken, 1f, true));
+        Write(new StartWatch(2, watchUrl, subToken, 1f, true));
         var softSurface = ReadUntil(m => m is WatchSurface { WatchId: 2 }, 15000) as WatchSurface;
         if (softSurface is not null)
         {

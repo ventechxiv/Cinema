@@ -77,6 +77,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool WatchMuted { get; set; }
     /// <summary>Encode broadcasts on the graphics card (falls back to software on its own if it can't).</summary>
     public bool LiveHardwareEncoder { get; set; } = true;
+    /// <summary>A pasted watch invite (M3): server, room and a watch-only token, until it expires. Never the server's keys.</summary>
+    public string WatchInvite { get; set; } = "";
+    /// <summary>Address guests use (wss://…), when it differs from the one this PC connects to (ws://127.0.0.1:7880 for a server on this PC). Empty = same.</summary>
+    public string LiveInviteUrl { get; set; } = "";
+    /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
+    public int InviteLifetimeIndex { get; set; }
 
     // Privacy
     public bool IndicatorLocked { get; set; }

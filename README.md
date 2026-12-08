@@ -3,10 +3,30 @@
 Screen sharing, watch parties and virtual screens inside Final Fantasy XIV — a Dalamud plugin plus a
 small companion process. Independent of any Free Company, venue or community.
 
-> **Status: Phase 2 (local capture preview with audio).** Cinema can capture a monitor or window you
-> pick, show it live inside the game, and capture its sound (and optionally your microphone) with
-> level meters. Nothing is sent to anyone yet. Broadcasting and in-world screens are planned — see
+> **Status: testing build (Phase 4).** Capture with sound, in-world screens, and broadcasting to
+> friends who watch in their own game, over a streaming server you run yourself. See
 > [ROADMAP.md](ROADMAP.md) for exactly what is done and tested.
+
+## Install (testing)
+
+In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, add
+`https://raw.githubusercontent.com/ventechxiv/Cinema/main/repo.json` (or the combined
+`https://raw.githubusercontent.com/ventechxiv/DalamudPlugins/main/repo.json`), save, then install
+**Cinema** from the plugin installer.
+
+## Watching a friend's broadcast
+
+1. Ask them for an invite (they make it on their Broadcast tab → **Invite a viewer**). One code per
+   person; it expires after the time they chose.
+2. Copy the whole code, then in Cinema's **Watch** tab press **Paste invite**, then **Join**.
+
+Watching only receives: nothing is sent from your PC, and others see the name in the invite, never
+your character name. Their stream also shows on your world screens while you watch.
+
+## Broadcasting
+
+Needs your own streaming server (LiveKit). To host one on your own PC for friends over the internet,
+see [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## What works today
 

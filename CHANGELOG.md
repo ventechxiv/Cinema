@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.0.0 — testing build (Phase 4, milestone 3, 2026-12-07)
+
+First build released for testers through a custom Dalamud plugin repository (README → Install).
+
+- **Invites:** on the Broadcast tab, **Invite a viewer** makes a code for one friend (their name,
+  valid 6 hours, 1 day or 7 days) and copies it. They press **Paste invite** on the Watch tab and
+  **Join**: no server keys needed, and they can only watch. Codes are checked before use (right room,
+  watch-only, not expired, encrypted address unless the server is on your own network).
+- **Hosting on your own PC** for friends over the internet: scripts in `tools/hosting` set up LiveKit
+  with your own keys, a free DuckDNS name and a Let's Encrypt certificate (Caddy), and open the router
+  ports only while the server runs (SELF_HOSTING.md). Settings → **Use this PC's Cinema server** fills
+  everything in.
+- Not yet checked: joining through an invite over the internet, and the two-PC tests (latency, sound
+  in step, reconnecting, several viewers). Please report how it goes.
+- 218 unit tests. Audit A53–A58.
+
+
 ## Unreleased (Phase 4, milestone 2 — verified in game on one PC, 2026-12-07)
 
 - Broadcasts are encoded on the **graphics card** (Media Foundation hardware H.264: NVENC, AMF or

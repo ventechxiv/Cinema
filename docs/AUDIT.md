@@ -289,3 +289,24 @@ Open, not done in M2:
   (TESTING.md checklist) for now, two PCs in M3.
 - Hardware encoding tested on NVIDIA only; AMD/Intel encoders use the same Media Foundation path but
   are untested.
+
+## Phase 4 audit (streaming, milestone 3: invites and hosting at home) — 2026-12-07
+
+Scope: `InviteCode` (Cinema.Shared, new), the Watch tab's invite path and the Broadcast tab's
+**Invite a viewer**, settings **Use this PC's Cinema server** / **Address for invites**,
+`tools/hosting` (UPnP, DuckDNS, install/start/stop scripts), the probe's invite option. Server: LiveKit
+1.13.11 with its own keys behind Caddy 2.11.9 (TLS-ALPN certificate), on the broadcaster's PC.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A53 | High | Design: a guest must never receive the host's API secret, yet every viewer needs a LiveKit token. | Invites carry a **subscribe-only** token for one room (random `guest-` identity, the host's chosen name, 10 min – 7 days), signed on the host's PC; the server checks the signature. Pasted codes are checked before use: prefix, size cap (6000), complete fields, address, room match, `canPublish` must be false, not expired; whitespace from chat wrapping is dropped. | 19 unit tests (round trip, expiry, wrong room, publish rights, damaged/oversized/foreign codes, wrapped lines) |
+| A54 | Med | A pasted invite chooses the server the guest connects to, so a crafted code could send a guest's game to any address in clear text. | Invites are refused unless the address is `wss://`, or `ws://` to this PC or a private LAN address. Joining stays a button press, never automatic, and the Watch tab shows the server and room first. The invite's server learns the guest's IP address, like any server they join (PRIVACY.md). | Unit tests (scheme rules) |
+| A55 | Med | LiveKit refused its keys file ("key file others permissions must be set to 0"): it checks Unix permissions, which Windows files never satisfy. | `Start-CinemaServer.ps1` writes the keys inline into the run's config, which stays in the user-only `%LOCALAPPDATA%\CinemaServer` folder (ACL: the user only). | Server starts with its own keys; requests without a token are refused (401) |
+| A56 | Low | A VPN carrying all traffic sends the server's replies out through the VPN, so guests can't connect, and some VPN apps' split-tunnelling pickers can't open the private folder. | The start script warns when the default route is a VPN; Caddy is installed next to `livekit-server.exe` (git-ignored) rather than in the private folder, so both programs can be excluded. | Split tunnelling set up on the dev PC; server reachable through its public address |
+| A57 | Low | Router forwards left open after hosting would expose the PC's ports indefinitely. | Forwards (TCP 443, TCP 7881, UDP 7882) are added over UPnP when the server starts and removed in a `finally` block when it stops (Ctrl+C, `Stop-CinemaServer.ps1`, or either program exiting). Firewall rules allow only those ports, for those two programs. The public IP is read from the router and refused if private or CGNAT. | Start/stop runs on the dev PC |
+| A58 | Low | Release check before publishing: the DLLs carried the build folder's path (PDB location), a local path in a public download. | `PathMap` in Directory.Build.props maps the source folder to `/_/`. | Release zip rescanned: no local paths or private names |
+
+- Checked: certificate obtained from Let's Encrypt; `https://<name>.duckdns.org` answers through the
+  public IP (hairpin) and the loopback; LiveKit's `/rtc/validate` refuses a request without a token.
+- **Not yet checked:** a guest joining through an invite over the public address (in game or with the
+  probe's invite option), and the two-PC acceptance items. Released as a testing build before these.

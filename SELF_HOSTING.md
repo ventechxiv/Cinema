@@ -25,6 +25,35 @@ For a second PC on your network, bind to the LAN address instead (for example
 firewall, and enter `ws://192.168.x.y:7880` on both PCs. **Never expose a `--dev` server to the
 internet:** its keys are public.
 
+## Hosting on your own PC for friends over the internet (Phase 4 M3, testing)
+
+Scripts in `tools/hosting` set up LiveKit with **your own random keys** (not `--dev`), Caddy for
+`wss://` with a free Let's Encrypt certificate, and a free DuckDNS name. Guests get **invite codes**
+(watch-only tokens for one room, signed on your PC): they never see your keys.
+
+Before you start:
+
+- Your router must have a real public IP (no CGNAT) and UPnP on. `Update-DuckDns.ps1` reads the
+  router's address over UPnP and refuses private/CGNAT addresses.
+- A VPN that carries all your traffic breaks hosting (replies leave through the VPN). Disconnect it
+  while hosting, or exclude `livekit-server.exe` and `caddy.exe` with its split tunnelling.
+- Your home upload carries one copy of the stream per viewer (about 2.5 Mbit/s each at 720p).
+
+Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if scripts are blocked):
+
+1. Make a DuckDNS name (sign in at duckdns.org). Put the name (without `.duckdns.org`) in
+   `%LOCALAPPDATA%\CinemaServer\duckdns-domain.txt` and the account token in `duckdns-token.txt`.
+2. Get `livekit-server.exe` as above (checksum checked).
+3. From an **elevated** PowerShell (firewall rules need it), once:
+   `tools\hosting\Install-CinemaServer.ps1 -LiveKitExe <path to livekit-server.exe>`
+   This makes the keys, downloads Caddy (SHA-512 checked) and adds three inbound firewall rules
+   (group "Cinema server": TCP 443 for Caddy, TCP 7881 and UDP 7882 for LiveKit).
+4. Each time you host: `tools\hosting\Start-CinemaServer.ps1`. It updates DuckDNS, asks the router to
+   forward TCP 443, TCP 7881 and UDP 7882 to this PC **only while it runs**, and starts LiveKit and
+   Caddy. Ctrl+C stops both and removes the forwards.
+5. In Cinema → Settings → Streaming server: **Use this PC's Cinema server** (your game connects to
+   `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
+
 ## Later (Phase 5 onwards)
 
 A production setup will be a Docker Compose file with:
