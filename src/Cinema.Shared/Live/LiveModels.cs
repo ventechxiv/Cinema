@@ -1,0 +1,65 @@
+namespace Cinema.Shared.Live;
+
+/// <summary>Connection state of a broadcast or a watch session.</summary>
+public enum LiveState
+{
+    Off,
+    Connecting,
+    /// <summary>Broadcast: publishing. Watch: in the room (with or without a broadcaster to show).</summary>
+    Live,
+    Reconnecting,
+    Failed,
+}
+
+/// <summary>What the broadcaster publishes. Width/height are the largest size; the picture keeps its aspect.</summary>
+public sealed record LiveVideoSettings(int MaxWidth, int MaxHeight, int Fps, int BitrateKbps);
+
+public static class LiveLimits
+{
+    public const int MaxUrlLength = 256;
+    public const int MaxTokenLength = 4096;
+    public const int MaxRoomLength = 64;
+    public const int MaxNameLength = 32;
+    public const int MinBitrateKbps = 200;
+    public const int MaxBitrateKbps = 20_000;
+    public const int MaxViewers = 10_000;
+}
+
+/// <summary>Checks for user-typed server addresses and names. Everything is also re-checked in the companion.</summary>
+public static class LiveText
+{
+    /// <summary>A LiveKit server URL: ws:// or wss://, a host, optional port/path, no user info, query or fragment.</summary>
+    public static bool IsServerUrl(string? url, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(url)) { problem = "Enter the server address."; return false; }
+        if (url.Length > LiveLimits.MaxUrlLength) { problem = "The server address is too long."; return false; }
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) { problem = "That is not a valid address."; return false; }
+        if (uri.Scheme is not ("ws" or "wss")) { problem = "The address must start with ws:// or wss://."; return false; }
+        if (string.IsNullOrEmpty(uri.Host)) { problem = "The address has no host."; return false; }
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+        { problem = "Remove anything after the host and path (no user name, ? or #)."; return false; }
+        return true;
+    }
+
+    /// <summary>True for addresses that only reach this PC (ws:// is fine there; elsewhere wss:// is advised).</summary>
+    public static bool IsLocal(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.IsLoopback || uri.Host == "localhost");
+
+    /// <summary>Room names: letters, digits, space, dash, underscore; 1–64 characters.</summary>
+    public static bool IsRoomName(string? room) =>
+        room is { Length: > 0 and <= LiveLimits.MaxRoomLength } && room == room.Trim()
+        && room.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_');
+
+    /// <summary>Status text for the plugin: control characters removed, at most 200 characters (IPC strings are capped).</summary>
+    public static string? ShortDetail(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var clean = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        return clean.Length <= 200 ? clean : clean[..199] + "…";
+    }
+
+    /// <summary>Display names shown to others: printable, 1–32 characters.</summary>
+    public static bool IsDisplayName(string? name) =>
+        name is { Length: > 0 and <= LiveLimits.MaxNameLength } && name == name.Trim() && !name.Any(char.IsControl);
+}

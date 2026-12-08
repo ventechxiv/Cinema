@@ -1,0 +1,93 @@
+using System.Runtime.InteropServices;
+using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
+using Win32 = TerraFX.Interop.Windows.Windows;
+using Windows.Graphics.DirectX.Direct3D11;
+using static TerraFX.Interop.DirectX.DirectX;
+
+namespace Cinema.Capture;
+
+/// <summary>A D3D11 device on the same adapter as the game (so shared textures open without a cross-adapter copy).</summary>
+internal sealed unsafe class D3DContext : IDisposable
+{
+    public ID3D11Device* Device { get; private set; }
+    public ID3D11DeviceContext* Context { get; private set; }
+    public IDirect3DDevice WinRtDevice { get; }
+    public string AdapterName { get; }
+
+    /// <summary>Serializes use of the immediate context (it is not thread-safe).</summary>
+    public object Gate { get; } = new();
+
+    public D3DContext(long adapterLuid)
+    {
+        IDXGIAdapter1* adapter = FindAdapter(adapterLuid, out var name);
+        AdapterName = name;
+        try
+        {
+            ID3D11Device* device;
+            ID3D11DeviceContext* context;
+            var levels = stackalloc D3D_FEATURE_LEVEL[] { D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0 };
+            var flags = (uint)D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+            var hr = D3D11CreateDevice(
+                (IDXGIAdapter*)adapter,
+                adapter is null ? D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE.NULL, flags, levels, 2, D3D11.D3D11_SDK_VERSION, &device, null, &context);
+            Marshal.ThrowExceptionForHR(hr);
+            Device = device;
+            Context = context;
+        }
+        finally
+        {
+            if (adapter is not null) adapter->Release();
+        }
+
+        // Multithread protection: WGC's free-threaded frame pool and our IPC thread both touch the device.
+        ID3D11Multithread* mt;
+        if (Device->QueryInterface(Win32.__uuidof<ID3D11Multithread>(), (void**)&mt) >= 0)
+        {
+            mt->SetMultithreadProtected(BOOL.TRUE);
+            mt->Release();
+        }
+
+        WinRtDevice = GraphicsInterop.CreateWinRtDevice(Device);
+    }
+
+    private static IDXGIAdapter1* FindAdapter(long luid, out string name)
+    {
+        name = "default adapter";
+        if (luid == 0) return null;
+        IDXGIFactory1* factory;
+        if (CreateDXGIFactory1(Win32.__uuidof<IDXGIFactory1>(), (void**)&factory) < 0) return null;
+        try
+        {
+            IDXGIAdapter1* adapter;
+            for (uint i = 0; factory->EnumAdapters1(i, &adapter) >= 0; i++)
+            {
+                DXGI_ADAPTER_DESC1 desc;
+                if (adapter->GetDesc1(&desc) >= 0)
+                {
+                    var thisLuid = ((long)desc.AdapterLuid.HighPart << 32) | desc.AdapterLuid.LowPart;
+                    if (thisLuid == luid)
+                    {
+                        name = new string(&desc.Description.e0).TrimEnd('\0');
+                        return adapter;
+                    }
+                }
+                adapter->Release();
+            }
+        }
+        finally
+        {
+            factory->Release();
+        }
+        Log.Warn("Game adapter LUID not found; using the default adapter.");
+        return null;
+    }
+
+    public void Dispose()
+    {
+        (WinRtDevice as IDisposable)?.Dispose();
+        if (Context is not null) { Context->ClearState(); Context->Flush(); Context->Release(); Context = null; }
+        if (Device is not null) { Device->Release(); Device = null; }
+    }
+}

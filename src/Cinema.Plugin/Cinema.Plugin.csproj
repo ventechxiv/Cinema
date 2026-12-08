@@ -1,0 +1,33 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <AssemblyName>Cinema</AssemblyName>
+    <RootNamespace>Cinema.Plugin</RootNamespace>
+    <Description>Screen sharing, synchronized media and virtual screens inside FFXIV.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Shipped with Dalamud; used for the game's D3D11 device. -->
+    <Reference Include="TerraFX.Interop.Windows">
+      <HintPath>$(DalamudLibPath)TerraFX.Interop.Windows.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Cinema.Shared\Cinema.Shared.csproj" />
+  </ItemGroup>
+
+  <!-- Build the capture companion (different TFM, so not a ProjectReference) and ship it in capture\ next to the plugin. -->
+  <Target Name="BuildCaptureCompanion" AfterTargets="Build">
+    <MSBuild Projects="..\Cinema.Capture\Cinema.Capture.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="CaptureMainAssembly" />
+    </MSBuild>
+    <PropertyGroup>
+      <CaptureOutDir>@(CaptureMainAssembly->'%(RootDir)%(Directory)')</CaptureOutDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <CaptureFiles Include="$(CaptureOutDir)**\*.*" Exclude="$(CaptureOutDir)**\*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CaptureFiles)" DestinationFiles="@(CaptureFiles->'$(OutDir)capture\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

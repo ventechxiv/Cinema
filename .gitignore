@@ -1,0 +1,11 @@
+bin/
+obj/
+TestResults/
+*.user
+.vs/
+*.db
+*.db-*
+publish/
+
+# Local LiveKit server for development (downloaded, not committed)
+tools/livekit-server/

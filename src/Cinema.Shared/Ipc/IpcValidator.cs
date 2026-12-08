@@ -1,0 +1,138 @@
+using System.Security.Cryptography;
+using Cinema.Shared.Audio;
+using Cinema.Shared.Capture;
+using Cinema.Shared.Live;
+
+namespace Cinema.Shared.Ipc;
+
+/// <summary>Structural validation of IPC messages. Returns an error string, or null if valid.</summary>
+public static class IpcValidator
+{
+    public static string? Validate(IpcMessage message) => message switch
+    {
+        Hello h => h.ProtocolVersion <= 0 ? "protocolVersion"
+            : !IsToken(h.Token) ? "token"
+            : h.ProcessId <= 0 ? "processId" : null,
+        Welcome w => w.ProtocolVersion <= 0 ? "protocolVersion" : null,
+        SourceList s => ValidateSources(s.Sources),
+        StartCapture s => s.SessionId <= 0 ? "sessionId" : !IsSourceId(s.SourceId) ? "sourceId" : ValidateOptions(s.Options),
+        UpdateCaptureOptions u => ValidateOptions(u.Options),
+        CaptureSurface c => c.SessionId <= 0 ? "sessionId" : !IsSourceId(c.SourceId) ? "sourceId"
+            : !IsTextureName(c.SharedTextureName) ? "sharedTextureName"
+            : !IsDimension(c.Width) || !IsDimension(c.Height) ? "size"
+            : c.Generation < 0 ? "generation" : null,
+        CaptureStopped c => c.SessionId is <= 0 ? "sessionId" : !Enum.IsDefined(c.Reason) ? "reason" : !IsShortOrNull(c.Detail) ? "detail" : null,
+        CaptureStats s => s.SessionId <= 0 ? "sessionId" : !IsFinite(s.SourceFps, s.DeliveredFps, s.AvgCopyMs) || s.FramesSkipped < 0 || s.FramesDropped < 0 ? "stats" : null,
+        IpcError e => !IsShort(e.Code) || !IsShortOrNull(e.Message) ? "error" : null,
+        ListSources or StopCapture or Shutdown => null,
+        ListAudioSources => null,
+        AudioSourceList a => ValidateAudioSources(a),
+        AudioLevels l => l.SessionId <= 0 ? "sessionId"
+            : !IsMeter(l.Source) || !IsMeter(l.Mic) || !IsMeter(l.Mix) ? "meter"
+            : !IsFinite(l.CaptureLatencyMs) || !double.IsFinite(l.VideoLatencyMs) || l.VideoLatencyMs is < -1_000 or > 10_000 || l.Underruns < 0 || l.Resyncs < 0 || l.ClippedSamples < 0 ? "levels" : null,
+        StartLive s => s.LiveId <= 0 ? "liveId" : s.CaptureSessionId <= 0 ? "sessionId"
+            : !IsServerUrl(s.ServerUrl) ? "serverUrl" : !DevToken.LooksLikeToken(s.AccessToken) ? "accessToken"
+            : ValidateVideo(s.Video) ?? ValidateRegion(s.Region),
+        UpdateLive u => u.LiveId <= 0 ? "liveId" : ValidateRegion(u.Region),
+        StopLive s => s.LiveId <= 0 ? "liveId" : null,
+        LiveStatus s => s.LiveId <= 0 ? "liveId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail"
+            : s.Viewers is < 0 or > LiveLimits.MaxViewers || !IsFinite(s.SentFps) || s.SentFps > 1000 ? "stats"
+            : s.Width is < 0 or > CaptureLimits.MaxDimension || s.Height is < 0 or > CaptureLimits.MaxDimension ? "size" : null,
+        StartWatch s => s.WatchId <= 0 ? "watchId" : !IsServerUrl(s.ServerUrl) ? "serverUrl"
+            : !DevToken.LooksLikeToken(s.AccessToken) ? "accessToken" : !IsVolume(s.Volume) ? "volume" : null,
+        SetWatchVolume v => v.WatchId <= 0 ? "watchId" : !IsVolume(v.Volume) ? "volume" : null,
+        StopWatch s => s.WatchId <= 0 ? "watchId" : null,
+        WatchStatus s => s.WatchId <= 0 ? "watchId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail"
+            : s.Broadcaster is { Length: > LiveLimits.MaxNameLength * 4 } ? "broadcaster" : !IsFinite(s.Fps) || s.Fps > 1000 ? "fps" : null,
+        WatchSurface w => w.WatchId <= 0 ? "watchId" : !IsTextureName(w.SharedTextureName) ? "sharedTextureName"
+            : !IsDimension(w.Width) || !IsDimension(w.Height) ? "size" : w.Generation < 0 ? "generation" : null,
+        _ => "unknown message",
+    };
+
+    private static bool IsServerUrl(string? url) => LiveText.IsServerUrl(url, out _);
+
+    private static string? ValidateVideo(LiveVideoSettings? v) =>
+        v is null ? "video"
+        : !IsDimension(v.MaxWidth) || !IsDimension(v.MaxHeight) ? "videoSize"
+        : v.Fps is < CaptureLimits.MinFps or > CaptureLimits.MaxFps ? "videoFps"
+        : v.BitrateKbps is < LiveLimits.MinBitrateKbps or > LiveLimits.MaxBitrateKbps ? "videoBitrate" : null;
+
+    private static string? ValidateRegion(CaptureRegion? r) =>
+        r is { } x && (x.X < 0 || x.Y < 0 || x.Width < CaptureLimits.MinDimension || x.Height < CaptureLimits.MinDimension
+                       || x.Width > CaptureLimits.MaxDimension || x.Height > CaptureLimits.MaxDimension) ? "region" : null;
+
+    public static string? ValidateOptions(CaptureOptions? o)
+    {
+        if (o is null) return "options";
+        if (o.MaxFps is < CaptureLimits.MinFps or > CaptureLimits.MaxFps) return "maxFps";
+        if (o.Region is { } r && (r.X < 0 || r.Y < 0 || r.Width < CaptureLimits.MinDimension || r.Height < CaptureLimits.MinDimension
+                                  || r.Width > CaptureLimits.MaxDimension || r.Height > CaptureLimits.MaxDimension))
+            return "region";
+        return ValidateAudio(o.Audio);
+    }
+
+    public static string? ValidateAudio(AudioOptions? a)
+    {
+        if (a is null) return null;
+        if (!Enum.IsDefined(a.Mode)) return "audioMode";
+        if (a.Mode == AudioCaptureMode.Application ? a.ProcessId <= 0 : a.ProcessId != 0) return "audioProcess";
+        if (!IsVolume(a.Volume) || !IsVolume(a.MicVolume)) return "audioVolume";
+        if (a.MicDeviceId is not null && !IsDeviceId(a.MicDeviceId)) return "micDevice";
+        return null;
+    }
+
+    private static string? ValidateAudioSources(AudioSourceList list)
+    {
+        if (list.Apps is null || list.Apps.Count > AudioLimits.MaxApps || list.Mics is null || list.Mics.Count > AudioLimits.MaxDevices) return "audioSources";
+        foreach (var app in list.Apps)
+            if (app is null || app.ProcessId <= 0 || !IsShort(app.ProcessName)) return "audioApp";
+        foreach (var mic in list.Mics)
+            if (mic is null || !IsDeviceId(mic.Id) || !IsShort(mic.Name)) return "audioDevice";
+        return null;
+    }
+
+    /// <summary>Windows endpoint ids look like "{0.0.1.00000000}.{guid}".</summary>
+    public static bool IsDeviceId(string? id) =>
+        id is { Length: > 0 and <= 256 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '{' or '}' or '.' or '-' or '_');
+
+    private static bool IsVolume(float v) => float.IsFinite(v) && v is >= 0f and <= AudioLimits.MaxVolume;
+
+    private static bool IsMeter(AudioMeterReading? m) =>
+        m is not null && float.IsFinite(m.PeakDb) && float.IsFinite(m.RmsDb)
+        && m.PeakDb is >= AudioLimits.FloorDb and <= 0f && m.RmsDb is >= AudioLimits.FloorDb and <= 0f;
+
+    private static string? ValidateSources(IReadOnlyList<CaptureSourceInfo>? sources)
+    {
+        if (sources is null || sources.Count > IpcConstants.MaxSources) return "sources";
+        foreach (var s in sources)
+        {
+            if (s is null || !IsSourceId(s.Id) || !Enum.IsDefined(s.Kind) || !IsShort(s.Name) || !IsShortOrNull(s.ProcessName)
+                || s.Width < 0 || s.Height < 0 || s.Width > CaptureLimits.MaxDimension * 4 || s.Height > CaptureLimits.MaxDimension * 4)
+                return "source";
+        }
+        return null;
+    }
+
+    public static bool IsSourceId(string? id) =>
+        id is { Length: > 0 and <= 64 } && (id.StartsWith("monitor:", StringComparison.Ordinal) || id.StartsWith("window:", StringComparison.Ordinal))
+        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '-' or '_');
+
+    /// <summary>Shared texture names are generated by the companion: "CinemaCapture_" + hex.</summary>
+    public static bool IsTextureName(string? name) =>
+        name is { Length: > 14 and <= 96 } && name.StartsWith("CinemaCapture_", StringComparison.Ordinal)
+        && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    public static bool IsToken(string? token) =>
+        token is { Length: IpcConstants.TokenBytes * 2 } && token.All(char.IsAsciiHexDigit);
+
+    public static bool TokensMatch(string expected, string actual) =>
+        IsToken(actual) && CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.ASCII.GetBytes(expected), System.Text.Encoding.ASCII.GetBytes(actual));
+
+    public static string NewToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(IpcConstants.TokenBytes));
+
+    private static bool IsDimension(int v) => v is >= CaptureLimits.MinDimension and <= CaptureLimits.MaxDimension;
+    private static bool IsShort(string? s) => s is { Length: > 0 and <= IpcConstants.MaxStringLength };
+    private static bool IsShortOrNull(string? s) => s is null || s.Length <= IpcConstants.MaxStringLength;
+    private static bool IsFinite(params double[] values) => values.All(v => double.IsFinite(v) && v >= 0);
+}

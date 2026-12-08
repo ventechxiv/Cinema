@@ -1,0 +1,117 @@
+using Cinema.Shared.Audio;
+using Cinema.Shared.Broadcast;
+using Cinema.Shared.Capture;
+using Cinema.Shared.Screens;
+using Dalamud.Configuration;
+
+namespace Cinema.Plugin;
+
+[Serializable]
+public sealed class RegionSetting
+{
+    public bool Enabled { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; } = 1280;
+    public int Height { get; set; } = 720;
+
+    public CaptureRegion ToRegion() => new(Math.Max(0, X), Math.Max(0, Y),
+        Math.Clamp(Width, CaptureLimits.MinDimension, CaptureLimits.MaxDimension),
+        Math.Clamp(Height, CaptureLimits.MinDimension, CaptureLimits.MaxDimension));
+
+    public void Set(CaptureRegion r)
+    {
+        X = r.X;
+        Y = r.Y;
+        Width = r.Width;
+        Height = r.Height;
+    }
+}
+
+[Serializable]
+public sealed class Configuration : IPluginConfiguration
+{
+    public const int MaxStoredRegions = 64;
+
+    public int Version { get; set; } = 2;
+
+    // Capture
+    public bool ShowCursor { get; set; }
+    public int MaxFps { get; set; } = 30;
+    public string QualityPresetId { get; set; } = QualityPresets.DefaultId;
+
+    /// <summary>Crop regions remembered per source (key: <see cref="RegionMath.KeyFor"/>).</summary>
+    public Dictionary<string, RegionSetting> Regions { get; set; } = new();
+
+    // Audio (Phase 2). The microphone's on/off state is deliberately NOT saved: it starts off every time.
+    public AudioChoice AudioChoice { get; set; } = AudioChoice.Automatic;
+    public string? AudioApplication { get; set; }
+    public float AudioVolume { get; set; } = 1f;
+    public bool AudioMuted { get; set; }
+    public string? MicDeviceId { get; set; }
+    public float MicVolume { get; set; } = 1f;
+    public bool MicMuted { get; set; }
+
+    // World screens (Phase 3). Local only: never sent anywhere.
+    /// <summary>Screens per location (key: <see cref="GameLocation.Key"/>).</summary>
+    public Dictionary<string, List<StoredScreen>> Screens { get; set; } = new();
+    public float ScreenOpacity { get; set; } = 1f;
+    public bool ScreenDepthOcclusion { get; set; } = true;
+    public bool ScreenUiMask { get; set; } = true;
+    public bool ScreenSnap { get; set; }
+    public float ScreenSnapMove { get; set; } = 0.25f;
+    public float ScreenSnapAngle { get; set; } = 15f;
+
+    // Streaming (Phase 4). No server is built in: the user enters their own.
+    public string LiveServerUrl { get; set; } = "";
+    /// <summary>Development keys of the user's own test server (Phase 4 only; Phase 5 replaces them with server-issued tokens).</summary>
+    public string LiveApiKey { get; set; } = "";
+    public string LiveApiSecret { get; set; } = "";
+    public string LiveRoom { get; set; } = "";
+    public string WatchRoom { get; set; } = "";
+    /// <summary>Name other people in the room see. Empty = a generic name; the character name is never used.</summary>
+    public string LiveDisplayName { get; set; } = "";
+    /// <summary>Random per-install id for the server (not derived from the character or the PC).</summary>
+    public string LiveIdentity { get; set; } = "";
+    public float WatchVolume { get; set; } = 1f;
+    public bool WatchMuted { get; set; }
+
+    // Privacy
+    public bool IndicatorLocked { get; set; }
+
+    /// <summary>Creates the random install id on first use.</summary>
+    public string EnsureLiveIdentity()
+    {
+        if (LiveIdentity.Length != 32 || !LiveIdentity.All(char.IsAsciiHexDigitLower))
+            LiveIdentity = Guid.NewGuid().ToString("N");
+        return LiveIdentity;
+    }
+
+    public RegionSetting RegionFor(CaptureSourceInfo source)
+    {
+        var key = RegionMath.KeyFor(source);
+        if (!Regions.TryGetValue(key, out var setting))
+        {
+            if (Regions.Count >= MaxStoredRegions)
+            {
+                // Forget an unused entry first; otherwise the oldest.
+                var victim = Regions.FirstOrDefault(kv => !kv.Value.Enabled).Key ?? Regions.Keys.First();
+                Regions.Remove(victim);
+            }
+            setting = new RegionSetting();
+            Regions[key] = setting;
+        }
+        return setting;
+    }
+
+    public AudioPreferences GetAudioPreferences(bool micOn) =>
+        new(AudioChoice, AudioApplication, AudioVolume, AudioMuted, micOn, MicDeviceId, MicVolume, MicMuted);
+
+    public CaptureOptions ToCaptureOptions(CaptureSourceInfo? source, AudioOptions? audio = null)
+    {
+        CaptureRegion? region = null;
+        if (source is not null && Regions.TryGetValue(RegionMath.KeyFor(source), out var r) && r.Enabled)
+            region = r.ToRegion();
+        return new CaptureOptions(ShowCursor, region, Math.Clamp(MaxFps, CaptureLimits.MinFps, CaptureLimits.MaxFps), audio);
+    }
+}

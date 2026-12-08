@@ -1,0 +1,323 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Cinema.Shared.Capture;
+using Cinema.Shared.Ipc;
+using Cinema.Shared.Live;
+
+namespace Cinema.Tests;
+
+public class DevTokenTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+    private static byte[] FromBase64Url(string s)
+    {
+        s = s.Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(s.PadRight(s.Length + (4 - s.Length % 4) % 4, '='));
+    }
+
+    [Fact]
+    public void Token_is_a_valid_hs256_jwt_with_livekit_grants()
+    {
+        var token = DevToken.Mint("devkey", "secret", "movie night", "id-1", "Alex", canPublish: true, canSubscribe: false, Now, TimeSpan.FromHours(1));
+        var parts = token.Split('.');
+        Assert.Equal(3, parts.Length);
+        Assert.True(DevToken.LooksLikeToken(token));
+
+        var expected = HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]));
+        Assert.Equal(expected, FromBase64Url(parts[2]));
+
+        using var header = JsonDocument.Parse(FromBase64Url(parts[0]));
+        Assert.Equal("HS256", header.RootElement.GetProperty("alg").GetString());
+
+        using var body = JsonDocument.Parse(FromBase64Url(parts[1]));
+        var root = body.RootElement;
+        Assert.Equal("devkey", root.GetProperty("iss").GetString());
+        Assert.Equal("id-1", root.GetProperty("sub").GetString());
+        Assert.Equal("Alex", root.GetProperty("name").GetString());
+        Assert.Equal(Now.AddHours(1).ToUnixTimeSeconds(), root.GetProperty("exp").GetInt64());
+        Assert.True(root.GetProperty("nbf").GetInt64() <= Now.ToUnixTimeSeconds());
+        var video = root.GetProperty("video");
+        Assert.Equal("movie night", video.GetProperty("room").GetString());
+        Assert.True(video.GetProperty("roomJoin").GetBoolean());
+        Assert.True(video.GetProperty("canPublish").GetBoolean());
+        Assert.False(video.GetProperty("canSubscribe").GetBoolean());
+        Assert.False(video.GetProperty("canPublishData").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("abc.def")]
+    [InlineData("a.b.c.d")]
+    [InlineData("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig with space")]
+    public void Malformed_tokens_are_rejected(string? token) => Assert.False(DevToken.LooksLikeToken(token));
+
+    [Fact]
+    public void Oversized_token_is_rejected() =>
+        Assert.False(DevToken.LooksLikeToken(new string('a', LiveLimits.MaxTokenLength) + ".b.c"));
+}
+
+public class LiveTextTests
+{
+    [Theory]
+    [InlineData("ws://127.0.0.1:7880", true)]
+    [InlineData("wss://live.example.org", true)]
+    [InlineData("wss://live.example.org/rtc", true)]
+    [InlineData("http://example.org", false)]
+    [InlineData("https://example.org", false)]
+    [InlineData("ws://user:pass@example.org", false)]
+    [InlineData("wss://example.org/?token=x", false)]
+    [InlineData("wss://example.org/#x", false)]
+    [InlineData("file:///c:/x", false)]
+    [InlineData("not a url", false)]
+    [InlineData("", false)]
+    public void Server_urls(string url, bool ok) => Assert.Equal(ok, LiveText.IsServerUrl(url, out _));
+
+    [Fact]
+    public void Local_addresses_are_recognised()
+    {
+        Assert.True(LiveText.IsLocal("ws://127.0.0.1:7880"));
+        Assert.True(LiveText.IsLocal("ws://localhost:7880"));
+        Assert.False(LiveText.IsLocal("ws://192.168.1.10:7880"));
+    }
+
+    [Theory]
+    [InlineData("movie night", true)]
+    [InlineData("room_1-a", true)]
+    [InlineData("", false)]
+    [InlineData(" padded", false)]
+    [InlineData("bad/room", false)]
+    [InlineData("emoji😀", false)]
+    public void Room_names(string room, bool ok) => Assert.Equal(ok, LiveText.IsRoomName(room));
+
+    [Fact]
+    public void Display_names_reject_control_characters_and_length()
+    {
+        Assert.True(LiveText.IsDisplayName("Alex Example"));
+        Assert.False(LiveText.IsDisplayName("a\nb"));
+        Assert.False(LiveText.IsDisplayName(new string('x', LiveLimits.MaxNameLength + 1)));
+        Assert.False(LiveText.IsDisplayName(""));
+    }
+}
+
+public class LiveControllerTests
+{
+    private const string Url = "ws://127.0.0.1:7880";
+    private static readonly string Token = DevToken.Mint("devkey", "secret", "room", "me", "Me", true, true, DateTimeOffset.UtcNow);
+    private static readonly LiveVideoSettings Video = new(1280, 720, 30, 2500);
+
+    private readonly List<IpcMessage> sent = [];
+    private readonly List<string> notices = [];
+    private readonly LiveController live;
+
+    public LiveControllerTests()
+    {
+        live = new LiveController(sent.Add);
+        live.Notice += notices.Add;
+        live.OnConnected();
+    }
+
+    private GoLiveResult GoLive(bool consent = true, int? session = 7, string room = "room") =>
+        live.RequestGoLive(consent, session, Url, Token, room, Video, null, audio: true);
+
+    [Fact]
+    public void Going_live_needs_consent_and_a_running_capture()
+    {
+        Assert.Equal(GoLiveResult.ConsentRequired, GoLive(consent: false));
+        Assert.Equal(GoLiveResult.NotCapturing, GoLive(session: null));
+        Assert.Empty(sent);
+        Assert.False(live.IsLive);
+
+        Assert.Equal(GoLiveResult.Sent, GoLive());
+        var start = Assert.IsType<StartLive>(Assert.Single(sent));
+        Assert.Equal(7, start.CaptureSessionId);
+        Assert.Equal(LiveState.Connecting, live.BroadcastState);
+        Assert.Equal(GoLiveResult.AlreadyLive, GoLive());
+    }
+
+    [Fact]
+    public void Live_capture_session_is_known_only_while_live()
+    {
+        Assert.Null(live.LiveCaptureSession);
+        GoLive(session: 9);
+        Assert.Equal(9, live.LiveCaptureSession);
+        // The plugin ends the broadcast when the active capture is no longer this session.
+        live.OnCaptureEnded(9);
+        Assert.Null(live.LiveCaptureSession);
+        Assert.IsType<StopLive>(sent[^1]);
+        // A final "Off" from the companion after that is stale and changes nothing.
+        Assert.True(live.Handle(new LiveStatus(((StartLive)sent[0]).LiveId, LiveState.Off, null, 0, 0, 0, 0)));
+        Assert.Equal(LiveState.Off, live.BroadcastState);
+    }
+
+    [Fact]
+    public void Companion_off_status_ends_watching()
+    {
+        Assert.Equal(WatchResult.Sent, live.RequestWatch(Url, Token, "room", 1f, false));
+        var id = ((StartWatch)sent[^1]).WatchId;
+        live.Handle(new WatchStatus(id, LiveState.Off, null, null, 0, false));
+        Assert.False(live.IsWatching);
+        Assert.Null(live.WatchSurface);
+    }
+
+    [Fact]
+    public void Not_connected_and_bad_settings_are_refused()
+    {
+        var offline = new LiveController(sent.Add);
+        Assert.Equal(GoLiveResult.NotConnected, offline.RequestGoLive(true, 1, Url, Token, "room", Video, null, true));
+        Assert.Equal(GoLiveResult.InvalidSettings, GoLive(room: "bad/room"));
+        Assert.Equal(GoLiveResult.InvalidSettings, live.RequestGoLive(true, 7, "http://x", Token, "room", Video, null, true));
+        Assert.Equal(GoLiveResult.InvalidSettings, live.RequestGoLive(true, 7, Url, "not-a-token", "room", Video, null, true));
+        Assert.Equal(GoLiveResult.InvalidSettings, live.RequestGoLive(true, 7, Url, Token, "room", Video with { BitrateKbps = 1 }, null, true));
+        Assert.Empty(sent);
+    }
+
+    [Fact]
+    public void Status_updates_apply_and_stale_ones_are_ignored()
+    {
+        GoLive();
+        var id = ((StartLive)sent[0]).LiveId;
+        live.Handle(new LiveStatus(id + 100, LiveState.Failed, "stale", 0, 0, 0, 0));
+        Assert.True(live.IsLive);
+        live.Handle(new LiveStatus(id, LiveState.Live, null, 3, 29.5, 1280, 720));
+        Assert.Equal(LiveState.Live, live.BroadcastState);
+        Assert.Equal(3, live.BroadcastStatus!.Viewers);
+    }
+
+    [Fact]
+    public void Failure_from_the_companion_ends_the_broadcast_with_a_notice()
+    {
+        GoLive();
+        var id = ((StartLive)sent[0]).LiveId;
+        live.Handle(new LiveStatus(id, LiveState.Failed, "could not connect", 0, 0, 0, 0));
+        Assert.False(live.IsLive);
+        Assert.Contains("could not connect", Assert.Single(notices));
+    }
+
+    [Fact]
+    public void Capture_ending_stops_the_broadcast()
+    {
+        GoLive();
+        live.OnCaptureEnded(captureSessionId: 99); // a different capture: no effect
+        Assert.True(live.IsLive);
+        live.OnCaptureEnded(captureSessionId: 7);
+        Assert.False(live.IsLive);
+        Assert.IsType<StopLive>(sent[^1]);
+        Assert.Single(notices);
+    }
+
+    [Fact]
+    public void Disconnect_ends_both_sessions()
+    {
+        GoLive();
+        live.RequestWatch(Url, Token, "room", 1f, false);
+        live.OnDisconnected();
+        Assert.False(live.IsLive);
+        Assert.False(live.IsWatching);
+        Assert.Equal(GoLiveResult.NotConnected, GoLive());
+    }
+
+    [Fact]
+    public void Region_updates_only_when_live_and_changed()
+    {
+        live.UpdateRegion(new CaptureRegion(0, 0, 100, 100));
+        Assert.Empty(sent);
+        GoLive();
+        live.UpdateRegion(null); // same as at start
+        Assert.Single(sent);
+        live.UpdateRegion(new CaptureRegion(0, 0, 100, 100));
+        Assert.IsType<UpdateLive>(sent[^1]);
+        live.UpdateRegion(new CaptureRegion(0, 0, 100, 100));
+        Assert.Equal(2, sent.Count);
+    }
+
+    [Fact]
+    public void Stop_live_sends_once()
+    {
+        GoLive();
+        live.StopLive();
+        live.StopLive();
+        Assert.Single(sent.OfType<StopLive>());
+        Assert.Empty(notices); // the user asked
+    }
+
+    [Fact]
+    public void Watching_lifecycle_and_surfaces()
+    {
+        Assert.Equal(WatchResult.Sent, live.RequestWatch(Url, Token, "room", 1f, false));
+        Assert.Equal(WatchResult.AlreadyWatching, live.RequestWatch(Url, Token, "room", 1f, false));
+        var id = ((StartWatch)sent[0]).WatchId;
+
+        live.Handle(new WatchSurface(id + 5, "CinemaCapture_AA", 1280, 720, 1)); // stale id
+        Assert.Null(live.WatchSurface);
+        live.Handle(new WatchSurface(id, "CinemaCapture_AA", 1280, 720, 2));
+        live.Handle(new WatchSurface(id, "CinemaCapture_BB", 1280, 720, 1)); // older generation
+        Assert.Equal("CinemaCapture_AA", live.WatchSurface!.SharedTextureName);
+
+        live.SetWatchVolume(0.5f, false);
+        Assert.IsType<SetWatchVolume>(sent[^1]);
+        live.SetWatchVolume(float.NaN, false); // invalid: not sent
+        Assert.IsType<SetWatchVolume>(sent[^1]);
+        Assert.Equal(2, sent.Count);
+
+        live.StopWatch();
+        Assert.False(live.IsWatching);
+        Assert.Null(live.WatchSurface);
+        Assert.IsType<StopWatch>(sent[^1]);
+    }
+
+    [Fact]
+    public void Non_live_messages_are_not_handled() => Assert.False(live.Handle(new ListSources()));
+}
+
+public class LiveIpcTests
+{
+    private static readonly string Token = DevToken.Mint("k", "s", "room", "me", "Me", true, true, DateTimeOffset.UtcNow);
+
+    [Fact]
+    public void Live_messages_round_trip()
+    {
+        IpcMessage[] messages =
+        [
+            new StartLive(1, 2, "wss://x.org", Token, new LiveVideoSettings(1280, 720, 30, 2500), new CaptureRegion(0, 0, 640, 360), true),
+            new UpdateLive(1, null),
+            new StopLive(1),
+            new LiveStatus(1, LiveState.Live, null, 4, 30, 1280, 720),
+            new StartWatch(3, "ws://127.0.0.1:7880", Token, 0.8f, false),
+            new SetWatchVolume(3, 1.5f, true),
+            new StopWatch(3),
+            new WatchStatus(3, LiveState.Reconnecting, "network", "Alex", 29.9, true),
+            new WatchSurface(3, "CinemaCapture_0011", 1280, 720, 1),
+        ];
+        foreach (var m in messages)
+        {
+            Assert.Null(IpcValidator.Validate(m));
+            var json = JsonSerializer.Serialize(m);
+            var back = JsonSerializer.Deserialize<IpcMessage>(json);
+            Assert.Equal(m.GetType(), back!.GetType());
+            Assert.Null(IpcValidator.Validate(back));
+        }
+    }
+
+    [Fact]
+    public void Hostile_live_messages_are_rejected()
+    {
+        var video = new LiveVideoSettings(1280, 720, 30, 2500);
+        Assert.NotNull(IpcValidator.Validate(new StartLive(0, 1, "wss://x.org", Token, video, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new StartLive(1, 1, "https://x.org", Token, video, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new StartLive(1, 1, "wss://x.org", "x", video, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new StartLive(1, 1, "wss://x.org", Token, video with { MaxWidth = 1 }, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new StartLive(1, 1, "wss://x.org", Token, video with { BitrateKbps = 999_999 }, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new StartLive(1, 1, "wss://x.org", Token, null!, null, true)));
+        Assert.NotNull(IpcValidator.Validate(new UpdateLive(1, new CaptureRegion(-5, 0, 100, 100))));
+        Assert.NotNull(IpcValidator.Validate(new LiveStatus(1, (LiveState)99, null, 0, 0, 0, 0)));
+        Assert.NotNull(IpcValidator.Validate(new LiveStatus(1, LiveState.Live, null, -1, 0, 0, 0)));
+        Assert.NotNull(IpcValidator.Validate(new LiveStatus(1, LiveState.Live, null, 0, double.NaN, 0, 0)));
+        Assert.NotNull(IpcValidator.Validate(new StartWatch(1, "wss://x.org", Token, float.PositiveInfinity, false)));
+        Assert.NotNull(IpcValidator.Validate(new WatchSurface(1, "..\\evil", 1280, 720, 1)));
+        Assert.NotNull(IpcValidator.Validate(new WatchSurface(1, "CinemaCapture_AA", 0, 720, 1)));
+        Assert.NotNull(IpcValidator.Validate(new WatchStatus(1, LiveState.Live, null, new string('x', 500), 0, false)));
+    }
+}

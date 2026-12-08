@@ -1,0 +1,147 @@
+using System.Text.Json.Serialization;
+using Cinema.Shared.Audio;
+using Cinema.Shared.Capture;
+using Cinema.Shared.Live;
+
+namespace Cinema.Shared.Ipc;
+
+/// <summary>
+/// Messages exchanged between Cinema.Plugin (pipe server, inside FFXIV) and
+/// Cinema.Capture (companion process, pipe client). Every message is treated as
+/// untrusted input by the receiver and passed through <see cref="IpcValidator"/>.
+/// </summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(Hello), "hello")]
+[JsonDerivedType(typeof(Welcome), "welcome")]
+[JsonDerivedType(typeof(ListSources), "listSources")]
+[JsonDerivedType(typeof(SourceList), "sourceList")]
+[JsonDerivedType(typeof(StartCapture), "startCapture")]
+[JsonDerivedType(typeof(UpdateCaptureOptions), "updateCaptureOptions")]
+[JsonDerivedType(typeof(StopCapture), "stopCapture")]
+[JsonDerivedType(typeof(CaptureSurface), "captureSurface")]
+[JsonDerivedType(typeof(CaptureStopped), "captureStopped")]
+[JsonDerivedType(typeof(CaptureStats), "captureStats")]
+[JsonDerivedType(typeof(ListAudioSources), "listAudioSources")]
+[JsonDerivedType(typeof(AudioSourceList), "audioSourceList")]
+[JsonDerivedType(typeof(AudioLevels), "audioLevels")]
+[JsonDerivedType(typeof(StartLive), "startLive")]
+[JsonDerivedType(typeof(UpdateLive), "updateLive")]
+[JsonDerivedType(typeof(StopLive), "stopLive")]
+[JsonDerivedType(typeof(LiveStatus), "liveStatus")]
+[JsonDerivedType(typeof(StartWatch), "startWatch")]
+[JsonDerivedType(typeof(SetWatchVolume), "setWatchVolume")]
+[JsonDerivedType(typeof(StopWatch), "stopWatch")]
+[JsonDerivedType(typeof(WatchStatus), "watchStatus")]
+[JsonDerivedType(typeof(WatchSurface), "watchSurface")]
+[JsonDerivedType(typeof(IpcError), "error")]
+[JsonDerivedType(typeof(Shutdown), "shutdown")]
+public abstract record IpcMessage;
+
+/// <summary>Companion → plugin. First message; proves the companion was launched by this plugin instance.</summary>
+public sealed record Hello(int ProtocolVersion, string Token, int ProcessId) : IpcMessage;
+
+/// <summary>Plugin → companion. Sent after a valid <see cref="Hello"/>. AdapterLuid selects the GPU the game renders on (0 = default).</summary>
+public sealed record Welcome(int ProtocolVersion, long AdapterLuid) : IpcMessage;
+
+/// <summary>Plugin → companion. Ask for monitors and windows that can be captured.</summary>
+public sealed record ListSources : IpcMessage;
+
+/// <summary>Companion → plugin.</summary>
+public sealed record SourceList(IReadOnlyList<CaptureSourceInfo> Sources) : IpcMessage;
+
+/// <summary>Plugin → companion. Only ever sent after the user explicitly picked a source and consented. SessionId is chosen by the plugin and echoed on every capture message so stale messages from an earlier session are ignored.</summary>
+public sealed record StartCapture(int SessionId, string SourceId, CaptureOptions Options) : IpcMessage;
+
+/// <summary>Plugin → companion. Change cursor/region/fps without restarting the capture session.</summary>
+public sealed record UpdateCaptureOptions(CaptureOptions Options) : IpcMessage;
+
+/// <summary>Plugin → companion.</summary>
+public sealed record StopCapture : IpcMessage;
+
+/// <summary>
+/// Companion → plugin. The capture is writing into a named, keyed-mutex shared D3D11 texture
+/// (BGRA8). A new generation is announced whenever the texture is recreated (source resized,
+/// region changed, device lost).
+/// </summary>
+public sealed record CaptureSurface(int SessionId, string SourceId, string SharedTextureName, int Width, int Height, int Generation) : IpcMessage;
+
+/// <summary>Companion → plugin. SessionId is null for an emergency stop that arrives while nothing was capturing.</summary>
+public sealed record CaptureStopped(int? SessionId, StopReason Reason, string? Detail) : IpcMessage;
+
+/// <summary>Companion → plugin, about once per second while capturing.</summary>
+public sealed record CaptureStats(int SessionId, double SourceFps, double DeliveredFps, long FramesSkipped, long FramesDropped, double AvgCopyMs) : IpcMessage;
+
+/// <summary>Plugin → companion. Ask for applications with audio sessions and for recording devices.</summary>
+public sealed record ListAudioSources : IpcMessage;
+
+/// <summary>Companion → plugin.</summary>
+public sealed record AudioSourceList(IReadOnlyList<AudioAppInfo> Apps, IReadOnlyList<AudioDeviceInfo> Mics) : IpcMessage;
+
+/// <summary>
+/// Companion → plugin, about 15 times per second while audio is being captured. Levels are after
+/// volume/mute. CaptureLatencyMs is how old audio is when it reaches the companion (from the WASAPI
+/// packet timestamp); VideoLatencyMs the same for the picture, which is usually negative because
+/// Windows Graphics Capture stamps a frame with the vsync it will be shown at. Both are on the QPC
+/// clock; their difference is the capture-side A/V offset.
+/// </summary>
+public sealed record AudioLevels(
+    int SessionId,
+    AudioMeterReading Source,
+    AudioMeterReading Mic,
+    AudioMeterReading Mix,
+    double CaptureLatencyMs,
+    double VideoLatencyMs,
+    long Underruns,
+    long Resyncs,
+    long ClippedSamples) : IpcMessage;
+
+/// <summary>Companion → plugin.</summary>
+public sealed record IpcError(string Code, string Message) : IpcMessage;
+
+/// <summary>Plugin → companion. Stop everything and exit.</summary>
+public sealed record Shutdown : IpcMessage;
+
+public enum StopReason
+{
+    UserRequested,
+    EmergencyStop,
+    SourceClosed,
+    DeviceLost,
+    Error,
+    Shutdown,
+}
+
+// ---------------- Phase 4: live broadcasting and watching ----------------
+
+/// <summary>
+/// Plugin → companion. Publish the running capture (<paramref name="CaptureSessionId"/>) to a LiveKit
+/// room. Only sent after the user consented to going live. <paramref name="Region"/> is the crop viewers
+/// get; it is changed only through <see cref="UpdateLive"/>, never by the local region editor, so
+/// viewers keep the previous crop while the user edits it. The access token is never stored by the companion.
+/// </summary>
+public sealed record StartLive(int LiveId, int CaptureSessionId, string ServerUrl, string AccessToken,
+    LiveVideoSettings Video, CaptureRegion? Region, bool Audio) : IpcMessage;
+
+/// <summary>Plugin → companion. New crop for viewers (null = whole source).</summary>
+public sealed record UpdateLive(int LiveId, CaptureRegion? Region) : IpcMessage;
+
+/// <summary>Plugin → companion. Stop publishing and leave the room.</summary>
+public sealed record StopLive(int LiveId) : IpcMessage;
+
+/// <summary>Companion → plugin, on every state change and about once per second while live.</summary>
+public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height) : IpcMessage;
+
+/// <summary>Plugin → companion. Join a room as a viewer.</summary>
+public sealed record StartWatch(int WatchId, string ServerUrl, string AccessToken, float Volume, bool Muted) : IpcMessage;
+
+/// <summary>Plugin → companion.</summary>
+public sealed record SetWatchVolume(int WatchId, float Volume, bool Muted) : IpcMessage;
+
+/// <summary>Plugin → companion. Leave the room.</summary>
+public sealed record StopWatch(int WatchId) : IpcMessage;
+
+/// <summary>Companion → plugin, on every state change and about once per second while watching.</summary>
+public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio) : IpcMessage;
+
+/// <summary>Companion → plugin. The broadcast being watched is written into this shared texture (same protocol as <see cref="CaptureSurface"/>).</summary>
+public sealed record WatchSurface(int WatchId, string SharedTextureName, int Width, int Height, int Generation) : IpcMessage;

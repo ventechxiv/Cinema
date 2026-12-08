@@ -1,0 +1,225 @@
+﻿using Cinema.Plugin.Companion;
+using Cinema.Plugin.Rendering;
+using Cinema.Plugin.Screens;
+using Cinema.Plugin.UI;
+using Cinema.Shared.Capture;
+using Cinema.Shared.Ipc;
+using Cinema.Shared.Live;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace Cinema.Plugin;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    private const string Command = "/cinema";
+
+    private readonly IDalamudPluginInterface pi;
+    private readonly ICommandManager commands;
+    private readonly IChatGui chat;
+    private readonly IPluginLog log;
+    private readonly IGameGui gameGui;
+    private readonly IClientState clientState;
+    private readonly Configuration config;
+    private readonly CompanionClient companion;
+    private readonly CaptureController controller;
+    private readonly LiveController live;
+    private readonly WindowSystem windows = new("Cinema");
+    // The capture indicator lives apart so it stays visible when the game UI is hidden (privacy).
+    private readonly WindowSystem overlays = new("CinemaOverlays");
+    private readonly MainWindow main;
+    private SharedTextureReceiver? receiver;
+    private SharedTextureReceiver? watchReceiver;
+    private WatchSurface? watchSurfaceSeen;
+    private CaptureSurface? watchSurfaceAsCapture;
+    private readonly ScreenService screens;
+
+    public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
+        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data)
+    {
+        this.pi = pi;
+        this.commands = commands;
+        this.chat = chat;
+        this.log = log;
+        this.gameGui = gameGui;
+        this.clientState = clientState;
+        config = pi.GetPluginConfig() as Configuration ?? new Configuration();
+
+        var pluginDir = pi.AssemblyLocation.DirectoryName ?? throw new InvalidOperationException("No plugin directory.");
+        companion = new CompanionClient(pluginDir, log);
+        controller = new CaptureController(companion.Send);
+        controller.SetOptions(config.ToCaptureOptions(null));
+        live = new LiveController(companion.Send);
+
+        companion.Connected += controller.OnConnected;
+        companion.Disconnected += controller.OnDisconnected;
+        companion.Connected += live.OnConnected;
+        companion.Disconnected += _ => live.OnDisconnected();
+        live.Notice += OnLiveNotice;
+        companion.MessageReceived += OnCompanionMessage;
+        controller.Stopped += OnCaptureStopped;
+
+        screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
+        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture);
+        windows.AddWindow(main);
+        overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
+
+        // World screens are part of the scene, so keep drawing when the player hides the UI or enters
+        // group pose; Cinema's own window is then skipped by hand in OnDraw.
+        pi.UiBuilder.DisableUserUiHide = true;
+        pi.UiBuilder.DisableGposeUiHide = true;
+        pi.UiBuilder.Draw += OnDraw;
+        pi.UiBuilder.OpenMainUi += ToggleMain;
+        pi.UiBuilder.OpenConfigUi += ToggleMain;
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open Cinema. /cinema stop — stop capturing immediately." });
+    }
+
+    private void Save() => pi.SavePluginConfig(config);
+
+    private void ToggleMain() => main.Toggle();
+
+    private void StartCompanion()
+    {
+        if (companion.IsRunning) return;
+        if (pi.UiBuilder.DeviceHandle == 0)
+        {
+            log.Warning("Graphics device not ready; companion not started.");
+            return;
+        }
+        controller.OnConnecting();
+        companion.Start(SharedTextureReceiver.GetAdapterLuid(pi.UiBuilder.DeviceHandle));
+    }
+
+    private void StopCapture() => controller.RequestStop();
+
+    private void OnCompanionMessage(IpcMessage message)
+    {
+        if (message is IpcError error)
+        {
+            log.Warning("Capture companion: {Code}: {Message}", error.Code, error.Message);
+            if (error.Code == "hotkeyUnavailable") chat.PrintError("[Cinema] " + error.Message);
+            return;
+        }
+        if (live.Handle(message)) return;
+        controller.Handle(message);
+    }
+
+    // Messages come from the companion's reader thread; chat is safe to print from there.
+    private void OnLiveNotice(string notice) => chat.Print("[Cinema] " + notice);
+
+    /// <summary>
+    /// Once per frame: a broadcast ends whenever its capture is no longer running (stop button, hotkey,
+    /// source closed, error), and viewers get the saved region. The region editor's draft is never
+    /// sent: it only reaches the saved region when the user applies it.
+    /// </summary>
+    private void UpdateLive()
+    {
+        if (live.LiveCaptureSession is { } session)
+        {
+            if (controller.ActiveSessionId != session) live.OnCaptureEnded(session);
+            else live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
+        }
+
+        var watched = live.IsWatching ? live.WatchSurface : null;
+        if (!ReferenceEquals(watched, watchSurfaceSeen))
+        {
+            watchSurfaceSeen = watched;
+            watchSurfaceAsCapture = watched is null ? null
+                : new CaptureSurface(0, "watch", watched.SharedTextureName, watched.Width, watched.Height, watched.Generation);
+        }
+    }
+
+    private void OnCaptureStopped(StopReason reason, string? detail)
+    {
+        // User-initiated stops from the UI don't come through here; everything else is worth a line in chat.
+        chat.Print("[Cinema] " + CaptureController.Describe(reason, detail));
+    }
+
+    private void OnDraw()
+    {
+        if (receiver is null && pi.UiBuilder.DeviceHandle != 0)
+            receiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle);
+        if (watchReceiver is null && pi.UiBuilder.DeviceHandle != 0)
+            watchReceiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle);
+        try
+        {
+            UpdateLive();
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Streaming update failed.");
+        }
+        try
+        {
+            receiver?.Update(controller.IsActive ? controller.Surface : null);
+            watchReceiver?.Update(watchSurfaceAsCapture);
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Preview texture update failed.");
+        }
+        try
+        {
+            // Drawn before the plugin windows so Cinema's own UI stays on top of the screens.
+            // A watched broadcast takes the screens over; otherwise they show the local capture.
+            if (pi.UiBuilder.DeviceHandle != 0)
+            {
+                var watching = watchReceiver is { ShaderResourceView: not 0 } && watchSurfaceAsCapture is not null;
+                var source = watching ? watchReceiver : controller.IsActive ? receiver : null;
+                screens.Draw(source?.ShaderResourceView ?? 0, source?.Width ?? 0, source?.Height ?? 0);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "World screens failed.");
+        }
+        // Hidden UI / group pose: screens and the capture indicator only.
+        if (!gameGui.GameUiHidden && !clientState.IsGPosing) windows.Draw();
+        overlays.Draw();
+    }
+
+    private void OnCommand(string command, string args)
+    {
+        switch (args.Trim().ToLowerInvariant())
+        {
+            case "stop":
+                if (controller.IsActive)
+                {
+                    controller.RequestStop();
+                    chat.Print("[Cinema] Capture stopped.");
+                }
+                else
+                {
+                    chat.Print("[Cinema] Nothing is being captured.");
+                }
+                break;
+            default:
+                ToggleMain();
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        commands.RemoveHandler(Command);
+        pi.UiBuilder.Draw -= OnDraw;
+        pi.UiBuilder.OpenMainUi -= ToggleMain;
+        pi.UiBuilder.OpenConfigUi -= ToggleMain;
+        live.StopLive();
+        live.StopWatch();
+        controller.RequestStop();
+        companion.MessageReceived -= OnCompanionMessage;
+        controller.Stopped -= OnCaptureStopped;
+        live.Notice -= OnLiveNotice;
+        companion.Dispose();
+        windows.RemoveAllWindows();
+        overlays.RemoveAllWindows();
+        screens.Dispose();
+        receiver?.Dispose();
+        receiver = null;
+        watchReceiver?.Dispose();
+        watchReceiver = null;
+    }
+}

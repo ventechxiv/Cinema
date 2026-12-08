@@ -1,0 +1,220 @@
+# Audit log
+
+Each phase gets a code audit before it is called done, and again whenever something is found in
+game. Findings stay listed after they are fixed.
+
+## Phase 1 audit — 2026-12-06
+
+Scope: Cinema.Shared (protocol, validator, controller), Cinema.Capture (all files),
+Cinema.Plugin (companion client, texture receiver, UI). Severity: **High** = privacy/security or
+broken feature, **Med** = wrong behaviour in a plausible case, **Low** = robustness/cosmetic.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A1 | High | **Companion never started in game**: `NamedPipeServerStreamAcl.Create` throws when `PipeOptions.CurrentUserOnly` is combined with an explicit ACL. The probe used a different pipe constructor, so it missed this. Reported by the user from the first in-game run. | Dropped `CurrentUserOnly` (the ACL already restricts the pipe to the current user). Pipe code moved to `CompanionPipe.cs`, which the probe now compiles in, so the probe tests the plugin's pipe setup. | Probe 20/20 |
+| A2 | High | **Privacy: crop region silently ignored.** When the region was outside the source, the whole source was shown instead of the crop. | No frames are delivered; the companion reports `regionOutsideSource` and the Broadcast tab shows it. | Probe check added; unit test |
+| A3 | High | **Privacy: a late stop could leave capture running unseen.** A delayed `CaptureStopped`/surface from an earlier session could end or confuse a newer one, and the companion's stop callback disposed *whatever* session was current. | Session ids on `StartCapture`/`CaptureSurface`/`CaptureStopped`/`CaptureStats`; the controller ignores other sessions; the companion stop callback is bound to its own session. | 4 new unit tests |
+| A4 | High | `StopCapture` could be dropped: the plugin outbox was bounded with DropOldest. | Unbounded outbox (control messages are tiny). | Code review |
+| A5 | Med | Keyed mutex could be left held if unwrapping a frame texture threw. | Texture unwrap moved inside `try`; `EndWrite` always runs. | Code review |
+| A6 | Med | Frame pool leaked if creating the capture session threw; the exception escaped `TryCreate`. | Pool disposed on failure; `TryCreate` returns an error. | Code review |
+| A7 | Med | "Restart companion" blocked the render thread up to 4 s (game freeze). | Restart runs on a worker thread; button disabled while restarting. | Code review |
+| A8 | Med | `ProcessId` could touch a disposed `Process` from the UI thread. | Field cleared before dispose; guarded. | Code review |
+| A9 | Med | Indicator window called ImGui in the plugin constructor (outside a frame). | Default position set in `PreDraw`. | Code review — in game: "One application" verified; the refresh-later case not specifically tried |
+| A10 | Low | Window titles containing `##` would cut ImGui labels / change IDs. | `SafeLabel` inserts a zero-width space. | Code review |
+| A11 | Low | Companion `SendAsync` could throw an unobserved exception after dispose. | Whole send guarded. | Code review |
+| A12 | Low | Probe launched the companion with the system `dotnet`, not XIVLauncher's runtime. | Probe uses `%APPDATA%\XIVLauncher\runtime\dotnet.exe` like the plugin. | Probe 20/20 |
+
+Checked and fine: token generation/compare, pid check, framing limits, validator coverage for every
+message type, D3D AddRef/Release balance in the receiver, adapter LUID matching, companion exit on
+parent death, no capture without consent + explicit source, indicator always shown while active.
+
+Known and accepted for Phase 1:
+- The Ctrl+Shift+F12 hotkey is registered for as long as the companion runs, even when idle.
+- Shared texture names are random but openable by other processes of the same user session.
+- `GraphicsCaptureItem.Closed` is unreliable for some apps; covered by the 1 s liveness check.
+
+## Region editor + launch audit — 2026-12-06
+
+Scope: drag-to-select region editor (`RegionEditor`, `RegionMath`, per-source `RegionSetting`),
+apphost launch (`CompanionLaunch`). Triggered by the user's question about region capture and the
+report that `Cinema.Capture` was not visible in Task Manager.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A13 | Med | **Companion hidden in Task Manager**: launched as `dotnet.exe Cinema.Capture.dll`, it showed as ".NET Host" — wrong for a capture tool users should be able to see and kill. | Launch the `Cinema.Capture.exe` apphost with `DOTNET_ROOT`/`DOTNET_ROOT_X64` pointing at XIVLauncher's runtime. All `DOTNET_*` variables from the game are stripped first. Launch code is shared with the probe (`CompanionLaunch.cs`). | Probe: process name `Cinema.Capture`, coreclr loaded from `XIVLauncher\runtime` |
+| A14 | High | Region editor: `Math.Clamp` with min > max in `RegionMath.Drag` when the source shrinks mid-drag or is < 16 px → exception on the render thread. | Start region is fitted first; all clamps go through `SafeClamp`. | 3 new tests incl. 5,000 random drags |
+| A15 | Med | Region editor label placement could throw (`Math.Clamp` min > max) on a narrow preview. | Range guarded. | Code review |
+| A16 | Med | Editing could map the box onto a still-cropped frame (wrong pixels) right after opening the editor. | Editor waits for the uncropped surface generation and matching texture size ("Loading the full view…"). | Code review — in game: "One application" verified; the refresh-later case not specifically tried |
+| A17 | Low | Probe's Shutdown check failed twice at 4.6–6.5 s, only on the first run after a rebuild; companion-side timing showed disposal takes ≤ 8 ms and later runs exit in 84–370 ms. Most likely antivirus scanning the freshly built exe (not proven). | None needed for correctness: the plugin kills the companion 2 s after `Shutdown`. Probe now prints the exit time. | 5 consecutive runs < 400 ms |
+
+Design notes recorded:
+- While the region editor is open, the **local** preview shows the whole source (needed to draw
+  the box). Phase 4 must keep broadcasting the previous crop during editing — added to ROADMAP.
+- Regions are remembered per monitor and per application (process name), so two windows of the
+  same app share one region. Window handles change on every app restart, so they can't be the key.
+- Old Phase 1 config fields (`UseRegion`, `RegionX`…) are dropped without migration (never released).
+
+## Apply-region audit — 2026-12-06
+
+Scope: the user's report "Apply region doesn't apply; the preview still shows the entire source".
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A18 | High | **Apply region did nothing for a still window**: Windows Graphics Capture only sends a frame when the window's content changes. The companion cropped only on the next frame, so with an unchanging window the preview kept the uncropped picture from the editor indefinitely. | The companion keeps a GPU copy of the last full frame and re-crops it the moment the region changes (applied or lifted). Costs one extra full-frame GPU copy per delivered frame (PERFORMANCE.md). | Probe: 2 new still-window checks (apply → cropped at once, lift → full at once); user confirmed in game 2026-12-06 |
+| A19 | High | **Pipe deadlock**: the pipe had 0-byte buffers, so every write waited for the peer to read. When both sides wrote at once (seen in the probe when the companion's "hotkey in use" warning crossed a request) both hung. | 64 KiB in/out buffers in `CompanionPipe` (shared by plugin and probe). | Probe passes twice with the in-game companion holding the hotkey |
+
+## Phase 2 audit (audio) — 2026-12-06
+
+Scope: `AudioMixer`, `AudioResolver`, audio IPC + validation, controller mic-consent rules,
+companion `AudioSession`/`AudioEnumerator`, host wiring, plugin Audio section, consent dialogs,
+indicator. APIs verified against the installed NAudio 3.3.0 assemblies (reflection) and a
+hardware feasibility run before any code was written.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A20 | Med | Process loopback without an explicit format delivers 44.1 kHz, not the 48 kHz the mixer and LiveKit expect. | Both inputs request 48 kHz stereo float; the companion checks the first packet's format and disables the input with a reported error if it differs. | Feasibility run + probe |
+| A21 | Med | Video "age" always read 0: WGC stamps frames with their *target present time* (~10–15 ms in the future), so every value was rejected as negative. | Signed values accepted (−1 s … 5 s); validator and docs updated. | Probe: video −11.5 ms, audio 11.8 ms |
+| A22 | Low | Volume slider wrote the config file on every frame of a drag. | Applied live while dragging, saved once on release. | Code review |
+| A23 | Low | "One application" chosen but not playing at start → no audio, and refreshing the list later did not pick it up. | When the app list changes during a capture the options are re-resolved and re-sent. | Code review — in game: "One application" verified; the refresh-later case not specifically tried |
+| A24 | Low | Probe: volume/mute checks read meter messages queued before the change (a probe timing bug, not a product bug). | Probe drains 400 ms of levels after each change. | Probe 38/38 | 
+
+Privacy review (mic):
+- Mic needs consent separate from the capture consent, at start (`RequestStart(micConsented)`) and
+  mid-capture (`SetOptions(micConsented)`); enforced in `CaptureController`, not only in the UI. Unit-tested.
+- Mic on-state is never saved; every stop path (user, emergency, source closed, error, disconnect)
+  runs `ResetCaptureLocked`, which turns it off in the controller's options. Unit-tested.
+- In the companion, `StopSession` disposes audio synchronously (≤ 3 s) **before** returning the
+  `CaptureStopped` it sends, so "stopped" is never reported while the mic is open.
+
+Known and accepted for Phase 2:
+- Device clock drift is absorbed by resyncs (a ≤ 90 ms jump, counted in Diagnostics) rather than
+  resampling. Fine for meters; revisit when audio is encoded in Phase 4.
+- The probe's desktop-exclusion check is skipped when other audio is playing (it can't tell the
+  tone apart); it ran and passed on the final run.
+- If a source recorder fails to start, it is retried only when the audio target changes.
+
+## Phase 3 audit (world screens, milestone 1) — 2026-12-06
+
+Scope: `ScreenMath`, `ScreenLayout`, `ScreenStore`, `GameView`, `WorldScreenRenderer`,
+`ScreenService`, Screens tab, plugin wiring. Every game/D3D API was checked against the installed
+FFXIVClientStructs, Dalamud and TerraFX assemblies (reflection) before use. Nothing here has run in
+game yet, so the renderer items are *Experimental*.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A25 | Low | `/cinema` help text showed mojibake ("â€”") in the Dalamud command list. | File text corrected to "—". | Code review |
+| A26 | High | First draft cached the swap chain's back buffer and its RTV across frames. DXGI `ResizeBuffers` fails while any reference exists, so resizing the game window or changing resolution could break the game's own rendering. | Back buffer + RTV acquired and released every frame, in `finally`. | Code review — in game: checklist item 9 |
+| A27 | High | Even after releasing our references, our saved `ID3DDeviceContextState` still had the RTV (→ back buffer) and the game's depth SRV bound, which keeps both alive while swapped out: the same `ResizeBuffers` failure and a stale depth texture after a resolution change. | `UnbindAll()` clears render targets and shader resources while our state is active, before swapping the game's state back. | Code review — in game: items 9–10 |
+| A28 | Med | The viewport used the game's `Device` size, which may differ from the actual back buffer (mid-resize). | Viewport comes from the back buffer's own description each frame. | Code review |
+| A29 | Med | Wrong camera matrix → screens drawn in the wrong place, looking like a bug in the user's house. | Both candidate matrices are checked against `WorldToScreen` every 30 frames; nothing is drawn unless one matches within 3 px, and the reason is shown. | In game: items 2, 13 |
+| A30 | Med | Saving the config on every frame of a drag. | Changes mark the layout dirty; saved at most once a second, plus on location change and unload. Undo: one step per drag/typing session, not per frame. | Unit tests (layout) + code review |
+| A31 | Low | A corrupt or hand-edited config (NaN, huge numbers, null entries, 100-char names) could produce NaN geometry. Running out of room for places could silently drop an old house's layout. | Everything is sanitised on load and on every edit; null entries skipped. At 64 saved places a new place is refused with a message — old layouts are never dropped. | Unit tests |
+
+Known and accepted for milestone 1:
+- Screens are hidden whenever Dalamud hides plugin UI (cutscenes, gpose, UI hidden), because they
+  are drawn from `UiBuilder.Draw`.
+- For up to 30 frames after the game switches camera mode, the previously matched matrix is used.
+- Depth occlusion assumes the scene depth is still valid when `UiBuilder.Draw` runs; if it is not
+  (screens vanish or flicker), "Hide behind walls and characters" can be switched off. To confirm in game.
+- Screens show your own local preview only. Remote broadcasts on screens arrive in Phase 4.
+- The 50-zone-change leak test with the D3D debug layer and the 4-screen frame-time test are still to do.
+
+### First in-game report (user, 2026-12-06)
+
+Screens appear in the world with correct perspective and the picture, and characters in front
+correctly hide them (depth works). Two problems:
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A32 | Med | Black rectangles cut into screens: UI masking counted every visible addon, including HUD pieces (hotbars, lists, hidden HUD layouts) whose bounds are large but mostly transparent. | Only addons with a window frame (`WindowNode`) and non-zero alpha mask screens. Diagnostics list the window names currently masking. | In game (user screenshot 2026-12-07): no holes with hotbars and HUD showing |
+| A33 | Med | Screen vanished now and then while walking: the strict 3 px camera check failed when the game's WorldToScreen and the render camera were a frame apart during movement, hiding screens until the next check (30 frames). | 3 px is still required to *confirm* a matrix the first time. After that, misses up to 60 px are tolerated (counted as "small misses"); screens hide only after 5 checks in a row are more than 60 px off. Diagnostics count frames hidden by the camera check. | In game (2026-12-07): no disappearing while walking; 6 small misses ignored, 0 frames hidden |
+
+### In-game checklist results (user, 2026-12-07)
+
+Items 2–15 passed: no disappearing while walking (camera matrix 1, 0.2 px; 0 frames hidden), editor,
+depth and window hiding, window resize / borderless / resolution / upscaling, per-place saving
+(zone and house, teleport, plugin reload), zoning repeatedly, 4 screens at 33.44 ms (30 FPS cap).
+One screen in the house looked broken: it was placed behind a wall (whole screen red in the depth
+view) — user placement, not a bug, but it led to A35.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A34 | Med | Screens vanished when the player hid the game UI (Dalamud skips `UiBuilder.Draw` then), and in group pose. | `DisableUserUiHide` and `DisableGposeUiHide` set; Cinema's main window is skipped by hand while `IGameGui.GameUiHidden` or `IClientState.IsGPosing`. UI masks are off while the UI is hidden. The capture indicator is in its own window system and now stays visible even with the UI hidden (privacy: capture is never invisible). Cutscenes still hide everything. | In game (user, 2026-12-07): screens stay with UI hidden and in group pose |
+| A35 | Low | With a 1 m snap step a wall-mounted screen easily lands just behind the wall and is fully hidden. | "Forward 5 cm" / "Back 5 cm" buttons move a screen along its facing direction; tooltip explains the all-red case. | Unit test (`MoveForward`); in game (user, 2026-12-07) |
+
+### Follow-up report (user, 2026-12-07)
+
+A34 and A35 verified. Re-zoned 5 more times: stable. **Open (A36):** the sides of a screen go
+black while the camera turns and return to normal when it stops. Cause not known yet; next step is
+to tell apart the depth check (edges turn red with the red view / go away with "Hide behind walls"
+off) from something else.
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A36 | Med | Wall-mounted screens turned partly or fully "hidden" while the camera turned (user: red in the depth view; fine with depth off; free-standing screens fine). A screen a few cm off a wall was compared to the wall with no allowance, and while turning the depth buffer and the camera matrix are evidently a frame apart, so the wall briefly reads as in front. | Depth test now compares **distances from the camera** (depth converted back with the matched projection's M33/M43/M34/M44 — one formula for standard, reversed and infinite-far Z) and only hides a pixel when the scene is more than 10 cm + 3 % of the distance in front. Characters and walls clearly in front still hide screens. | Unit tests (distance round-trip, standard and reversed Z); shader compiled offline with d3dcompiler_47 (vs_4_0/ps_4_0 OK); in game: pending |
+
+**A36 follow-up (user, 2026-12-07):** the distance version stopped the red while turning, but screens
+then showed through walls and even ceilings — occlusion was effectively off. Converting depth back to
+distance relied on the game's projection z terms, which the camera check never validates (it only
+compares x/y), so that assumption was wrong in game. **Reworked:** no depth decoding at all. The
+vertex shader also projects each corner moved towards the camera by the allowance (10 cm + 3 % of the
+distance, at most half the distance); front faces compare the game's depth with that position, using
+the same raw comparison that was verified in game before; back faces get no allowance, so a wall
+screen seen from the next room is hidden by its wall. Camera position comes from the inverted view
+matrix and is shown next to the game camera object's position in Screen diagnostics. The distance
+helpers and their 2 tests were removed (149 tests). Shader compiled offline OK. In game: pending.
+
+**A36 verified (user, 2026-12-07):** no red while turning quickly; walls, ceilings and characters
+hide screens again. Camera position from the view matrix equals the game camera object's
+(0.00 apart). "Frames hidden by the camera check" read 64 (about 2 s over the session; the counter
+also counts frames before the first match after loading) with no visible disappearing reported.
+
+## Phase 4 audit (streaming, milestone 1) — 2026-12-07
+
+Scope: Cinema.Capture `GpuScaler`, `LiveBroadcaster`, `LiveViewer`, the live/watch paths in
+`CompanionHost` and `CaptureSession`/`AudioSession`; Cinema.Shared `Live/*` and the protocol v3
+messages; plugin wiring (`Plugin.UpdateLive`, second texture receiver, Go live / Watch UI, indicator);
+the capture probe's new Live section. Run against a local `livekit-server --dev` (v1.13.11).
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A37 | High | Every viewer saw one flat colour: the scaler's vertex shader reads the crop rectangle from constant buffer b0, but the buffer was bound to the pixel shader only, so the rectangle read as zero and every output pixel sampled the source's top-left corner. The probe's "not blank" check passed it (the corner happened to be non-black); it failed only on a run where the corner was black. | `VSSetConstantBuffers` as well. The probe now also requires picture detail (≥ 32 distinct colours in 2000 samples). | Probe: 1184–1458 distinct colours; sample frame inspected (whole monitor, upright, readable) |
+| A38 | Med | Probe only: its reads used a short timeout that cancelled `IpcFraming.ReadAsync`; a cancel between a frame's header and body left the stream out of step ("Invalid IPC frame length 2037654139"). Plugin and companion cancel reads only when tearing the connection down, so they are not affected. | The probe keeps one read in flight across timeouts instead of cancelling it. | Probe: 3 clean runs |
+| A39 | High | Viewer: the shared surface was used outside the D3D lock (keyed-mutex acquire, then copy), so leaving a room during a frame write could free the surface underneath it. | The whole write (surface check, acquire with timeout 0, copy, release) happens under `d3d.Gate`, which `DisposeAsync` also takes before freeing the surface; disposal is re-checked inside the lock. | Code review; probe (stop/leave paths) |
+| A40 | High | Viewer: the remote broadcaster decides the frame size. Up to 16384×16384 was accepted (≈ 1 GB of GPU memory per surface), and a frame buffer shorter than width×height×4 would have been read past its end by `UpdateSubresource`. | Frames over 4096 in either direction are skipped with a status message; frames whose buffer is too short are skipped. | Code review |
+| A41 | Med | Status details carry exception text of any length, but the plugin rejects strings over 512 characters and treats an invalid message as a broken companion: one long error would have stopped every capture. | Live/watch details are cleaned and cut to 200 characters at the source; the companion also refuses to send any message that fails validation (logged instead). | Code review; probe |
+| A42 | Low | Stopping a broadcast or leaving a room sent no final status, and late room events could report after disposal. | A final `Off` status is sent after cleanup; reports after disposal are suppressed. Unit tests for the plugin side (stale `Off` after stop; `Off` ends watching). | Probe ("watch stop acknowledged"); unit tests |
+| A43 | Low | A capture frame arriving while a broadcast was being disposed could create a new GPU scaler after the old one was released (leak). | Disposal re-checked under the D3D lock before the scaler is created. | Code review |
+| A44 | Low | The plugin logged every companion stderr line at Information level; while streaming, libwebrtc writes several lines a second (some with partly masked local addresses). | Lines from libwebrtc are logged at Debug. | Code review |
+| A45 | High | In game the viewer showed **8 FPS** of 24 sent (user screenshot, 2026-12-07). WebRTC's own track stats (now logged) showed why, even outside the game: LiveKit published with **simulcast** (an extra 640×268 layer) and encoded VP8 in software at **44 ms per frame** — already at its limit at 27 FPS, so with the game using the CPU it falls behind. On the viewer, 18 FPS were decoded but only 13 reached Cinema (LiveKit's I420→BGRA conversion and copy). | Simulcast off (one layer; the server forwards it to every viewer). Codec **H.264**: LiveKit's OpenH264 encodes the same picture in **6–8 ms per frame** (26–27 FPS encoded, viewer decodes 22–26 FPS). Asking LiveKit for its NVENC backend still gave OpenH264 — `nvidia-smi dmon` showed the GPU encoder at 0 % — so this is still software encoding; backend left on Auto. Every 5 s both sides now log encoder/decoder stats and the hand-off to the game (frames received, handed over, skipped because the game had not taken the previous one). | Probe (4 runs). In game (user, 2026-12-07, 1280×688 YouTube window, ~3 min): first ~70 s 23–26 FPS encoded (13–17 ms/frame) and **20–24 FPS shown in game** (was 8); then encode time rose to 24 ms/frame, WebRTC reported "limited by CPU" and cut to 15–18 FPS (11–16 shown). Receive side fine: 0 dropped, ~1 FPS skipped at the hand-off. Remaining cause: software encoding competing with the game — M2 (hardware encode) |
+| A46 | High | Phase 3 regression found during Phase 4 testing (user, 2026-12-07, housing ward outdoors): a screen with "Hide behind walls" on was entirely hidden (all red in the depth view), and showed with depth off. Diagnostics: camera position from the view matrix was (−∞, −∞, ∞). `Matrix4x4.Invert` succeeded on a nearly singular matrix — the view matrix's 4th column evidently isn't always (0,0,0,1) — so the depth allowance pushed every corner to infinity. The projection check passed because it doesn't use that column. | Invert only the rotation + translation part (4th column forced to 0,0,0,1); if the result is non-finite or more than 1 m from the game camera object's position, use the latter. Diagnostics show the raw 4th column, which source was used, and a fallback count. | In game (user, 2026-12-07): screen shows again with depth on, at the same spot |
+
+Design checks (no change needed):
+
+- **Region editor:** viewers get `Configuration.ToCaptureOptions(activeSource).Region` — the saved
+  region — once per frame; the editor's draft only reaches it on Apply. The broadcast crop is done in
+  the companion's scaler from the full frame, independently of the local preview's crop. Probe:
+  `UpdateLive` re-publishes at the crop size and the viewer gets a new surface.
+- **Broadcast tied to its capture:** the plugin ends the broadcast whenever the active capture
+  session is not the one it was started with (stop button, hotkey, source closed, error, restart);
+  the companion also refuses `StartLive` for another session and stops publishing before it reports
+  a capture stopped. Probe: refused without the capture; capture stop ends the broadcast.
+- **Secrets:** the API secret stays in the plugin, which signs a token per join (6 h,
+  publish-only for broadcasting, subscribe-only for watching, no data channel); the companion only
+  sees the token. Keys are stored unencrypted in the plugin config (documented; Phase 5 removes them).
+- **Identity:** a random per-install id plus `-pub`/`-sub`, so one PC can watch itself; display
+  name defaults to "Cinema user" and the character name is never used.
+- **Remote text:** broadcaster names are cleaned (no control characters, 32 max) and shown through
+  `SafeLabel`.
+
+Open / measured, not fixed:
+
+- Superseded by A45 — on one PC (software VP8 encode and decode in the same process, with the game open), the viewer
+  shows 15–22 FPS of the 25–29 sent. Hardware encoding is M2; real numbers come from the in-game
+  and two-PC tests.
+- Status messages are sent fire-and-forget through a non-FIFO lock, so two statuses can swap order;
+  the plugin ignores anything for a stopped id, and the 1 s status tick corrects the rest.
+- Typing region numbers while live republishes the video track on each size change (Low; accepted).
+- H.264 (OpenH264 inside livekit_ffi) carries patent-licensing questions for distribution that VP8 does not: to settle before Phase 10.
+- libwebrtc prints harmless "UDP send … error 10049" lines on stderr (interfaces trying to reach a
+  loopback-bound server).
