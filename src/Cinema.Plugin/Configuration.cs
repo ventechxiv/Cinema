@@ -75,6 +75,8 @@ public sealed class Configuration : IPluginConfiguration
     public string LiveIdentity { get; set; } = "";
     public float WatchVolume { get; set; } = 1f;
     public bool WatchMuted { get; set; }
+    /// <summary>Encode broadcasts on the graphics card (falls back to software on its own if it can't).</summary>
+    public bool LiveHardwareEncoder { get; set; } = true;
 
     // Privacy
     public bool IndicatorLocked { get; set; }

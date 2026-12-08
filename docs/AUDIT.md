@@ -218,3 +218,74 @@ Open / measured, not fixed:
 - H.264 (OpenH264 inside livekit_ffi) carries patent-licensing questions for distribution that VP8 does not: to settle before Phase 10.
 - libwebrtc prints harmless "UDP send … error 10049" lines on stderr (interfaces trying to reach a
   loopback-bound server).
+
+## Phase 4 audit (streaming, milestone 2) — 2026-12-07
+
+Scope: `HardwareH264Encoder` (new), the hardware path in `LiveBroadcaster`, `D3DContext` (video
+support), `GpuScaler` (optional readback), `LiveViewer` timing stats, the companion's exit path,
+Cinema.Shared `H264`, `LiveVideoSettings.HardwareEncoder`, `LiveStatus.Encoder`; plugin setting and
+diagnostics; the probe's new encoder, software-fallback, latency and outage checks. Measured against a
+local `livekit-server --dev` (v1.13.11) on one PC (RTX GPU, NVIDIA H.264 Encoder MFT).
+
+| # | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| A47 | High | Found by the 10 s outage test (server stopped for 10–14 s while live and watching): LiveKit reconnected by itself and republished our tracks under **new ids**, but the broadcaster kept the old video track id. The next crop change failed to unpublish it ("track not found"), published a second video track, and the viewer stayed on the old, now silent one (crop check failed, 0 FPS). | Follow `Room.LocalTrackRepublished` and keep the current id. | Outage test repeated: tracks republished, viewer re-subscribed, the crop change reached the viewer at 640×360, all checks passed |
+| A48 | Med | Latency: hardware-encoded broadcasts reached the viewer ~50 ms later than software ones, although the encoder itself takes 1–4 ms per frame. The receiver's jitter buffer was the difference (83–189 ms for the hardware stream, ~50 ms for OpenH264): low-delay VBR made frame sizes uneven. | Constant bitrate with a rate buffer of two frames (kept in step when WebRTC lowers the bitrate). Jitter buffer 24–47 ms in the runs since. Cost: a softer picture for a moment after a key frame or a full-screen change. Comparison runs were noisy (the game was running on the same PC, A50), so the in-game test decides. | Probe latency runs (CBR/2-frame vs CBR vs VBR, 2–3 runs each) |
+| A49 | Low | Probe: now and then the companion needed 3–8 s to exit after `Shutdown` (limit 5 s). Timestamps on both sides: the run loop sees `Shutdown` within 20 ms and our cleanup takes 5–46 ms; the rest passes after our code has finished, while Windows tears the process down (threads still inside a driver or network call — LiveKit's native threads are the likely ones). Ending the process ourselves (`TerminateProcess`) was tried: it made the usual exit slower (≈ 450 ms instead of ≈ 85 ms) and did not stop the long ones, so it was reverted. | Timestamps kept in the log. Impact: the plugin waits at most 2 s for the companion and then ends it, so unloading can take 2 s; nothing is left running. Open. | Probe runs with timestamps (3 runs: 0.45 / 0.56 / 2.98 s with `TerminateProcess`) |
+| A50 | Low | The probe's monitor checks sometimes failed ("received 1 frames in 3 s", a near-blank picture) and latency runs were noisy for both encoders. First read as an idle display; it turned out the **game was running** during these runs (started 19:54), so the GPU and the screen were shared with it, and the probe's test window, tone and Paint window appeared over the game. | TESTING.md: run the probe with the game closed and something moving on the main monitor. The latency comparison between rate-control settings (A48) is therefore not conclusive: the in-game checklist decides. | — |
+| A51 | High | Phase 3 regression, second half of A46 (user, 2026-12-07, house interior): with "Hide behind walls and characters" on, the screen was hidden the whole time (all red in the depth view), with nothing being broadcast. Diagnostics: view column 4 was (0, 0, 0, 0). A46 corrected that column for the camera position only; the view-projection used by the depth test still had it, which drops the projection's depth term (M43), so every screen pixel landed on the far plane and, with reversed Z, everything in the room counted as in front of the screen. Pixel positions don't use that term, so the camera check still passed (0.2 px). | `ScreenMath.RigidView` forces the column to (0,0,0,1); GameView uses it for the view-projection candidates as well as the camera position. Unit test: a zero column gives the right pixel but the wrong depth, and RigidView restores both. | Unit test; in game (user, 2026-12-07): screen shows again in the house interior with depth on |
+| A52 | Med | M2 in-game run (user, 2026-12-07, game at 27–29 FPS, 1920×1032 window captured at ~29 FPS): only **17–25 FPS reach the encoder**, with hardware and software alike (21–22 FPS with OpenH264), so frames are lost before encoding; the hardware encoder takes 2–7 ms and nothing waits for it. At the viewer, 16–23 FPS arrive but 14–18 are handed to the game: 2–5 per second (up to 11.6) are skipped because the game hasn't taken the previous one yet. The hardware stream's jitter buffer grew slowly (130→151 ms) and once fell to 5.6 FPS received with a 1.8 s gap; WebRTC's pacer reached 72 ms per packet then. Still smoother than M1 (11–16 FPS). Cause, two parts, neither the GPU: (1) the broadcaster paced frames by **arrival time** ("at least 90 % of an interval since the last accepted frame"), so with a source just under the cap every frame that arrived early after a late one was silently thrown away (not counted anywhere, which hid it from the log); (2) the viewer had one hand-over slot and **discarded the newer frame** whenever WebRTC delivered two within one game frame, leaving the game on the older one. | (1) `FramePacer` (Cinema.Shared): a token bucket that caps the *average* at the broadcast FPS and lets uneven frames through (burst of 2), with paced-out frames counted in the 5 s log. (2) The viewer uploads each frame into a private texture and hands the newest one over as soon as the game has taken the last (presenter thread checking every ~1 ms, 1 ms timer resolution for the companion only); only frames replaced by a newer one before hand-over are lost, logged as "replaced". 5 unit tests (target rate, uneven 25/44 ms arrivals all pass, 60 Hz source held to 30, burst cap, clock going backwards). | Unit tests; in game (user, 2026-12-07, 21:03–21:05, hardware encoder, game running): 29.9–30.0 FPS reach the encoder (was 17–25), paced out 0–3 per 5 s, encoder 1–4.5 ms; viewer receives ~30 and hands **24–30 FPS (median 29.7)** to the game (was 14–18), replaced 0–3 FPS; jitter buffer 50–67 ms and falling (was 130–151 ms and rising); no errors. Probe (game closed, video on the main monitor, 2026-12-07): all 61 checks pass; hardware latency median 142 ms (max 175), software 63 ms, within the 500 ms budget (higher than the earlier 58–70 ms runs, with a video now decoding on the same GPU). Also fixed: the 5 s sender stats wrapped to huge numbers after a republish (counters restart) |
+
+Design checks (no change needed):
+
+- **No invented APIs:** every Media Foundation, D3D11 video and LiveKit member used was looked up in
+  the installed TerraFX 10.0.26100.5 and Livekit.Rtc.Dotnet 0.1.9 assemblies (docs/RESEARCH.md).
+- **Texture reuse:** the encoder runs without B-frames, so one picture in gives one access unit out,
+  in order; a pool texture is reused only after its access unit came back (FIFO). At most two
+  pictures wait for the encoder (older ones are dropped, so delay cannot build up); if the encoder
+  holds every texture for 3 s it is treated as failed.
+- **Locks:** `d3d.Gate` is taken before the encoder's own lock and never after it; encoder disposal
+  happens outside `d3d.Gate`. The encoder thread is ended with `IMFShutdown.Shutdown` (asynchronous
+  MFTs must implement it) and joined before its LiveKit source is disposed, so nothing feeds a
+  disposed source. If the thread does not stop in 2 s the objects are left to process exit rather
+  than freed under it.
+- **Fallback:** no video support on the device, no hardware encoder, a failure while starting, a
+  conversion error or a failure while running: the broadcast switches to the software path on the
+  next frame (logged; the status names the encoder in use). The user can also switch hardware off.
+- **Bitstream:** Annex B; SPS/PPS from the media type's sequence header are prepended to IDR access
+  units that come without them (unit-tested), so late joiners can start decoding. Key-frame and
+  bitrate requests from WebRTC are forwarded (bitrate never above the chosen preset).
+- **Colour:** BGRA (full-range sRGB) → NV12 limited-range BT.601 on the GPU's video processor, which
+  is what the receiver's I420→RGB conversion expects. Probe pictures keep their detail (1650–1920
+  distinct colours in 2000 samples).
+- **Receive path:** measured before changing anything: handling a received frame (BGRA conversion
+  already done by LiveKit, copy to the shared texture) costs 0.5–1.8 ms; gaps between frames come
+  from upstream. A GPU I420→RGB path would save under a millisecond, so it was not built.
+- **Privacy:** nothing new leaves the PC; the encoder name in the status is the driver's, not the user's.
+
+Measurements (one PC, local server, probe):
+
+- Hardware encode: NVIDIA H.264 Encoder MFT, 1280×536 from a 3440×1440 monitor, 26–30 FPS (the source's
+  rate), 1–4 ms per frame on the GPU (up to 17 ms right after a size change), nothing skipped,
+  `nvidia-smi` encoder 1–2 % (0 % before M2).
+- Screen-to-viewer latency (a 240 px window switching between two greys, timed until the watched
+  picture shows it), all runs made while the game was running (A50): hardware medians **81–166 ms**
+  in 8 of 17 runs and 203–500 ms in the other 9; software medians 68–417 ms, lower than hardware in
+  11 of 15 paired runs. Single switches up to ~650 ms while the jitter buffer recovers. Budget: < 500 ms.
+  **With the game closed** (2 runs, 2026-12-07): hardware medians **70 and 58 ms** (max 98 ms), software
+  43 and 61 ms; 0 ms waiting for the encoder, 1–2 ms in it, pacer 0–5 ms per packet, jitter buffer
+  24–45 ms, no huge frames or resends. The slow, noisy runs above came from sharing the PC with the
+  game (A50), not from the hardware path.
+  The companion now also logs the wait before
+  the encoder, WebRTC's pacer delay per packet, huge frames, key frames and key-frame/resend
+  requests every 5 s, to read in the in-game test.
+- Reconnection: a 10–14 s server outage while live and watching recovers by itself in a few seconds
+  after the server is back (LiveKit's own reconnect + A47); no Go live or Join needed again. How
+  long LiveKit keeps retrying before giving up (then the broadcast shows "Failed") is not measured.
+
+Open, not done in M2:
+
+- A/V offset and the clap test need sound and picture compared at the viewer: by ear in game
+  (TESTING.md checklist) for now, two PCs in M3.
+- Hardware encoding tested on NVIDIA only; AMD/Intel encoders use the same Media Foundation path but
+  are untested.

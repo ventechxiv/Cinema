@@ -16,6 +16,7 @@ included (that is what keeps MIT possible; see docs/RESEARCH.md).
 | NAudio.Wasapi + NAudio.Core | 3.3.0 | MIT | Companion | WASAPI process loopback, microphone capture, audio session list |
 | Livekit.Rtc.Dotnet (with the native livekit_ffi.dll) | 0.1.9 | Apache-2.0 | Companion | Joining rooms, publishing and receiving video/audio (pre-1.0 community wrapper) | 
 | OpenH264 / FFmpeg H.264 (built into livekit_ffi.dll) | — | BSD-2-Clause / LGPL; H.264 patents | Companion | Encoding/decoding H.264. Patent licensing for distributing H.264 software must be settled before Phase 10 (VP8 is the royalty-free fallback) |
+| Windows Media Foundation + the graphics driver's H.264 encoder (NVENC / AMF / Quick Sync MFT) | — | Part of Windows / the installed GPU driver; nothing shipped | Companion | Hardware H.264 encoding since Phase 4 M2. Same H.264 patent question as above for what Cinema distributes |
 | Google.Protobuf | (dependency of Livekit.Rtc.Dotnet) | BSD-3-Clause | Companion | LiveKit FFI messages |
 | LiveKit server | 1.13.11 | Apache-2.0 | Not shipped | Development/test server, downloaded by the developer; users run their own |
 

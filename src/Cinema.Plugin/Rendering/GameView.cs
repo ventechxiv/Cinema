@@ -89,7 +89,9 @@ internal sealed unsafe class GameView
 
         var viewport = new Vector2(device->Width, device->Height);
         Matrix4x4 viewMatrix = camera->ViewMatrix, projection1 = camera->ProjectionMatrix, projection2 = camera->ProjectionMatrix2;
-        var candidates = new[] { viewMatrix * projection1, viewMatrix * projection2 };
+        // Both the depth test and the camera position need the view's 4th column as (0,0,0,1) (A46, A51).
+        var rigidView = ScreenMath.RigidView(viewMatrix);
+        var candidates = new[] { rigidView * projection1, rigidView * projection2 };
 
         if (++framesSinceCheck >= RecheckFrames || candidate < 0)
         {
@@ -133,9 +135,7 @@ internal sealed unsafe class GameView
         // inverse came out as infinities, which hid every screen). A view matrix is rotation +
         // translation, so invert just that; if it still disagrees with the game camera object, use that.
         Vector3 gameCamera = sceneCamera->Position;
-        var affine = viewMatrix;
-        affine.M14 = 0; affine.M24 = 0; affine.M34 = 0; affine.M44 = 1;
-        var fromView = Matrix4x4.Invert(affine, out var cameraToWorld) ? cameraToWorld.Translation : new Vector3(float.NaN);
+        var fromView = Matrix4x4.Invert(rigidView, out var cameraToWorld) ? cameraToWorld.Translation : new Vector3(float.NaN);
         var viewUsable = float.IsFinite(fromView.X) && float.IsFinite(fromView.Y) && float.IsFinite(fromView.Z)
                          && Vector3.Distance(fromView, gameCamera) < 1f;
         var cameraPosition = viewUsable ? fromView : gameCamera;

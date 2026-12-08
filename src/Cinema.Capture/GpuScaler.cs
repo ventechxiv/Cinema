@@ -58,6 +58,9 @@ internal sealed unsafe class GpuScaler : IDisposable
     private ID3D11RenderTargetView* rtv;
     private readonly ID3D11Texture2D*[] staging = new ID3D11Texture2D*[RingSize];
 
+    /// <summary>The scaled picture (GPU only), for the hardware encoder. Valid until the size changes.</summary>
+    public ID3D11Texture2D* Target => target;
+
     public int Width { get; private set; }
     public int Height { get; private set; }
 
@@ -102,7 +105,7 @@ internal sealed unsafe class GpuScaler : IDisposable
     /// copies the result to staging slot <paramref name="slot"/>. Caller holds the D3D gate.
     /// </summary>
     public void Scale(ID3D11ShaderResourceView* source, int sourceWidth, int sourceHeight,
-        int cropX, int cropY, int cropWidth, int cropHeight, int outWidth, int outHeight, int slot)
+        int cropX, int cropY, int cropWidth, int cropHeight, int outWidth, int outHeight, int slot, bool readBack = true)
     {
         EnsureTargets(outWidth, outHeight);
         var ctx = d3d.Context;
@@ -147,7 +150,7 @@ internal sealed unsafe class GpuScaler : IDisposable
         ID3D11RenderTargetView* noTarget = null;
         ctx->OMSetRenderTargets(1, &noTarget, null);
 
-        ctx->CopyResource((ID3D11Resource*)staging[slot], (ID3D11Resource*)target);
+        if (readBack) ctx->CopyResource((ID3D11Resource*)staging[slot], (ID3D11Resource*)target);
         ctx->Flush();
     }
 

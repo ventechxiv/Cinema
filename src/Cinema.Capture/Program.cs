@@ -26,8 +26,16 @@ if (pipe is null || !pipe.StartsWith("Cinema_", StringComparison.Ordinal) || pip
 
 try
 {
-    await using var host = new CompanionHost(pipe, token, parent);
-    return await host.RunAsync();
+    int code;
+    var exitClock = System.Diagnostics.Stopwatch.StartNew();
+    await using (var host = new CompanionHost(pipe, token, parent))
+    {
+        code = await host.RunAsync();
+        Log.Info($"Run loop ended at {DateTime.UtcNow:HH:mm:ss.fff}; cleaning up.");
+        exitClock.Restart();
+    }
+    Log.Info($"Cleanup took {exitClock.ElapsedMilliseconds} ms; exiting at {DateTime.UtcNow:HH:mm:ss.fff}.");
+    return code;
 }
 catch (OperationCanceledException)
 {

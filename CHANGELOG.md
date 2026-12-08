@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased (Phase 4, milestone 1 — in development, not yet checked in game)
+## Unreleased (Phase 4, milestone 2 — verified in game on one PC, 2026-12-07)
+
+- Broadcasts are encoded on the **graphics card** (Media Foundation hardware H.264: NVENC, AMF or
+  Quick Sync) instead of the processor, so the stream no longer competes with the game for CPU. If the
+  card's encoder can't be used, Cinema falls back to software by itself. New setting **Encode on the
+  graphics card (recommended)**; Diagnostics name the encoder in use.
+- Survives a short outage of the server: after reconnecting, a later region change still reaches
+  viewers (AUDIT A47).
+- Hardware encoder tuned for a small receive buffer (constant bitrate, two-frame rate buffer; A48).
+  Screen-to-viewer delay on one PC with the game closed: 58–70 ms median (local server).
+- Companion logs more every 5 s: encoder wait and time, WebRTC pacer delay, key frames and requests,
+  frame-handling time and the longest gap between received frames; exit timing (A49, open).
+- Fix: in some house interiors a world screen with "Hide behind walls and characters" on stayed
+  hidden; the depth test now uses the same corrected camera matrix as the camera position (AUDIT A51).
+- Fix: fewer lost frames when live and watching: uneven frames are no longer thrown away by the
+  broadcaster's rate cap, and the viewer hands the newest frame to the game as soon as it can
+  instead of discarding it (AUDIT A52).
+- 199 unit tests; capture probe: encoder name, screen-to-viewer latency, software-fallback broadcast
+  (60 checks with a server). Audit A47–A52.
+
+## Unreleased (Phase 4, milestone 1 — verified in game on one PC, 2026-12-07)
 
 - **Go live** (Broadcast tab): stream the running capture to a room on your own LiveKit test server,
   after a separate confirmation naming the room, server, picture, sound and microphone. LIVE shown

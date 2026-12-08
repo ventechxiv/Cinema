@@ -285,6 +285,8 @@ public class LiveIpcTests
             new UpdateLive(1, null),
             new StopLive(1),
             new LiveStatus(1, LiveState.Live, null, 4, 30, 1280, 720),
+            new LiveStatus(1, LiveState.Live, null, 4, 30, 1280, 720, "NVIDIA H.264 Encoder MFT (graphics card)"),
+            new StartLive(1, 2, "wss://x.org", Token, new LiveVideoSettings(1280, 720, 30, 2500, HardwareEncoder: false), null, false),
             new StartWatch(3, "ws://127.0.0.1:7880", Token, 0.8f, false),
             new SetWatchVolume(3, 1.5f, true),
             new StopWatch(3),
@@ -319,5 +321,53 @@ public class LiveIpcTests
         Assert.NotNull(IpcValidator.Validate(new WatchSurface(1, "..\\evil", 1280, 720, 1)));
         Assert.NotNull(IpcValidator.Validate(new WatchSurface(1, "CinemaCapture_AA", 0, 720, 1)));
         Assert.NotNull(IpcValidator.Validate(new WatchStatus(1, LiveState.Live, null, new string('x', 500), 0, false)));
+        Assert.NotNull(IpcValidator.Validate(new LiveStatus(1, LiveState.Live, null, 0, 0, 0, 0, new string('x', 100_000))));
+    }
+
+    [Fact]
+    public void Hardware_encoder_is_on_unless_switched_off()
+    {
+        Assert.True(new LiveVideoSettings(1280, 720, 30, 2500).HardwareEncoder);
+        // A message from a plugin built before the switch existed still asks for hardware.
+        var old = JsonSerializer.Deserialize<LiveVideoSettings>("""{"MaxWidth":1280,"MaxHeight":720,"Fps":30,"BitrateKbps":2500}""");
+        Assert.True(old!.HardwareEncoder);
+        var off = JsonSerializer.Deserialize<LiveVideoSettings>(JsonSerializer.Serialize(new LiveVideoSettings(1280, 720, 30, 2500, false)));
+        Assert.False(off!.HardwareEncoder);
+    }
+}
+
+public class H264Tests
+{
+    private static readonly byte[] Sps = [0, 0, 0, 1, 0x67, 0x42, 0xC0, 0x1F];
+    private static readonly byte[] Pps = [0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80];
+    private static readonly byte[] Idr = [0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00];
+    private static readonly byte[] Delta = [0, 0, 1, 0x41, 0x9A, 0x00, 0x10];
+
+    [Fact]
+    public void Finds_nal_types_after_both_start_code_lengths()
+    {
+        var types = H264.NalTypes([.. Sps, .. Pps, .. Idr]);
+        Assert.True(H264.Has(types, H264.NalSps));
+        Assert.True(H264.Has(types, H264.NalPps));
+        Assert.True(H264.Has(types, H264.NalIdr));
+        var delta = H264.NalTypes(Delta);
+        Assert.True(H264.Has(delta, 1));
+        Assert.False(H264.Has(delta, H264.NalIdr));
+        Assert.Equal(0u, H264.NalTypes([]));
+        Assert.Equal(0u, H264.NalTypes([0, 0, 1])); // start code without a header byte
+    }
+
+    [Fact]
+    public void Parameter_sets_are_prepended_only_to_idr_frames_without_them()
+    {
+        byte[] header = [.. Sps, .. Pps];
+        Assert.Equal([.. header, .. Idr], H264.WithParameterSets(Idr, header));
+
+        byte[] complete = [.. Sps, .. Pps, .. Idr];
+        Assert.Same(complete, H264.WithParameterSets(complete, header));
+        Assert.Same(Delta, H264.WithParameterSets(Delta, header));
+        Assert.Same(Idr, H264.WithParameterSets(Idr, []));
+        Assert.Same(Idr, H264.WithParameterSets(Idr, Sps));               // no PPS: leave it alone
+        Assert.Same(Idr, H264.WithParameterSets(Idr, [0x01, 0x42, 0xC0])); // avcC, not Annex B
     }
 }

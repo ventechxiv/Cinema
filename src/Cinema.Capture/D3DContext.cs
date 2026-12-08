@@ -14,6 +14,10 @@ internal sealed unsafe class D3DContext : IDisposable
     public ID3D11DeviceContext* Context { get; private set; }
     public IDirect3DDevice WinRtDevice { get; }
     public string AdapterName { get; }
+    public long AdapterLuid { get; }
+
+    /// <summary>True when the device was created with video support (needed by the hardware encoder).</summary>
+    public bool VideoSupport { get; }
 
     /// <summary>Serializes use of the immediate context (it is not thread-safe).</summary>
     public object Gate { get; } = new();
@@ -22,16 +26,23 @@ internal sealed unsafe class D3DContext : IDisposable
     {
         IDXGIAdapter1* adapter = FindAdapter(adapterLuid, out var name);
         AdapterName = name;
+        AdapterLuid = adapter is null ? 0 : adapterLuid;
         try
         {
             ID3D11Device* device;
             ID3D11DeviceContext* context;
             var levels = stackalloc D3D_FEATURE_LEVEL[] { D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0 };
+            var driver = adapter is null ? D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_UNKNOWN;
             var flags = (uint)D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-            var hr = D3D11CreateDevice(
-                (IDXGIAdapter*)adapter,
-                adapter is null ? D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE.NULL, flags, levels, 2, D3D11.D3D11_SDK_VERSION, &device, null, &context);
+            // Video support lets the D3D11 video processor and the hardware encoder use this device.
+            var hr = D3D11CreateDevice((IDXGIAdapter*)adapter, driver, HMODULE.NULL,
+                flags | (uint)D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_VIDEO_SUPPORT, levels, 2, D3D11.D3D11_SDK_VERSION, &device, null, &context);
+            VideoSupport = hr >= 0;
+            if (hr < 0)
+            {
+                Log.Warn($"No video support on {name} (0x{(int)hr:X8}); streaming will encode in software.");
+                hr = D3D11CreateDevice((IDXGIAdapter*)adapter, driver, HMODULE.NULL, flags, levels, 2, D3D11.D3D11_SDK_VERSION, &device, null, &context);
+            }
             Marshal.ThrowExceptionForHR(hr);
             Device = device;
             Context = context;

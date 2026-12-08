@@ -18,8 +18,10 @@ namespace Cinema.Capture;
 
 /// <summary>
 /// Publishes the running capture to a LiveKit room. Video: each accepted capture frame is cropped
-/// to the broadcast region and scaled on the GPU (<see cref="GpuScaler"/>), read back, and handed to
-/// LiveKit, which encodes it (software in this milestone). Audio: the Phase 2 mix, as 10 ms frames.
+/// to the broadcast region and scaled on the GPU (<see cref="GpuScaler"/>). With a hardware encoder
+/// (<see cref="HardwareH264Encoder"/>) the picture stays on the GPU and LiveKit receives H.264; otherwise
+/// (no encoder, switched off, or it failed) it is read back and LiveKit encodes it in software.
+/// Audio: the Phase 2 mix, as 10 ms frames.
 /// The broadcast crop is independent of the local preview's crop, so the region editor never shows
 /// viewers the uncropped source. Nothing reconnects on its own after a failure.
 /// </summary>
@@ -41,12 +43,13 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
 
     private GpuScaler? scaler;           // used under d3d.Gate
     private int nextSlot;
-    private long lastFrameTicks;
+    private readonly FramePacer pacer = new(Stopwatch.Frequency); // capture thread only
+    private long framesPaced;      // left out to keep the average at the broadcast FPS (normal for a faster source)
     private volatile CaptureRegion? region;
     private (int W, int H) published;     // size of the current video track (worker)
     private VideoSource? video;
     private LocalVideoTrack? videoTrack;
-    private string? videoTrackSid;
+    private volatile string? videoTrackSid; // updated when the SDK republishes after a full reconnect
     private AudioSource? audio;
     private LocalAudioTrack? audioTrack;
     private LiveState state = LiveState.Connecting;
@@ -58,7 +61,18 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private Task? statusWorker;
     private int disposed;
 
-    private readonly record struct PendingFrame(int Slot, int Width, int Height, long TimestampUs);
+    private HardwareH264Encoder? encoder;  // swapped under d3d.Gate (OnFrame converts with it under the gate)
+    private EncodedVideoSource? encodedVideo;
+    private volatile bool hardwareUnavailable; // failed or not present: software for the rest of this broadcast
+    private bool publishedHardware;            // worker
+    private volatile string encoderName = "";
+    private long framesEncoded;
+
+    /// <summary>
+    /// Software: <see cref="Slot"/> is a scaler staging slot. Hardware: an NV12 slot of <see cref="Encoder"/>,
+    /// or -1 when no encoder of this size exists yet (asks the worker to create one; the frame is skipped).
+    /// </summary>
+    private readonly record struct PendingFrame(int Slot, int Width, int Height, long TimestampUs, bool Hardware, HardwareH264Encoder? Encoder);
 
     public LiveBroadcaster(D3DContext d3d, StartLive start, Action<LiveStatus> report)
     {
@@ -75,6 +89,13 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     {
         room.Reconnecting += (_, _) => SetState(LiveState.Reconnecting, "Connection lost; reconnecting…");
         room.Reconnected += (_, _) => SetState(LiveState.Live, null);
+        // After a full reconnect the SDK publishes our tracks again under new ids; keep ours current, or
+        // a later crop change would fail to unpublish the old track and viewers would stay on it (A47).
+        room.LocalTrackRepublished += (_, e) =>
+        {
+            if (e.PreviousSid == videoTrackSid) videoTrackSid = e.Publication.Sid;
+            Log.Info($"Live {start.LiveId}: the server has our {e.Publication.Kind} track again after reconnecting.");
+        };
         room.Disconnected += (_, reason) => SetState(LiveState.Failed, $"Disconnected from the server ({reason}).");
         room.ParticipantConnected += (_, _) => ReportNow();
         room.ParticipantDisconnected += (_, _) => ReportNow();
@@ -117,22 +138,32 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         if (Volatile.Read(ref disposed) != 0 || state != LiveState.Live) return;
 
         var now = Stopwatch.GetTimestamp();
-        var interval = Stopwatch.Frequency / Math.Max(1, start.Video.Fps);
-        if (lastFrameTicks != 0 && now - lastFrameTicks < interval * 9 / 10) return; // allow 10 % jitter
         var crop = region is { } r ? r.ClampTo(width, height) : new CaptureRegion(0, 0, width, height);
         if (crop is null) return;
+        // Average rate cap that lets unevenly timed frames through (A52). Called on the capture thread only.
+        if (!pacer.TryTake(now, start.Video.Fps))
+        {
+            Interlocked.Increment(ref framesPaced);
+            return;
+        }
 
         var preset = new QualityPreset("live", "", start.Video.MaxWidth, start.Video.MaxHeight, start.Video.Fps, start.Video.BitrateKbps);
         var (outW, outH) = QualityPresets.FitWithin(preset, crop.Width, crop.Height);
 
         var slot = nextSlot;
+        var timestampUs = now * 1_000_000 / Stopwatch.Frequency;
+        var hardware = WantHardware;
+        PendingFrame pending;
         try
         {
             lock (d3d.Gate)
             {
                 if (Volatile.Read(ref disposed) != 0) return; // DisposeAsync already released the scaler
                 scaler ??= new GpuScaler(d3d);
-                scaler.Scale(source, width, height, crop.X, crop.Y, crop.Width, crop.Height, outW, outH, slot);
+                scaler.Scale(source, width, height, crop.X, crop.Y, crop.Width, crop.Height, outW, outH, slot, readBack: !hardware);
+                pending = hardware
+                    ? ConvertForEncoder(outW, outH, timestampUs)
+                    : new PendingFrame(slot, outW, outH, timestampUs, false, null);
             }
         }
         catch (Exception ex)
@@ -141,14 +172,39 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             SetState(LiveState.Failed, "The picture could not be prepared for streaming: " + ex.Message);
             return;
         }
-        if (frames.Writer.TryWrite(new PendingFrame(slot, outW, outH, now * 1_000_000 / Stopwatch.Frequency)))
+        if (pending.Hardware && pending.Encoder is not null && pending.Slot < 0)
         {
-            nextSlot = (slot + 1) % GpuScaler.RingSize;
-            lastFrameTicks = now;
+            Interlocked.Increment(ref framesDropped); // the encoder still holds every texture
+            return;
+        }
+        if (frames.Writer.TryWrite(pending))
+        {
+            if (!hardware) nextSlot = (slot + 1) % GpuScaler.RingSize;
         }
         else
         {
+            pending.Encoder?.Discard(pending.Slot);
             Interlocked.Increment(ref framesDropped);
+        }
+    }
+
+    private bool WantHardware => start.Video.HardwareEncoder && d3d.VideoSupport && !hardwareUnavailable;
+
+    /// <summary>Under the D3D gate: BGRA → NV12 into the encoder's pool, if an encoder of this size exists.</summary>
+    private unsafe PendingFrame ConvertForEncoder(int outW, int outH, long timestampUs)
+    {
+        var enc = encoder;
+        if (enc is null || enc.Width != outW || enc.Height != outH)
+            return new PendingFrame(-1, outW, outH, timestampUs, true, null);
+        try
+        {
+            return new PendingFrame(enc.TryConvert(scaler!.Target), outW, outH, timestampUs, true, enc);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Live {start.LiveId}: converting for the hardware encoder failed; switching to software", ex);
+            hardwareUnavailable = true;
+            return new PendingFrame(-1, outW, outH, timestampUs, true, enc);
         }
     }
 
@@ -165,8 +221,23 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         {
             await foreach (var pending in frames.Reader.ReadAllAsync(stop.Token))
             {
-                if ((pending.Width, pending.Height) != published)
-                    await RepublishVideoAsync(pending.Width, pending.Height);
+                var wantHardware = pending.Hardware && !hardwareUnavailable;
+                if ((pending.Width, pending.Height) != published || wantHardware != publishedHardware)
+                    await RepublishVideoAsync(pending.Width, pending.Height, wantHardware);
+                if (pending.Hardware)
+                {
+                    // Encode only on the encoder that converted it (a size change may have replaced it).
+                    if (pending.Slot >= 0 && pending.Encoder is { } enc && ReferenceEquals(enc, encoder) && publishedHardware)
+                    {
+                        enc.Encode(pending.Slot, pending.TimestampUs);
+                        Interlocked.Increment(ref framesSent);
+                    }
+                    else
+                    {
+                        pending.Encoder?.Discard(pending.Slot);
+                    }
+                    continue;
+                }
                 var frame = LkVideoFrame.Create(pending.Width, pending.Height, VideoBufferType.Bgra);
                 if (!await ReadBackAsync(pending, frame)) continue;
                 video!.CaptureFrame(frame, pending.TimestampUs, VideoRotation._0);
@@ -217,15 +288,19 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     }
 
     /// <summary>The picture size changed (new crop or source size): publish a new video track at the new size.</summary>
-    private async Task RepublishVideoAsync(int width, int height)
+    private async Task RepublishVideoAsync(int width, int height, bool hardware)
     {
         if (videoTrackSid is not null)
         {
             try { await room.LocalParticipant!.UnpublishTrackAsync(videoTrackSid, stop.Token); }
             catch (Exception ex) { Log.Warn($"Unpublishing the old video track failed: {ex.Message}"); }
+            videoTrackSid = null;
         }
-        videoTrack?.Dispose();
-        video?.Dispose();
+        await ReleaseVideoAsync();
+
+        if (hardware && await TryPublishHardwareAsync(width, height)) return;
+        hardware = false;
+
         video = new VideoSource(width, height, isScreencast: true);
         videoTrack = video.CreateTrack(VideoTrackName);
         var publication = await room.LocalParticipant!.PublishTrackAsync(videoTrack, new TrackPublishOptions
@@ -245,8 +320,106 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         }, stop.Token);
         videoTrackSid = publication.Sid;
         published = (width, height);
-        Log.Info($"Live {start.LiveId}: publishing video at {width}×{height}.");
+        publishedHardware = false;
+        encoderName = "software (OpenH264)";
+        Log.Info($"Live {start.LiveId}: publishing video at {width}×{height}, encoded in software.");
         ReportNow();
+    }
+
+    /// <summary>Starts a hardware encoder and publishes its H.264 as-is. False (logged) = use software.</summary>
+    private async Task<bool> TryPublishHardwareAsync(int width, int height)
+    {
+        EncodedVideoSource? source = null;
+        HardwareH264Encoder? created = null;
+        LocalVideoTrack? track = null;
+        try
+        {
+            source = new EncodedVideoSource(width, height);
+            var src = source;
+            HardwareH264Encoder? self = null;
+            created = new HardwareH264Encoder(d3d, width, height, start.Video.Fps, start.Video.BitrateKbps,
+                output => OnEncoded(src, self!, width, height, output));
+            self = created; // no output can arrive before the first Encode, which needs `encoder` set below
+            created.Failed += _ => hardwareUnavailable = true; // the worker switches to software on the next frame
+            track = source.CreateTrack(VideoTrackName);
+            var publication = await room.LocalParticipant!.PublishTrackAsync(track, new TrackPublishOptions
+            {
+                Source = TrackSource.SourceScreenshare,
+                VideoCodec = VideoCodec.H264,
+                VideoEncoder = VideoEncoderBackend.EncoderBackendPreEncoded,
+                Simulcast = false,
+                VideoEncoding = new VideoEncodingOptions
+                {
+                    MaxBitrate = (uint)start.Video.BitrateKbps * 1000,
+                    MaxFramerate = (uint)start.Video.Fps,
+                },
+            }, stop.Token);
+            videoTrack = track;
+            encodedVideo = source;
+            videoTrackSid = publication.Sid;
+            lock (d3d.Gate) encoder = created;
+            published = (width, height);
+            publishedHardware = true;
+            encoderName = $"{created.Name} (graphics card)";
+            Log.Info($"Live {start.LiveId}: publishing video at {width}×{height}, encoded by {created.Name}.");
+            ReportNow();
+            return true;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            created?.Dispose();
+            track?.Dispose();
+            source?.Dispose();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Live {start.LiveId}: hardware encoding is not available; encoding in software instead", ex);
+            hardwareUnavailable = true;
+            created?.Dispose();
+            track?.Dispose();
+            source?.Dispose();
+            return false;
+        }
+    }
+
+    /// <summary>Encoder thread: hands the access unit to LiveKit and forwards its key-frame and bitrate requests.</summary>
+    private void OnEncoded(EncodedVideoSource source, HardwareH264Encoder enc, int width, int height, EncodedOutput output)
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+        try
+        {
+            var frameType = output.KeyFrame ? EncodedFrameType.EncodedFrameKey : EncodedFrameType.EncodedFrameDelta;
+            if (source.CaptureFrame(new EncodedVideoFrame(output.Data, width, height, VideoCodec.H264, frameType, output.TimestampUs)))
+                Interlocked.Increment(ref framesEncoded);
+            var feedback = source.TakeFeedback();
+            if (feedback.KeyframeRequested) enc.RequestKeyFrame();
+            if (feedback.RateControl is { TargetBitrateBps: > 0 } rate) enc.SetTargetBitrate(rate.TargetBitrateBps);
+        }
+        catch (Exception ex) when (Volatile.Read(ref disposed) == 0)
+        {
+            Log.Warn($"Live {start.LiveId}: an encoded frame was not accepted ({ex.Message})");
+        }
+        catch (Exception) { } // shutting down
+    }
+
+    /// <summary>Stops the encoder (its thread first, so nothing feeds the source) and frees the video track.</summary>
+    private Task ReleaseVideoAsync()
+    {
+        HardwareH264Encoder? old;
+        lock (d3d.Gate)
+        {
+            old = encoder;
+            encoder = null;
+        }
+        old?.Dispose();
+        videoTrack?.Dispose();
+        videoTrack = null;
+        video?.Dispose();
+        video = null;
+        encodedVideo?.Dispose();
+        encodedVideo = null;
+        return Task.CompletedTask;
     }
 
     private async Task AudioLoopAsync()
@@ -274,7 +447,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private async Task StatusLoopAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        long lastSent = 0, lastDropped = 0;
+        long lastSent = 0, lastDropped = 0, lastPaced = 0;
         var clock = Stopwatch.StartNew();
         var tick = 0;
         try
@@ -290,7 +463,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 if (++tick % 5 == 0)
                 {
                     var dropped = Interlocked.Read(ref framesDropped);
-                    await LogEncoderStatsAsync(fps, dropped - lastDropped);
+                    var paced = Interlocked.Read(ref framesPaced);
+                    await LogEncoderStatsAsync(fps, dropped - lastDropped, paced - lastPaced);
+                    lastPaced = paced;
                     lastDropped = dropped;
                 }
             }
@@ -302,10 +477,17 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     /// Every 5 s, WebRTC's own view of the video track (what was actually encoded, and what limited it),
     /// so a low frame rate on the viewer can be traced to its cause from the log.
     /// </summary>
-    private async Task LogEncoderStatsAsync(double handedFps, long dropped)
+    private async Task LogEncoderStatsAsync(double handedFps, long dropped, long paced)
     {
         var track = videoTrack;
         if (track is null) return;
+        if (encoder is { } enc)
+        {
+            Log.Info($"Live {start.LiveId} encoder: {enc.Name} at {enc.Width}x{enc.Height}; in {Interlocked.Read(ref enc.FramesIn)}, "
+                + $"out {Interlocked.Read(ref enc.FramesOut)}, sent {Interlocked.Read(ref framesEncoded)}, skipped {Interlocked.Read(ref enc.FramesSkipped)} "
+                + $"(totals); {handedFps:0.0} FPS handed over, {enc.TakeAverageQueueWaitMs():0.0} ms waiting for it, {enc.TakeAverageLatencyMs():0.0} ms in the encoder, "
+                + $"{enc.CurrentBitrate / 1000} kbps target; capture drops {dropped}/5 s, paced out {paced}/5 s");
+        }
         try
         {
             var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
@@ -314,13 +496,30 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.OutboundRtp) continue;
                 var o = s.OutboundRtp.Outbound;
                 var encodeMs = o.FramesEncoded > 0 ? o.TotalEncodeTime * 1000 / o.FramesEncoded : 0;
-                Log.Info($"Live {start.LiveId} stats: handed to encoder {handedFps:0.0} FPS (readback drops {dropped}/5 s); "
+                Log.Info($"Live {start.LiveId} stats: handed to encoder {handedFps:0.0} FPS (readback drops {dropped}/5 s, paced out {paced}/5 s); "
                     + $"encoded {o.FramesPerSecond:0.0} FPS at {o.FrameWidth}x{o.FrameHeight} by {o.EncoderImplementation}, "
-                    + $"{encodeMs:0.0} ms/frame, limited by {o.QualityLimitationReason}, {o.TargetBitrate / 1000:0} kbps target");
+                    + $"{encodeMs:0.0} ms/frame, limited by {o.QualityLimitationReason}, {o.TargetBitrate / 1000:0} kbps target; "
+                    + SendDelta(s.OutboundRtp.Sent.PacketsSent, o.TotalPacketSendDelay, o.HugeFramesSent, o.KeyFramesEncoded, o.PliCount, o.NackCount));
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log.Warn($"Live {start.LiveId}: stats unavailable ({ex.Message})"); }
+    }
+
+    private (ulong Packets, double SendDelay, uint Huge, uint Keys, uint Plis, uint Nacks) lastSent;
+
+    /// <summary>Sender side over the last 5 s: time packets waited in WebRTC's pacer, and events that cost delay.</summary>
+    private string SendDelta(ulong packets, double sendDelay, uint huge, uint keys, uint plis, uint nacks)
+    {
+        var p = lastSent;
+        lastSent = (packets, sendDelay, huge, keys, plis, nacks);
+        // A republished track (new size, encoder switch) starts its counters again: count from zero.
+        if (packets < p.Packets || sendDelay < p.SendDelay || huge < p.Huge || keys < p.Keys || plis < p.Plis || nacks < p.Nacks)
+            p = default;
+        var dp = packets - p.Packets;
+        var pacerMs = dp > 0 ? (sendDelay - p.SendDelay) * 1000 / dp : 0;
+        return $"pacer {pacerMs:0.0} ms per packet, {dp} packets, huge frames {huge - p.Huge}, key frames {keys - p.Keys}, "
+            + $"key-frame requests {plis - p.Plis}, resend requests {nacks - p.Nacks} (last 5 s)";
     }
 
     private void SetState(LiveState newState, string? newDetail)
@@ -344,7 +543,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         try { viewers = room.IsConnected ? room.RemoteParticipants.Count : 0; }
         catch (Exception) { viewers = 0; }
         report(new LiveStatus(start.LiveId, s, LiveText.ShortDetail(d), Math.Clamp(viewers, 0, LiveLimits.MaxViewers),
-            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H));
+            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null)));
     }
 
     public async ValueTask DisposeAsync()
@@ -358,10 +557,13 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             if (worker is null) continue;
             try { await worker.WaitAsync(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         }
+        // Stop the encoder before leaving, so its thread no longer hands frames to the track.
+        HardwareH264Encoder? running;
+        lock (d3d.Gate) { running = encoder; encoder = null; }
+        running?.Dispose();
         try { await room.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
         catch (Exception ex) { Log.Warn($"Leaving the room did not finish cleanly: {ex.Message}"); }
-        videoTrack?.Dispose();
-        video?.Dispose();
+        await ReleaseVideoAsync();
         audioTrack?.Dispose();
         audio?.Dispose();
         room.Dispose();

@@ -116,6 +116,30 @@ public class ScreenMathTests
         Assert.True(Vector2.Distance(new Vector2(50, 50), p) < 1e-3f);
         Assert.False(ScreenMath.Project(new Vector3(0, 0, 5), proj, new Vector2(100, 100), out _, out _));
     }
+
+    [Fact]
+    public void RigidView_restores_depth_when_the_view_column_is_zero()
+    {
+        // Reversed-Z perspective (near → 1, far → 0), like the game's.
+        var flipZ = Matrix4x4.Identity;
+        flipZ.M33 = -1; flipZ.M43 = 1; // z' = w - z
+        var proj = Matrix4x4.CreatePerspectiveFieldOfView(1f, 16f / 9f, 0.1f, 100f) * flipZ;
+        var view = Matrix4x4.CreateLookAt(new Vector3(6, 3, 8), new Vector3(0, 1, 0), Vector3.UnitY);
+        var broken = view;
+        broken.M44 = 0; // what the game sometimes hands back (A51)
+        var point = new Vector3(1, 1.5f, 1);
+        var viewport = new Vector2(1920, 1080);
+
+        Assert.True(ScreenMath.Project(point, view * proj, viewport, out var good, out var goodDepth));
+        Assert.True(ScreenMath.Project(point, broken * proj, viewport, out var bad, out var badDepth));
+        Assert.True(Vector2.Distance(good, bad) < 1e-2f);          // pixels agree, so the camera check passes...
+        Assert.True(MathF.Abs(goodDepth - badDepth) > 1e-3f);      // ...but the depth is wrong
+
+        Assert.True(ScreenMath.Project(point, ScreenMath.RigidView(broken) * proj, viewport, out var fixedPx, out var fixedDepth));
+        Assert.True(Vector2.Distance(good, fixedPx) < 1e-3f);
+        Assert.Equal(goodDepth, fixedDepth, 5);
+        Assert.Equal(view, ScreenMath.RigidView(view));
+    }
 }
 
 public class ScreenLayoutTests

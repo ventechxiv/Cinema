@@ -12,7 +12,8 @@ public enum LiveState
 }
 
 /// <summary>What the broadcaster publishes. Width/height are the largest size; the picture keeps its aspect.</summary>
-public sealed record LiveVideoSettings(int MaxWidth, int MaxHeight, int Fps, int BitrateKbps);
+/// <param name="HardwareEncoder">Encode on the graphics card when it can (falls back to software on its own).</param>
+public sealed record LiveVideoSettings(int MaxWidth, int MaxHeight, int Fps, int BitrateKbps, bool HardwareEncoder = true);
 
 public static class LiveLimits
 {

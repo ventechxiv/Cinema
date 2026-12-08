@@ -39,7 +39,14 @@ internal sealed class LiveViewer : IAsyncDisposable
     private int generation;
     private long framesShown;
     private long framesReceived;  // from LiveKit, before the hand-off to the game
-    private long framesBusy;      // skipped because the game had not taken the previous frame yet
+    private long framesReplaced;  // replaced by a newer frame before the game had taken the previous one
+    private nint staged;             // ID3D11Texture2D*: the newest frame, waiting for the game (under d3d.Gate)
+    private bool pending;            // staged holds a frame the game has not been given (under d3d.Gate)
+    private readonly AutoResetEvent framePending = new(false);
+    private Thread? presenter;
+    private long handleTicks;     // time spent converting and copying received frames (Stopwatch ticks)
+    private long handleMaxTicks;
+    private long gapMaxTicks;     // longest wait between two frames from LiveKit
     private volatile Track? videoTrack;
     private volatile float volume;
     private volatile bool muted;
@@ -75,6 +82,8 @@ internal sealed class LiveViewer : IAsyncDisposable
             await room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = true }, timeout.Token);
             SetState(LiveState.Live, "Waiting for a broadcast…");
             statusWorker = Task.Run(StatusLoopAsync);
+            presenter = new Thread(PresentLoop) { IsBackground = true, Name = "Cinema watch presenter" };
+            presenter.Start();
             Log.Info($"Watch {start.WatchId}: joined.");
         }
         catch (Exception ex)
@@ -171,6 +180,7 @@ internal sealed class LiveViewer : IAsyncDisposable
         {
             using var stream = new VideoStream(track, VideoBufferType.Bgra, 2);
             var tooLarge = false;
+            long lastFrameTicks = 0;
             await foreach (var frameEvent in stream.WithCancellation(ct))
             {
                 var frame = frameEvent.Frame;
@@ -190,10 +200,15 @@ internal sealed class LiveViewer : IAsyncDisposable
                     tooLarge = false;
                     lock (gate) detail = null;
                 }
+                var began = Stopwatch.GetTimestamp();
+                if (lastFrameTicks != 0) InterlockedMax(ref gapMaxTicks, began - lastFrameTicks);
+                lastFrameTicks = began;
                 if (frame.Type != VideoBufferType.Bgra) frame = frame.Convert(VideoBufferType.Bgra, false);
                 Interlocked.Increment(ref framesReceived);
-                if (Write(frame)) Interlocked.Increment(ref framesShown);
-                else Interlocked.Increment(ref framesBusy);
+                Write(frame);
+                var spent = Stopwatch.GetTimestamp() - began;
+                Interlocked.Add(ref handleTicks, spent);
+                InterlockedMax(ref handleMaxTicks, spent);
             }
         }
         catch (OperationCanceledException) { }
@@ -206,44 +221,114 @@ internal sealed class LiveViewer : IAsyncDisposable
     }
 
     /// <summary>
-    /// Copies one frame into the shared texture. Skipped (false) when the plugin hasn't taken the
-    /// previous one. Everything happens under the D3D gate, so disposal can't free the surface mid-write.
+    /// Uploads one frame into the private waiting texture and hands it to the game at once if the game
+    /// has taken the previous one; otherwise the presenter thread hands it over as soon as it has (A52:
+    /// discarding it instead lost 2–5 frames a second to WebRTC's uneven delivery). Everything happens
+    /// under the D3D gate, so disposal can't free the textures mid-write.
     /// </summary>
-    private unsafe bool Write(LiveKit.Rtc.VideoFrame frame)
+    private unsafe void Write(LiveKit.Rtc.VideoFrame frame)
     {
         var data = frame.Data;
-        if (data.Length < (long)frame.Width * frame.Height * 4) return false; // never read past the buffer
+        if (data.Length < (long)frame.Width * frame.Height * 4) return; // never read past the buffer
         WatchSurface? announce = null;
-        var written = false;
+        var waiting = false;
         fixed (byte* p = data)
         {
             lock (d3d.Gate)
             {
-                if (Volatile.Read(ref disposed) != 0) return false;
-                if (surface is null || surface.Width != frame.Width || surface.Height != frame.Height)
+                if (Volatile.Read(ref disposed) != 0) return;
+                if (surface is null || staged == 0 || surface.Width != frame.Width || surface.Height != frame.Height)
                 {
                     surface?.Dispose();
+                    surface = null;
+                    ReleaseStagedLocked();
+                    staged = (nint)CreateStaged(frame.Width, frame.Height);
                     surface = new SharedSurface(d3d.Device, frame.Width, frame.Height);
                     generation++;
                     announce = new WatchSurface(start.WatchId, surface.Name, frame.Width, frame.Height, generation);
                 }
-                if (surface.TryBeginWrite()) // timeout 0: never waits
-                {
-                    try
-                    {
-                        d3d.Context->UpdateSubresource((ID3D11Resource*)surface.Texture, 0, null, p, (uint)(frame.Width * 4), 0);
-                        d3d.Context->Flush();
-                        written = true;
-                    }
-                    finally
-                    {
-                        surface.EndWrite();
-                    }
-                }
+                if (pending) Interlocked.Increment(ref framesReplaced);
+                d3d.Context->UpdateSubresource((ID3D11Resource*)staged, 0, null, p, (uint)(frame.Width * 4), 0);
+                pending = true;
+                waiting = TryPresentLocked();
             }
         }
         if (announce is not null) send(announce);
-        return written;
+        if (waiting) framePending.Set();
+    }
+
+    /// <summary>
+    /// Under d3d.Gate: copies the waiting frame into the shared texture if the game has taken the last one.
+    /// True = a frame is still waiting.
+    /// </summary>
+    private unsafe bool TryPresentLocked()
+    {
+        if (!pending || surface is null || staged == 0 || Volatile.Read(ref disposed) != 0) return false;
+        if (!surface.TryBeginWrite()) return true; // timeout 0: never waits
+        try
+        {
+            d3d.Context->CopyResource((ID3D11Resource*)surface.Texture, (ID3D11Resource*)staged);
+            d3d.Context->Flush();
+        }
+        finally
+        {
+            surface.EndWrite();
+        }
+        pending = false;
+        Interlocked.Increment(ref framesShown);
+        return false;
+    }
+
+    /// <summary>Hands a waiting frame over as soon as the game has taken the previous one (checked every ~1 ms).</summary>
+    private void PresentLoop()
+    {
+        TimerResolution.Begin(); // Sleep(1) is ~15.6 ms otherwise; per-process on Windows 10 2004 and later
+        try
+        {
+            while (Volatile.Read(ref disposed) == 0)
+            {
+                framePending.WaitOne(250);
+                while (Volatile.Read(ref disposed) == 0)
+                {
+                    bool waiting;
+                    lock (d3d.Gate) waiting = TryPresentLocked();
+                    if (!waiting) break;
+                    Thread.Sleep(1);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Watch {start.WatchId}: handing frames to the game failed", ex);
+        }
+        finally
+        {
+            TimerResolution.End();
+        }
+    }
+
+    private unsafe ID3D11Texture2D* CreateStaged(int width, int height)
+    {
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC(1, 0),
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+        };
+        ID3D11Texture2D* texture;
+        System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(d3d.Device->CreateTexture2D(&desc, null, &texture));
+        return texture;
+    }
+
+    private unsafe void ReleaseStagedLocked()
+    {
+        if (staged != 0) { ((ID3D11Texture2D*)staged)->Release(); staged = 0; }
+        pending = false;
     }
 
     private async Task AudioLoopAsync(Track track, CancellationToken ct)
@@ -296,7 +381,7 @@ internal sealed class LiveViewer : IAsyncDisposable
         var clock = Stopwatch.StartNew();
         long last = 0;
         var tick = 0;
-        long lastReceived = 0, lastBusy = 0, lastShownLogged = 0;
+        long lastReceived = 0, lastReplaced = 0, lastShownLogged = 0;
         var logClock = Stopwatch.StartNew();
         try
         {
@@ -312,14 +397,29 @@ internal sealed class LiveViewer : IAsyncDisposable
                 var seconds = logClock.Elapsed.TotalSeconds;
                 logClock.Restart();
                 var received = Interlocked.Read(ref framesReceived);
-                var busy = Interlocked.Read(ref framesBusy);
+                var replaced = Interlocked.Read(ref framesReplaced);
+                var frames = Math.Max(1, received - lastReceived);
+                var ms = 1000.0 / Stopwatch.Frequency;
+                var handling = $"; per frame {Interlocked.Exchange(ref handleTicks, 0) * ms / frames:0.00} ms handling (max {Interlocked.Exchange(ref handleMaxTicks, 0) * ms:0.0}), "
+                    + $"longest gap between frames {Interlocked.Exchange(ref gapMaxTicks, 0) * ms:0} ms";
                 var line = $"received {(received - lastReceived) / seconds:0.0} FPS from LiveKit, handed to the game {(shown - lastShownLogged) / seconds:0.0} FPS, "
-                    + $"skipped {(busy - lastBusy) / seconds:0.0} FPS (game had not taken the previous frame)";
-                (lastReceived, lastBusy, lastShownLogged) = (received, busy, shown);
-                await LogDecoderStatsAsync(line);
+                    + $"replaced {(replaced - lastReplaced) / seconds:0.0} FPS (a newer frame arrived before the game took the waiting one)";
+                (lastReceived, lastReplaced, lastShownLogged) = (received, replaced, shown);
+                await LogDecoderStatsAsync(line + handling);
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    private static void InterlockedMax(ref long target, long value)
+    {
+        var current = Interlocked.Read(ref target);
+        while (value > current)
+        {
+            var seen = Interlocked.CompareExchange(ref target, value, current);
+            if (seen == current) return;
+            current = seen;
+        }
     }
 
     private async Task LogDecoderStatsAsync(string handOff)
@@ -390,11 +490,15 @@ internal sealed class LiveViewer : IAsyncDisposable
             player?.Dispose();
             player = null;
         }
+        framePending.Set();
+        presenter?.Join(TimeSpan.FromSeconds(1));
         lock (d3d.Gate)
         {
             surface?.Dispose();
             surface = null;
+            ReleaseStagedLocked();
         }
+        if (presenter is null || !presenter.IsAlive) framePending.Dispose();
         stop.Dispose();
         send(new WatchStatus(start.WatchId, LiveState.Off, null, null, 0, false));
         Log.Info($"Watch {start.WatchId}: left.");

@@ -207,6 +207,8 @@ unsafe
     if (args.Length > 2)
     {
         var liveUrl = args[2];
+        // Optional 4th argument: seconds to watch (default 4). Longer runs log the 5-second encoder/decoder stats.
+        var watchSeconds = args.Length > 3 && int.TryParse(args[3], out var ws) ? Math.Clamp(ws, 4, 600) : 4;
         const string room = "probe-room";
         var now = DateTimeOffset.UtcNow;
         var pubToken = Cinema.Shared.Live.DevToken.Mint("devkey", "secret", room, "probe-broadcaster", "Probe broadcaster", true, false, now);
@@ -232,15 +234,29 @@ unsafe
         if (watchSurface is not null)
         {
             var asCapture = new CaptureSurface(0, "watch", watchSurface.SharedTextureName, watchSurface.Width, watchSurface.Height, watchSurface.Generation);
-            var (wf, wfps, wNonBlack) = Consume(asCapture, TimeSpan.FromSeconds(4), Path.Combine(outDir, "cinema-probe-watch.bmp"));
-            Check(wf > 20, $"watched frames flow ({wf} in 4 s, {wfps:0.0} FPS)");
+            var (wf, wfps, wNonBlack) = Consume(asCapture, TimeSpan.FromSeconds(watchSeconds), Path.Combine(outDir, "cinema-probe-watch.bmp"));
+            Check(wf > 5 * watchSeconds, $"watched frames flow ({wf} in {watchSeconds} s, {wfps:0.0} FPS)");
             Check(wNonBlack, "watched picture is not blank");
             Check(lastDistinct >= 32, $"watched picture has detail, not one colour ({lastDistinct} distinct colours in 2000 samples)");
+
+            // Latency: a change on screen, timed until the viewer's picture shows it.
+            if (FlashWindow.Show())
+            {
+                var lat = MeasureLatency(watchSurface, primary.Width, 10);
+                FlashWindow.Close();
+                var seen = lat.Where(double.IsFinite).OrderBy(x => x).ToList();
+                var median = seen.Count > 0 ? seen[seen.Count / 2] : double.NaN;
+                Console.WriteLine($"  latency per switch (ms): {string.Join(", ", lat.Select(x => double.IsFinite(x) ? x.ToString("0") : "missed"))}");
+                Check(seen.Count == lat.Count, $"every screen change reached the viewer ({seen.Count}/{lat.Count})");
+                Check(median < 1000, $"screen-to-viewer latency median {median:0} ms, max {(seen.Count > 0 ? seen[^1] : double.NaN):0} ms (local server)");
+            }
+            else Check(false, "latency test window opened");
         }
         var watchStatus = ReadUntil(m => m is WatchStatus { WatchId: 1, Broadcaster: not null, HasAudio: true }, 4000) as WatchStatus;
         Check(watchStatus is not null, $"watch status names the broadcaster and has sound ({watchStatus?.Broadcaster}, {watchStatus?.Fps:0.0} FPS)");
         var liveStatus = ReadUntil(m => m is LiveStatus { LiveId: 2, Viewers: >= 1, SentFps: > 0 }, 4000) as LiveStatus;
         Check(liveStatus is not null, $"broadcast reports the viewer and frames sent ({liveStatus?.Viewers} viewer(s), {liveStatus?.SentFps:0.0} FPS, {liveStatus?.Width}×{liveStatus?.Height})");
+        Check(liveStatus?.Encoder is { Length: > 0 }, $"broadcast names its encoder ({liveStatus?.Encoder})");
 
         // A broadcast crop republishes at the crop's size; the viewer gets a new surface.
         Write(new UpdateLive(2, new CaptureRegion(0, 0, 640, 360)));
@@ -254,13 +270,44 @@ unsafe
         Check(ended is not null, $"viewer sees the broadcast end ({ended?.Detail})");
         Write(new StopWatch(1));
         Check(ReadUntil(m => m is WatchStatus { WatchId: 1, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "watch stop acknowledged");
+
+        // The same with the hardware encoder switched off: the software path (LiveKit encodes) still works.
+        Write(new StartCapture(6, primary.Id, new CaptureOptions(false, null, 30, null)));
+        Check(ReadUntil(m => m is CaptureSurface { SessionId: 6 }, 5000) is not null, "capture for the software broadcast started");
+        Write(new StartLive(3, 6, liveUrl, pubToken, video with { HardwareEncoder = false }, null, false));
+        var soft = ReadUntil(m => m is LiveStatus { LiveId: 3, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
+        Check(soft?.State == Cinema.Shared.Live.LiveState.Live, $"software broadcast live ({soft?.Detail ?? "no detail"})");
+        Write(new StartWatch(2, liveUrl, subToken, 1f, true));
+        var softSurface = ReadUntil(m => m is WatchSurface { WatchId: 2 }, 15000) as WatchSurface;
+        if (softSurface is not null)
+        {
+            var (sf, sfps, sNonBlack) = Consume(new CaptureSurface(0, "watch", softSurface.SharedTextureName, softSurface.Width, softSurface.Height, softSurface.Generation),
+                TimeSpan.FromSeconds(3), Path.Combine(outDir, "cinema-probe-watch-software.bmp"));
+            Check(sf > 15 && sNonBlack, $"software-encoded picture reaches the viewer ({sf} frames in 3 s, {sfps:0.0} FPS)");
+            if (FlashWindow.Show())
+            {
+                var slat = MeasureLatency(softSurface, primary.Width, 6);
+                FlashWindow.Close();
+                var sseen = slat.Where(double.IsFinite).OrderBy(x => x).ToList();
+                Console.WriteLine($"  software latency per switch (ms): {string.Join(", ", slat.Select(x => double.IsFinite(x) ? x.ToString("0") : "missed"))}"
+                    + (sseen.Count > 0 ? $"; median {sseen[sseen.Count / 2]:0} ms" : ""));
+            }
+        }
+        else Check(false, "software-encoded picture reaches the viewer (no surface)");
+        var softStatus = ReadUntil(m => m is LiveStatus { LiveId: 3, SentFps: > 0 }, 4000) as LiveStatus;
+        Check(softStatus?.Encoder?.StartsWith("software") == true, $"switched-off hardware encoder means software ({softStatus?.Encoder})");
+        Write(new StopCapture());
+        Check(ReadUntil(m => m is CaptureStopped { SessionId: 6 }, 8000) is not null, "software broadcast stopped");
+        Write(new StopWatch(2));
+        Check(ReadUntil(m => m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "second watch stop acknowledged");
         player.Stop();
     }
     else Console.WriteLine("SKIP live checks: pass a LiveKit server URL as the third argument");
 
     // ---- Shutdown releases the process ----
+    Console.WriteLine($"  Shutdown sent at {DateTime.UtcNow:HH:mm:ss.fff}");
     Write(new Shutdown());
-    var exitWatch = Stopwatch.StartNew(); var exited = proc.WaitForExit(20000);
+    var exitWatch = Stopwatch.StartNew(); var exited = proc.WaitForExit(20000); Console.WriteLine($"  process gone at {DateTime.UtcNow:HH:mm:ss.fff}");
     Check(exited && exitWatch.ElapsedMilliseconds < 5000, $"companion exits on Shutdown ({(exited ? exitWatch.ElapsedMilliseconds + " ms" : "not within 20 s")})");
     Console.WriteLine(failures.Count == 0 ? "ALL CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
     ctx->Release(); device->Release();
@@ -317,6 +364,57 @@ unsafe
         }
     }
 
+    // Switches the flash window between two greys and times each change until the watched picture shows it
+    // (screen → capture → encode → server → decode → shared texture). Milliseconds per switch; NaN = not seen in 3 s.
+    List<double> MeasureLatency(WatchSurface s, int monitorWidth, int switches)
+    {
+        var results = new List<double>();
+        ID3D11Device1* d1; device->QueryInterface(Win32.__uuidof<ID3D11Device1>(), (void**)&d1);
+        ID3D11Texture2D* shared; int hr;
+        fixed (char* n = s.SharedTextureName)
+            hr = d1->OpenSharedResourceByName(n, DXGI.DXGI_SHARED_RESOURCE_READ | DXGI.DXGI_SHARED_RESOURCE_WRITE, Win32.__uuidof<ID3D11Texture2D>(), (void**)&shared);
+        d1->Release();
+        if (hr < 0) return results;
+        IDXGIKeyedMutex* km; shared->QueryInterface(Win32.__uuidof<IDXGIKeyedMutex>(), (void**)&km);
+        // A 4×4 patch at the middle of the flash window, as it appears in the scaled broadcast picture.
+        var scale = s.Width / (double)monitorWidth;
+        var cx = (uint)Math.Clamp((int)(FlashWindow.Size / 2 * scale), 0, s.Width - 4);
+        var cy = (uint)Math.Clamp((int)(FlashWindow.Size / 2 * scale), 0, s.Height - 4);
+        var desc = new D3D11_TEXTURE2D_DESC { Width = 4, Height = 4, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC(1, 0), Usage = D3D11_USAGE.D3D11_USAGE_STAGING, CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ };
+        ID3D11Texture2D* patch; device->CreateTexture2D(&desc, null, &patch);
+        var box = new D3D11_BOX { left = cx, top = cy, front = 0, right = cx + 4, bottom = cy + 4, back = 1 };
+
+        static double? Seen(ID3D11DeviceContext* ctx, IDXGIKeyedMutex* km, ID3D11Texture2D* shared, ID3D11Texture2D* patch, D3D11_BOX box, byte want, long since, int timeoutMs)
+        {
+            while (Stopwatch.GetElapsedTime(since).TotalMilliseconds < timeoutMs)
+            {
+                if (km->AcquireSync(1, 20).Value != 0) continue;
+                ctx->CopySubresourceRegion((ID3D11Resource*)patch, 0, 0, 0, 0, (ID3D11Resource*)shared, 0, &box);
+                km->ReleaseSync(0);
+                D3D11_MAPPED_SUBRESOURCE map;
+                if (ctx->Map((ID3D11Resource*)patch, 0, D3D11_MAP.D3D11_MAP_READ, 0, &map) < 0) continue;
+                var p = (byte*)map.pData + map.RowPitch + 4; // pixel (1,1) of the patch
+                var grey = (p[0] + p[1] + p[2]) / 3;
+                ctx->Unmap((ID3D11Resource*)patch, 0);
+                if (Math.Abs(grey - want) < 40) return Stopwatch.GetElapsedTime(since).TotalMilliseconds;
+            }
+            return null;
+        }
+
+        const byte dark = 40, light = 200;
+        Seen(ctx, km, shared, patch, box, dark, FlashWindow.Paint(dark), 3000); // settle on dark first
+        for (var i = 0; i < switches; i++)
+        {
+            var want = i % 2 == 0 ? light : dark;
+            var t0 = FlashWindow.Paint(want);
+            results.Add(Seen(ctx, km, shared, patch, box, want, t0, 3000) ?? double.NaN);
+            while (Stopwatch.GetElapsedTime(t0).TotalMilliseconds < 900) Thread.Sleep(10); // at most ~1 switch per second
+        }
+        patch->Release(); km->Release(); shared->Release();
+        return results;
+    }
+
     (long Frames, double Fps, bool NonBlack) Consume(CaptureSurface s, TimeSpan duration, string? saveAs)
     {
         ID3D11Device1* d1; device->QueryInterface(Win32.__uuidof<ID3D11Device1>(), (void**)&d1);
@@ -364,4 +462,67 @@ unsafe
         f.Write(40); f.Write(w); f.Write(-h); f.Write((ushort)1); f.Write((ushort)32); f.Write(0); f.Write(bgra.Length); f.Write(2835); f.Write(2835); f.Write(0); f.Write(0);
         f.Write(bgra);
     }
+}
+
+/// <summary>
+/// A small always-on-top window in the main monitor's top-left corner whose colour the probe switches,
+/// to time how long a change on screen takes to reach the viewer (the "clap test" for the picture).
+/// Two greys, switched at most about once a second: no flashing at photosensitive rates.
+/// </summary>
+internal static unsafe class FlashWindow
+{
+    public const int Size = 240;
+    private static HWND hwnd;
+    private static readonly ManualResetEventSlim Ready = new();
+
+    public static bool Show()
+    {
+        new Thread(Run) { IsBackground = true, Name = "probe flash window" }.Start();
+        return Ready.Wait(3000) && hwnd != HWND.NULL;
+    }
+
+    [UnmanagedCallersOnly]
+    private static LRESULT WndProc(HWND h, uint msg, WPARAM w, LPARAM l) => Win32.DefWindowProcW(h, msg, w, l);
+
+    private static void Run()
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
+            Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // physical pixels
+        fixed (char* name = "CinemaProbeFlash")
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &WndProc,
+                hInstance = Win32.GetModuleHandleW(null),
+                lpszClassName = name,
+                hbrBackground = (HBRUSH)Win32.GetStockObject(Win32.BLACK_BRUSH),
+            };
+            Win32.RegisterClassExW(&wc);
+            hwnd = Win32.CreateWindowExW((uint)(WS.WS_EX_TOPMOST | WS.WS_EX_TOOLWINDOW | WS.WS_EX_NOACTIVATE), name, name,
+                WS.WS_POPUP | (uint)WS.WS_VISIBLE, 0, 0, Size, Size, HWND.NULL, HMENU.NULL, wc.hInstance, null);
+        }
+        Ready.Set();
+        MSG msg;
+        while (Win32.GetMessageW(&msg, HWND.NULL, 0, 0) > 0)
+        {
+            Win32.TranslateMessage(&msg);
+            Win32.DispatchMessageW(&msg);
+        }
+    }
+
+    /// <summary>Fills the window with a grey; returns the Stopwatch time the change was handed to the compositor.</summary>
+    public static long Paint(byte grey)
+    {
+        var dc = Win32.GetDC(hwnd);
+        var brush = Win32.CreateSolidBrush(Win32.RGB(grey, grey, grey));
+        var rect = new RECT { left = 0, top = 0, right = Size, bottom = Size };
+        Win32.FillRect(dc, &rect, brush);
+        Win32.DeleteObject((HGDIOBJ)brush);
+        Win32.ReleaseDC(hwnd, dc);
+        Win32.GdiFlush();
+        return Stopwatch.GetTimestamp();
+    }
+
+    public static void Close() => Win32.PostMessageW(hwnd, (uint)WM.WM_CLOSE, default, default);
 }

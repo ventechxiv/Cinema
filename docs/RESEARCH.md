@@ -102,7 +102,10 @@ against livekit-server 1.13.11):
 | `VideoSource(w, h, isScreencast)`, `CreateTrack(name)`, `CaptureFrame(VideoFrame, timestampUs, VideoRotation)`; `VideoFrame.Create(w, h, VideoBufferType.Bgra)`, `DataMutable`, `Data`, `Convert` | Sending raw BGRA (LiveKit encodes; VP8 negotiated by default) |
 | `AudioSource(sampleRate, channels, queueSizeMs)`, `CaptureFrameAsync(AudioFrame, ct)`; `AudioFrame.Create(rate, ch, samplesPerChannel)` (int16) | Sending the mix |
 | `VideoStream(track, VideoBufferType?, capacity)` (async stream of `VideoFrameEvent { Frame, TimestampUs }`); `AudioStream(track, sampleRate, numChannels)` (default is **mono** — pass 2) | Receiving |
-| `EncodedVideoSource(w, h)`, `CaptureFrame(EncodedVideoFrame)`, `TakeFeedback` | Not used yet: M2 hardware H.264 |
+| `EncodedVideoSource(w, h)`, `CaptureFrame(EncodedVideoFrame) → bool`, `TakeFeedback() → EncodedVideoSourceFeedback { KeyframeRequested, RateControl { TargetBitrateBps, FramerateFps } }`; `EncodedVideoFrame(byte[] annexB, w, h, VideoCodec, EncodedFrameType.EncodedFrameKey/Delta, timestampUs)`; publish with `VideoCodec.H264`, `VideoEncoder = EncoderBackendPreEncoded`, `Simulcast = false` (package docs) | M2 hardware H.264 (single producer: the encoder thread) |
+| `Room.LocalTrackRepublished` (`PreviousSid`, `Publication.Sid`) | Keeping our track id after a full reconnect (A47) |
+| `Room.SimulateScenarioAsync(SimulateScenarioKind)` | Exists (signal reconnect, full reconnect, …); not used — the outage test stops the server instead |
+| `RoomOptions.JoinRetries` (default 3), `ConnectTimeout` (default 5 s) | Defaults kept |
 
 Name clashes between `LiveKit.Rtc` and `LiveKit.Proto` (`RoomOptions`, `TrackPublishOptions`,
 `VideoEncodingOptions`) are resolved with `using` aliases.
@@ -115,3 +118,23 @@ NAudio 3.3: `WasapiPlayerBuilder().WithSharedMode().WithLatency(ms).Build()`, `I
 LiveKit token format (HS256 JWT: `iss` = API key, `sub` = identity, `name`, `nbf`, `exp`,
 `video { room, roomJoin, canPublish, canSubscribe, canPublishData }`) — accepted by the server
 (its log echoes the decoded grants).
+
+## Phase 4 M2: hardware encoding APIs (verified 2026-12-07)
+
+LiveKit's own NVENC backend is not compiled into `livekit_ffi.dll` 0.1.9 (its log string:
+"NVENC support is not compiled in; falling back to other encoders"; `nvidia-smi` encoder at 0 %), so
+Cinema encodes with Media Foundation itself. Names checked in TerraFX.Interop.Windows 10.0.26100.5:
+
+| API | Used for |
+|---|---|
+| `MFStartup(MF_VERSION, MFSTARTUP_FULL)` | Once per companion process |
+| `MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE \| SORTANDFILTER, NV12 in, H264 out, attributes { MFT_ENUM_ADAPTER_LUID (blob, 8 bytes) }, IMFActivate***, uint*)` | Hardware encoder on the game's adapter |
+| `IMFActivate.GetAllocatedString(MFT_FRIENDLY_NAME_Attribute)`, `ActivateObject(IMFTransform)`, `ShutdownObject` | Name for status/logs; creating and ending the MFT |
+| `IMFTransform.GetAttributes` → `MF_TRANSFORM_ASYNC` (must be 1), `MF_TRANSFORM_ASYNC_UNLOCK`, `MF_LOW_LATENCY` | Asynchronous hardware MFT |
+| `MFCreateDXGIDeviceManager`, `IMFDXGIDeviceManager.ResetDevice`, `ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER)` | Encoder reads GPU textures (device made with `D3D11_CREATE_DEVICE_VIDEO_SUPPORT`) |
+| `ICodecAPI.SetValue(__uuidof<CODECAPI_*>(), VARIANT { vt = VT_UI4/VT_BOOL })`: `AVLowLatencyMode`, `AVEncCommonRateControlMode` (CBR), `AVEncCommonMeanBitRate`, `AVEncCommonBufferSize`, `AVEncMPVDefaultBPictureCount` (0), `AVEncMPVGOPSize`, `AVEncVideoForceKeyFrame` | Rate control, no B-frames, key frames on request |
+| Output type before input type: `MF_MT_MAJOR_TYPE`, `MF_MT_SUBTYPE` (H264 / NV12), `MF_MT_FRAME_SIZE`, `MF_MT_FRAME_RATE`, `MF_MT_AVG_BITRATE`, `MF_MT_INTERLACE_MODE`, `MF_MT_PIXEL_ASPECT_RATIO`, `MF_MT_MPEG2_PROFILE` (constrained baseline 256, else baseline 66); `MF_MT_MPEG_SEQUENCE_HEADER` read back | Formats; SPS/PPS for late joiners |
+| `IMFMediaEventGenerator.GetEvent(0)` → `METransformNeedInput` (601) / `METransformHaveOutput` (602); `IMFShutdown.Shutdown` ends a blocking `GetEvent` with `MF_E_SHUTDOWN` | Encoder thread |
+| `MFCreateDXGISurfaceBuffer(ID3D11Texture2D, texture, 0, FALSE)`, `MFCreateSample`, `SetSampleTime/Duration` (100 ns), `ProcessInput` | Input from the NV12 pool |
+| `GetOutputStreamInfo` (`MFT_OUTPUT_STREAM_PROVIDES_SAMPLES`), `ProcessOutput(MFT_OUTPUT_DATA_BUFFER)`, `MF_E_TRANSFORM_STREAM_CHANGE` → `GetOutputAvailableType`/`SetOutputType`, `MFSampleExtension_CleanPoint`, `ConvertToContiguousBuffer`, `Lock` | Annex B output (NVIDIA's MFT allocates the output samples itself) |
+| `ID3D11VideoDevice.CreateVideoProcessorEnumerator/CreateVideoProcessor/CreateVideoProcessorInputView/OutputView`, `CheckVideoProcessorFormat` (BGRA input, NV12 output), `ID3D11VideoContext.VideoProcessorBlt`, `VideoProcessorSetStream*`, `ID3D11VideoContext1.VideoProcessorSetStreamColorSpace1/SetOutputColorSpace1` (RGB full P709 → YCbCr studio P601) | BGRA → NV12 on the GPU |

@@ -51,7 +51,7 @@ internal sealed partial class MainWindow
     {
         var preset = QualityPresets.Get(config.QualityPresetId);
         var fps = Math.Clamp(Math.Min(preset.Fps, config.MaxFps), Cinema.Shared.Capture.CaptureLimits.MinFps, Cinema.Shared.Capture.CaptureLimits.MaxFps);
-        return new LiveVideoSettings(preset.Width, preset.Height, fps, preset.TargetKbps);
+        return new LiveVideoSettings(preset.Width, preset.Height, fps, preset.TargetKbps, config.LiveHardwareEncoder);
     }
 
     // ---------------- Go live (Broadcast tab) ----------------
@@ -321,5 +321,14 @@ internal sealed partial class MainWindow
         if (ImGui.InputTextWithHint("Display name##liveName", DefaultDisplayName, ref name, LiveLimits.MaxNameLength)) config.LiveDisplayName = name;
         if (ImGui.IsItemDeactivatedAfterEdit()) save();
         ImGui.TextColored(Theme.Muted, "Shown to others in the room. Your character name is never sent.");
+
+        var hardware = config.LiveHardwareEncoder;
+        if (ImGui.Checkbox("Encode on the graphics card (recommended)##liveHw", ref hardware))
+        {
+            config.LiveHardwareEncoder = hardware;
+            save();
+        }
+        ImGui.TextColored(Theme.Muted, "Uses the graphics card's video encoder, which barely affects the game's frame rate. "
+            + "If it can't be used, Cinema encodes on the processor instead. Applies from the next Go live.");
     }
 }

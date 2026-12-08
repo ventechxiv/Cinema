@@ -84,6 +84,18 @@ public static class ScreenMath
     }
 
     /// <summary>
+    /// A view matrix is rotation + translation, so its 4th column must be (0,0,0,1). The game's is
+    /// sometimes (0,0,0,0) (seen in housing interiors): that breaks the camera-position inverse (A46)
+    /// and, multiplied into a projection, drops the projection's depth term so every pixel lands on
+    /// the far plane (A51). Forcing the column back fixes both and changes nothing when it was right.
+    /// </summary>
+    public static Matrix4x4 RigidView(Matrix4x4 view)
+    {
+        view.M14 = 0; view.M24 = 0; view.M34 = 0; view.M44 = 1;
+        return view;
+    }
+
+    /// <summary>
     /// Projects a world point with a row-vector view-projection matrix to pixels.
     /// Returns false when the point is behind the camera.
     /// </summary>

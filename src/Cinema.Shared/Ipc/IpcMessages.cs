@@ -129,7 +129,8 @@ public sealed record UpdateLive(int LiveId, CaptureRegion? Region) : IpcMessage;
 public sealed record StopLive(int LiveId) : IpcMessage;
 
 /// <summary>Companion → plugin, on every state change and about once per second while live.</summary>
-public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height) : IpcMessage;
+public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height,
+    string? Encoder = null) : IpcMessage;
 
 /// <summary>Plugin → companion. Join a room as a viewer.</summary>
 public sealed record StartWatch(int WatchId, string ServerUrl, string AccessToken, float Volume, bool Muted) : IpcMessage;

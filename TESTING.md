@@ -4,8 +4,8 @@
 
 | Suite | Command | Covers |
 |---|---|---|
-| Unit (190 tests) | `dotnet test tests/Cinema.Tests` | IPC framing round-trips, hostile payloads (bad lengths, unknown types, path-like ids, foreign texture names, NaN stats), token checks, region clamping, quality presets, CaptureController (consent gate, source selection, lifecycle, generations, stop reasons, disconnect, live options), audio mixer (prime, underrun, resync, clipping, gain/mute, meters, stereo order, concurrency), audio resolution, mic-consent rules, hostile audio messages, world-screen geometry (corners, facing, projection, angle wrap, snapping, sanitising), layout undo/redo (one step per drag, depth cap, limits), per-location storage and keys, dev tokens (claims, signature), server/room/name checks, LiveController (consent, capture tie, stale ids, companion loss), protocol v3 live/watch messages incl. hostile values |
-| Capture probe | see below | Launched exactly like the plugin (shared pipe + launch code, apphost on the XIVLauncher runtime): process name, runtime, + real GPU: handshake, enumeration, monitor capture, FPS cap, non-blank frames, live region change, stats, stop, window capture, region apply/lift on a still window, audio (app list, one-app capture level, live volume and mute, desktop mode excludes the parent tree, mic on/off live, A/V timestamps, no levels after stop), auto-stop on window close, live (with a server URL: refused without its capture, go live, watch on the same companion, picture detail, sound track, viewer count, broadcast crop, capture stop ends the broadcast, leave), shutdown |
+| Unit (199 tests) | `dotnet test tests/Cinema.Tests` | IPC framing round-trips, hostile payloads (bad lengths, unknown types, path-like ids, foreign texture names, NaN stats), token checks, region clamping, quality presets, CaptureController (consent gate, source selection, lifecycle, generations, stop reasons, disconnect, live options), audio mixer (prime, underrun, resync, clipping, gain/mute, meters, stereo order, concurrency), audio resolution, mic-consent rules, hostile audio messages, world-screen geometry (corners, facing, projection, angle wrap, snapping, sanitising), layout undo/redo (one step per drag, depth cap, limits), per-location storage and keys, dev tokens (claims, signature), server/room/name checks, LiveController (consent, capture tie, stale ids, companion loss), protocol v3 live/watch messages incl. hostile values, hardware-encoder switch (old messages default to on), H.264 NAL scan and SPS/PPS prepend, view matrix with a zeroed 4th column (A51), frame pacer (A52) |
+| Capture probe | see below | Launched exactly like the plugin (shared pipe + launch code, apphost on the XIVLauncher runtime): process name, runtime, + real GPU: handshake, enumeration, monitor capture, FPS cap, non-blank frames, live region change, stats, stop, window capture, region apply/lift on a still window, audio (app list, one-app capture level, live volume and mute, desktop mode excludes the parent tree, mic on/off live, A/V timestamps, no levels after stop), auto-stop on window close, live (with a server URL: refused without its capture, go live, watch on the same companion, picture detail, sound track, viewer count, broadcast crop, capture stop ends the broadcast, leave, encoder named, screen-to-viewer latency with a switching window, a second broadcast with hardware encoding off), shutdown |
 
 ```powershell
 dotnet build Cinema.slnx
@@ -21,6 +21,41 @@ plays a quiet 440 Hz tone (−20 dBFS) for a few seconds and briefly opens the *
 The third argument (a LiveKit server URL) enables the live checks; start a local dev server first
 (SELF_HOSTING.md). Without it they are skipped. The live checks write `cinema-probe-watch.bmp` and
 play the tone muted on the viewer side.
+
+An optional fourth argument watches for that many seconds instead of 4 (the companion logs encoder
+and decoder stats every 5 s). For the latency check the probe shows a 240 px window in the main
+monitor's top-left corner that switches between two greys about once a second (no fast flashing)
+and times each change until the watched picture shows it.
+
+**Run the probe with the game closed** (it shows a test window and Paint, plays a tone and opens the
+microphone, and it competes with the game for the GPU) and **with something moving on the main
+monitor** (Windows sends no new monitor frames while nothing changes, so the monitor checks fail with
+"received 1 frames in 3 s"). Latency figures from runs alongside the game are noisy (AUDIT A50).
+
+**Outage test (by hand, M2):** run the probe with a long watch (`… ws://127.0.0.1:7880 45`); once it
+prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
+server has our … track again after reconnecting", the viewer receiving again, and every check passing.
+
+### Last results — 2026-12-07 after the frame-rate fix (AUDIT A51–A52)
+
+- Unit: 199/199. Probe with the game closed and a video playing on the main monitor: **all 61 checks
+  pass** (no skips). Hardware latency median 142 ms (max 175), software 63 ms. An earlier run with a
+  still desktop failed only "software-encoded picture reaches the viewer" (12 frames in 3 s): the
+  desktop sent 1–6 FPS, and the companion's counts showed nothing dropped, paced out or replaced.
+  "Replaced" frames in the probe's watch stats are expected: the probe reads the watched picture
+  only now and then, unlike the game.
+
+### Earlier results — 2026-12-07 Phase 4 milestone 2 (AUDIT A47–A50)
+
+- Unit: 194/194. Probe (60 checks with a server, one skip) against livekit-server 1.13.11 `--dev`: hardware
+  broadcast by **NVIDIA H.264 Encoder MFT**, 26–30 FPS at 1280×536, 1–4 ms per frame in the encoder,
+  `nvidia-smi` encoder 1–2 %; software fallback broadcast still reaches the viewer. Screen-to-viewer
+  latency medians: hardware 81–166 ms in 8 of 17 runs, 203–500 ms in the rest; software 68–417 ms
+  (faster than hardware in 11 of 15 paired runs).
+  Outage test: server stopped 10–14 s, broadcast and viewer recover by themselves (after A47). These
+  runs were made while the game was running (A50): some failed the monitor checks.
+- Two more runs with the game closed: all checks passed; hardware latency medians 70 / 58 ms (max
+  98 ms), software 43 / 61 ms; companion exit 85–139 ms.
 
 ### Last results — 2026-12-07 Phase 4 milestone 1 (AUDIT A37–A44)
 
@@ -176,3 +211,46 @@ Needs the local dev server running (SELF_HOSTING.md). Reload the plugin first so
 8. Frame time (Settings → Diagnostics, 30 FPS cap): capturing only vs live vs live + watching.
 9. Rough latency: put a millisecond clock on the captured screen, screenshot the preview and Watch picture together, compare.
 10. `/xllog`: no stream of "[Capture] … libwebrtc" lines at the normal level; no errors.
+
+## In-game checklist (Phase 4 milestone 2: hardware encoding, reconnection, latency) — all items pass (user, 2026-12-07; item 3 after the A52 fix)
+
+Needs the local dev server running (SELF_HOSTING.md). Reload the plugin first so the new companion
+starts. Capture something that moves (a video) at the 720p preset.
+
+1. Settings → Streaming server: **Encode on the graphics card (recommended)** is ticked.
+2. Go live and Join (as in milestone 1). Settings → Diagnostics → Broadcast row ends with
+   "encoder: NVIDIA H.264 Encoder MFT (graphics card)" (or your card's encoder).
+3. Let it run ~3 minutes. The Watch picture should stay smooth (M1 dropped to 11–16 FPS once the
+   software encoder became CPU-limited). In `/xllog`, "Live … encoder:" lines: frames in = out,
+   skipped 0, a few ms in the encoder; "Watch … stats": FPS decoded and handed to the game close to
+   the FPS sent.
+4. Frame time (Diagnostics, uncapped as in M1 item 8): capturing vs live vs live + watching. Compare
+   with M1 (18.36 / 20.01 / 19.31 ms).
+5. Picture quality: text in the watched picture readable; after a sudden full-screen change it may be
+   soft for a moment, then sharpens (expected with the low-latency rate control, AUDIT A48).
+6. A/V sync by ear (the clap test for now): play a video with a clear beat or clap, watch it on the
+   Watch tab with sound unmuted and the source video muted (or headphones), and say whether sound and
+   picture look in step. Precise numbers come with two PCs (M3).
+7. Reconnection: while live and watching, stop the dev server window (or close it), wait 10 s, start
+   it again. Within a few seconds after it is back, the indicator goes from "reconnecting" to LIVE and
+   the Watch picture returns, without pressing Go live or Join again.
+8. Untick **Encode on the graphics card**, stop and Go live again: the Broadcast row says
+   "encoder: software (OpenH264)" and the picture still arrives. Tick it again afterwards.
+9. `/xllog`: no errors from the encoder; no "switching to software" lines unless you did item 8.
+
+Results (user, 2026-12-07, one PC, local dev server):
+
+1–2. Setting on by default; Broadcast row: "encoder: NVIDIA H.264 Encoder MFT (graphics card)". Pass.
+3. Ran ~4 minutes without failing, but the frame rate is below the source: 17–25 FPS reach the
+   encoder (of ~29 captured) and 14–18 FPS reach the game at the viewer. Encoder 2–7 ms per frame,
+   frames in = out. AUDIT A52. After the A52 fix (rerun 21:03–21:05): 30 FPS to the encoder,
+   24–30 FPS (median 29.7) handed to the game, jitter buffer 50–67 ms. Pass.
+4. User: capturing, live and live + watching "all look good"; uncapped, the frame rate went up.
+   No uncapped numbers were recorded, so there is no comparison with M1's 18.36 / 20.01 / 19.31 ms.
+5. Text readable. Pass.
+6. Sound and picture in step by ear. Pass.
+7. Server stopped at 20:51:03 and restarted at 20:51:13; broadcast tracks back at 20:51:20, watching
+   at 20:51:21, without pressing anything. Pass.
+8. Software fallback: "encoder: software (OpenH264)", picture arrives (21–22 FPS to the encoder,
+   22 ms per frame). Pass.
+9. Log: no encoder errors; the only software line is item 8's. Pass.

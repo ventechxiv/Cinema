@@ -121,18 +121,30 @@ Independent implementation of the technique documented in RESEARCH.md.
 
 ## Streaming (Phase 4)
 
-Milestone 1 (implemented): LiveKit does the encoding (H.264 via its built-in OpenH264, one layer, no
-simulcast — see AUDIT A45); M2 replaces it with
-Media Foundation hardware H.264 through `EncodedVideoSource`.
+Video is H.264, one layer, no simulcast (AUDIT A45). Since milestone 2 it is encoded on the graphics
+card by Cinema itself (`HardwareH264Encoder`) and handed to LiveKit already encoded
+(`EncodedVideoSource`); LiveKit's software encoder (OpenH264) is the fallback.
 
 - **Broadcaster** (`LiveBroadcaster`, companion): attached to one capture session. Every accepted
   frame's full copy (`CaptureSession.latest`, now also a shader resource) is cropped to the
   *broadcast* region and scaled to fit the quality preset by `GpuScaler` (fullscreen triangle,
   4-tap filter when shrinking more than 2×) into a ring of 3 staging textures, paced to the preset
-  FPS on the capture thread. A worker maps them without waiting (`DO_NOT_WAIT`, polled every 1 ms),
+  FPS on the capture thread. Software path: a worker maps them without waiting (`DO_NOT_WAIT`, polled every 1 ms),
   copies to a LiveKit `VideoFrame` and calls `VideoSource.CaptureFrame`. A size change publishes a
   new track at the new size. Audio: the Phase 2 mix (10 ms, 48 kHz stereo float) → int16 →
-  `AudioSource`. Status (state, viewers, FPS sent, size) every second.
+  `AudioSource`. Status (state, viewers, FPS sent, size, encoder) every second.
+- **Hardware encoder** (`HardwareH264Encoder`, companion, M2): the scaled BGRA picture never leaves
+  the GPU. The D3D11 video processor converts it to NV12 (limited-range BT.601) into a pool of 6
+  textures; Media Foundation's asynchronous hardware H.264 MFT for the game's adapter (found with
+  `MFTEnum2` by LUID) encodes them — constant bitrate with a two-frame rate buffer, no B-frames, key
+  frames on request — on its own event thread, which passes each Annex B access unit (SPS/PPS added
+  to key frames that lack them) to `EncodedVideoSource` and forwards LiveKit's key-frame and bitrate
+  requests. A texture is reused only after its access unit came back. Any failure (no video support,
+  no encoder, an error while running) switches the broadcast to the software path on the next frame.
+  The user can switch hardware encoding off (Settings → Streaming server).
+- **Reconnection**: LiveKit reconnects by itself (signal resume or full reconnect with republished
+  tracks); the broadcaster follows `LocalTrackRepublished` to keep its track id (A47). The status
+  shows Reconnecting meanwhile; only a final `Disconnected` ends the broadcast as Failed.
 - **Viewer** (`LiveViewer`, companion): joins with auto-subscribe, takes the first broadcaster's
   video (`VideoStream`, BGRA) into its own `SharedSurface` (same keyed-mutex protocol as capture,
   announced as `WatchSurface`) and plays its audio (`AudioStream` 48 kHz stereo → NAudio WASAPI

@@ -88,7 +88,7 @@ snapping, undo/redo; presets; saved per territory/ward/plot/room; no D3D leaks a
 | Screens stay when the game UI is hidden or in group pose | Verified working in game (2026-12-07) |
 | Frame-time cost with 4 mirrored screens | Tested in game: 33.44 ms at the 30 FPS cap while capturing with 4 screens (no measurable cost at that cap) |
 
-## Phase 4 — Multiplayer streaming · *In development* (milestone 1 of 3 verified in game on one PC, 2026-12-07)
+## Phase 4 — Multiplayer streaming · *In development* (milestone 1 of 3 verified in game on one PC, 2026-12-07; milestone 2 verified in game on one PC 2026-12-07 after the A52 frame-rate fix; two-PC and internet test is M3)
 
 Acceptance: while the region editor is open, viewers keep receiving the previous crop (the uncropped
 source is only ever shown locally).
@@ -101,24 +101,31 @@ Phase 2): on client B, the sound of a clap and the picture of it arrive within 4
 Milestones: **M1** one-PC loop (software encode by LiveKit — H.264 via OpenH264 after A45 —, GPU crop/scale, Go live with its own
 consent, Watch tab, watched stream on world screens, dev tokens signed in the plugin); **M2** hardware
 H.264 (Media Foundation), reconnection behaviour, clap test, latency measurement; **M3** two-PC test of
-every acceptance item.
+every acceptance item — over the internet (user, 2026-12-07): needs a server reachable from outside (TLS `wss://`,
+open media ports or TURN, its own keys, not `--dev`) and a way to let the friend join without
+sharing the API secret (e.g. a subscribe-only invite token minted by the host). Hosting decision
+(user, 2026-12-07): the server runs on the broadcaster's own PC (dynamic DNS name, router port
+forwarding, TLS certificate). Consequences: the home upload carries one copy per viewer (the
+"5 viewers without extra upload on A" item then holds for the Cinema client, not the home line);
+a VPN, if you use one, must not carry the server's traffic; check the ISP does not use CGNAT.
 
 | Item | Status |
 |---|---|
 | Local LiveKit server (v1.13.11 Windows binary, `--dev`, loopback only) | Tested (probe runs against it) |
-| Companion broadcaster: crop + scale on the GPU, readback, LiveKit video (screen share, one layer, H.264 software encode via OpenH264 — A45) + mix audio (48 kHz stereo); encoder/decoder stats logged every 5 s | Tested (probe: live in 270–600 ms, 25–29 FPS sent at 1280×536 from a 3440×1440 monitor; picture checked) |
+| Companion broadcaster: crop + scale on the GPU, readback, LiveKit video (screen share, one layer, H.264: hardware since M2, software via OpenH264 as fallback — A45) + mix audio (48 kHz stereo); encoder/decoder stats logged every 5 s | Tested (probe: live in 270–600 ms, 25–29 FPS sent at 1280×536 from a 3440×1440 monitor; picture checked) |
 | Companion viewer: first broadcaster's video into a shared texture, audio to the default output (≤ 250 ms buffer) | Tested (probe: picture with detail, 15–22 FPS on one PC, sound track received; playback itself not checked by the probe) |
 | Broadcast crop independent of the preview; the region editor's draft never broadcast (viewers keep the saved region until Apply) | Verified working in game on one PC (user, 2026-12-07: region applied, shown on Watch and a world screen); Tested (probe) |
 | Broadcast always ends with its capture (any stop reason) and with the companion | Verified working in game (user, 2026-12-07); Tested (probe + unit tests) |
 | Go live: room, separate consent naming room, server, picture, sound and mic; LIVE in header, preview and indicator | Verified working in game (user, 2026-12-07) |
-| Watch tab: join/leave a room, picture, volume/mute, status | Verified working in game on one PC (user, 2026-12-07); frame rate under investigation (A45) |
+| Watch tab: join/leave a room, picture, volume/mute, status | Verified working in game on one PC (user, 2026-12-07); with hardware encoding ~30 FPS reach the game after A52 (user, 2026-12-07) |
 | World screens show the watched broadcast while watching (otherwise the local preview) | Verified working in game (user, 2026-12-07) |
 | Streaming-server settings: address, dev API key/secret (local dev-server button), display name; no default server | Verified working in game (user, 2026-12-07) |
 | Dev tokens signed in the plugin (6 h, publish-only / subscribe-only); companion never sees the secret | Tested (unit) |
 | Protocol v3 messages (StartLive/UpdateLive/StopLive/LiveStatus, StartWatch/SetWatchVolume/StopWatch/WatchStatus/WatchSurface) with validation | Tested (unit: round-trips, hostile values) |
-| Hardware H.264 encode | Not started (M2). LiveKit's NVENC backend option did not engage on this PC (GPU encoder idle) — own Media Foundation path still needed |
-| Reconnection after a 10 s network drop | Not started (M2; LiveKit's own reconnect is wired to the status, untested) |
-| Latency < 500 ms, A/V offset < 80 ms, clap test ≤ 40 ms | Not started (M2/M3) |
+| Hardware H.264 encode (Media Foundation hardware MFT on the game's adapter, GPU BGRA→NV12, pre-encoded to LiveKit; CBR with a 2-frame buffer; falls back to software on any failure; setting "Encode on the graphics card", on by default) | Tested (probe: NVIDIA H.264 Encoder MFT, 26–30 FPS at 1280×536, 1–4 ms/frame, GPU encoder 1–2 %; software fallback still passes). Verified working in game (user, 2026-12-07: encoder named, picture and text fine, no encoder errors, software fallback works). Frame rate: 30 FPS end to end after the A52 fix (in game, 2026-12-07) |
+| Reconnection after a 10 s network drop | Tested (probe with the local server stopped 10–14 s while live and watching: recovers by itself; A47 fixed). Verified working in game on one PC (user, 2026-12-07: server stopped 10 s, back by itself 7 s after restart). Over a real network: M3 |
+| Latency < 500 ms | Tested on one PC (probe, game closed: hardware medians 70 / 58 ms, max 98 ms; software 43 / 61 ms. Runs made alongside the running game: 81–500 ms, AUDIT A50). In game and two PCs: pending |
+| A/V offset < 80 ms, clap test ≤ 40 ms | In development (in game by ear: in step, user 2026-12-07; measured on two PCs in M3) |
 | Two PCs, 5 viewers without extra upload | Not started (M3) |
 
 ## Phase 5 — Rooms and permissions · *Not started*

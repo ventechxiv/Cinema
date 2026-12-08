@@ -558,7 +558,7 @@ internal sealed partial class MainWindow : Window
             Row("Audio age at capture (audio / video)", a is null ? "–" : $"{a.CaptureLatencyMs:0} ms / {a.VideoLatencyMs:0} ms (offset {a.CaptureLatencyMs - a.VideoLatencyMs:+0;-0;0} ms)");
             Row("Audio underruns / resyncs / clipped samples", a is null ? "–" : $"{a.Underruns} / {a.Resyncs} / {a.ClippedSamples}");
             var ls = live.BroadcastStatus;
-            Row("Broadcast", ls is null ? live.BroadcastState.ToString() : $"{ls.State}, {ls.Viewers} in room, {ls.Width}×{ls.Height}, {ls.SentFps:0.0} FPS sent");
+            Row("Broadcast", ls is null ? live.BroadcastState.ToString() : $"{ls.State}, {ls.Viewers} in room, {ls.Width}×{ls.Height}, {ls.SentFps:0.0} FPS sent" + (ls.Encoder is { } enc ? $", encoder: {enc}" : ""));
             var ws = live.WatchStatus;
             var wr = watchReceiver();
             Row("Watching", ws is null ? live.WatchState.ToString() : $"{ws.State}, {ws.Fps:0.0} FPS handed to the game, drawn {wr?.PreviewFps ?? 0:0.0} FPS, sound {(ws.HasAudio ? "yes" : "no")}");

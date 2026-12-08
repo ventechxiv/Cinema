@@ -35,7 +35,7 @@ public static class IpcValidator
             : ValidateVideo(s.Video) ?? ValidateRegion(s.Region),
         UpdateLive u => u.LiveId <= 0 ? "liveId" : ValidateRegion(u.Region),
         StopLive s => s.LiveId <= 0 ? "liveId" : null,
-        LiveStatus s => s.LiveId <= 0 ? "liveId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail"
+        LiveStatus s => s.LiveId <= 0 ? "liveId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail" : !IsShortOrNull(s.Encoder) ? "encoder"
             : s.Viewers is < 0 or > LiveLimits.MaxViewers || !IsFinite(s.SentFps) || s.SentFps > 1000 ? "stats"
             : s.Width is < 0 or > CaptureLimits.MaxDimension || s.Height is < 0 or > CaptureLimits.MaxDimension ? "size" : null,
         StartWatch s => s.WatchId <= 0 ? "watchId" : !IsServerUrl(s.ServerUrl) ? "serverUrl"
