@@ -41,7 +41,13 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-08 (0.1.0.5, AUDIT A68–A69)
+### Last results — 2026-12-08 (0.1.0.6, AUDIT A70)
+
+- Unit: 237/237. Probe (game closed, video playing, viewer through an invite over `wss://`): **all
+  checks pass** (69; desktop-exclusion skipped itself, the video was loud). New checks: the viewer
+  switches to shared memory when asked, and pictures arrive through it (59 in 3 s, none black).
+
+### Results — 2026-12-08 (0.1.0.5, AUDIT A68–A69)
 
 - Unit: 229/229. Probe (game closed, video playing, viewer through an invite over `wss://`): **all
   checks pass** (67; the desktop-exclusion check skips itself when the video is loud at that moment,

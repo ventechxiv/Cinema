@@ -184,6 +184,24 @@ public sealed class LiveController
         send(message);
     }
 
+    private int frameMemoryRequestedFor;
+
+    /// <summary>
+    /// A70: the game could not open the watched picture's shared texture; asks the companion to send this
+    /// watch's pictures through shared memory. Once per watch; true when the request was sent.
+    /// </summary>
+    public bool RequestFrameMemory()
+    {
+        int id;
+        lock (gate)
+        {
+            if (!IsWatchingLocked || frameMemoryRequestedFor == watchId) return false;
+            id = frameMemoryRequestedFor = watchId;
+        }
+        send(new UseFrameMemory(id));
+        return true;
+    }
+
     public void StopWatch()
     {
         int id;

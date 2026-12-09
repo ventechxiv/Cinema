@@ -33,6 +33,7 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(StopWatch), "stopWatch")]
 [JsonDerivedType(typeof(WatchStatus), "watchStatus")]
 [JsonDerivedType(typeof(WatchSurface), "watchSurface")]
+[JsonDerivedType(typeof(UseFrameMemory), "useFrameMemory")]
 [JsonDerivedType(typeof(IpcError), "error")]
 [JsonDerivedType(typeof(Shutdown), "shutdown")]
 public abstract record IpcMessage;
@@ -64,7 +65,8 @@ public sealed record StopCapture : IpcMessage;
 /// region changed, device lost).
 /// </summary>
 /// <param name="SharedHandle">The texture's NT handle in the companion process, for the plugin to duplicate when opening by name fails (A69).</param>
-public sealed record CaptureSurface(int SessionId, string SourceId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0) : IpcMessage;
+/// <param name="MemoryName">Set when pictures come through shared memory instead (A70; see <see cref="FrameMemory"/>).</param>
+public sealed record CaptureSurface(int SessionId, string SourceId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0, string? MemoryName = null) : IpcMessage;
 
 /// <summary>Companion → plugin. SessionId is null for an emergency stop that arrives while nothing was capturing.</summary>
 public sealed record CaptureStopped(int? SessionId, StopReason Reason, string? Detail) : IpcMessage;
@@ -147,4 +149,8 @@ public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, s
 
 /// <summary>Companion → plugin. The broadcast being watched is written into this shared texture (same protocol as <see cref="CaptureSurface"/>).</summary>
 /// <param name="SharedHandle">As <see cref="CaptureSurface.SharedHandle"/>.</param>
-public sealed record WatchSurface(int WatchId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0) : IpcMessage;
+/// <param name="MemoryName">As <see cref="CaptureSurface.MemoryName"/>.</param>
+public sealed record WatchSurface(int WatchId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0, string? MemoryName = null) : IpcMessage;
+
+/// <summary>Plugin → companion: this PC's game can't open shared textures; send this watch's pictures through shared memory (A70).</summary>
+public sealed record UseFrameMemory(int WatchId) : IpcMessage;

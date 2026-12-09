@@ -175,8 +175,12 @@ public sealed class Plugin : IDalamudPlugin
         {
             watchSurfaceSeen = watched;
             watchSurfaceAsCapture = watched is null ? null
-                : new CaptureSurface(0, "watch", watched.SharedTextureName, watched.Width, watched.Height, watched.Generation, watched.SharedHandle);
+                : new CaptureSurface(0, "watch", watched.SharedTextureName, watched.Width, watched.Height, watched.Generation, watched.SharedHandle, watched.MemoryName);
         }
+
+        // A70: this PC's game refuses shared textures; have the companion send the pictures through shared memory.
+        if (watchReceiver is { GpuSharingRefused: true } && live.RequestFrameMemory())
+            log.Information("Watch: the game could not open the shared picture; switching to shared memory.");
     }
 
     private void OnCaptureStopped(StopReason reason, string? detail)

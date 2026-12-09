@@ -45,6 +45,10 @@ internal sealed class LiveViewer : IAsyncDisposable
 
     private sealed record HeldFrame(byte[] Pixels, int Width, int Height, long ArrivedTicks);
 
+    // A70: pictures through shared memory instead of a shared texture (written under heldGate).
+    private volatile bool useMemory;
+    private FrameMemory? memory;
+
     private readonly D3DContext d3d;
     private readonly StartWatch start;
     private readonly Action<IpcMessage> send;
@@ -394,6 +398,11 @@ internal sealed class LiveViewer : IAsyncDisposable
     private unsafe void Write(ReadOnlySpan<byte> data, int width, int height)
     {
         if (data.Length < (long)width * height * 4) return; // never read past the buffer
+        if (useMemory)
+        {
+            WriteToMemory(data, width, height);
+            return;
+        }
         WatchSurface? announce = null;
         var waiting = false;
         fixed (byte* p = data)
@@ -419,6 +428,32 @@ internal sealed class LiveViewer : IAsyncDisposable
         }
         if (announce is not null) send(announce);
         if (waiting) framePending.Set();
+    }
+
+    /// <summary>The plugin could not open shared textures (A70): from the next picture on, use shared memory.</summary>
+    public void UseFrameMemory()
+    {
+        if (useMemory) return;
+        useMemory = true;
+        Log.Info($"Watch {start.WatchId}: the game cannot open shared textures; sending pictures through shared memory.");
+    }
+
+    /// <summary>A70: writes the picture into shared memory (called under heldGate, like <see cref="Write"/>).</summary>
+    private void WriteToMemory(ReadOnlySpan<byte> data, int width, int height)
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+        WatchSurface? announce = null;
+        if (memory is null || memory.Width != width || memory.Height != height)
+        {
+            memory?.Dispose();
+            memory = FrameMemory.Create(width, height);
+            int gen;
+            lock (d3d.Gate) gen = ++generation;
+            announce = new WatchSurface(start.WatchId, memory.Name, width, height, gen, 0, memory.Name);
+        }
+        memory.Write(data);
+        Interlocked.Increment(ref framesShown);
+        if (announce is not null) send(announce);
     }
 
     /// <summary>
@@ -699,6 +734,11 @@ internal sealed class LiveViewer : IAsyncDisposable
         heldSignal.Set();
         releaser?.Join(TimeSpan.FromSeconds(1));
         FlushHeld();
+        lock (heldGate)
+        {
+            memory?.Dispose();
+            memory = null;
+        }
         if (releaser is null || !releaser.IsAlive) heldSignal.Dispose();
         lock (d3d.Gate)
         {

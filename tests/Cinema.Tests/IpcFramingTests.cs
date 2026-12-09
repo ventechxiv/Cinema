@@ -27,6 +27,8 @@ public class IpcFramingTests
         new StopCapture(),
         new CaptureSurface(7, "monitor:DISPLAY1", "CinemaCapture_00112233445566778899AABB", 1920, 1080, 3),
         new CaptureSurface(7, "monitor:DISPLAY1", "CinemaCapture_00112233445566778899AABB", 1920, 1080, 3, 0x1A2C),
+        new WatchSurface(4, "CinemaCapture_M00112233445566778899AABB", 1280, 720, 2, 0, "CinemaCapture_M00112233445566778899AABB"),
+        new UseFrameMemory(4),
         new CaptureStopped(7, StopReason.SourceClosed, "gone"), new CaptureStopped(null, StopReason.EmergencyStop, null),
         new CaptureStats(7, 60, 30, 30, 2, 0.05),
         new IpcError("startFailed", "nope"),

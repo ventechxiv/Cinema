@@ -213,6 +213,18 @@ internal sealed class CompanionHost : IAsyncDisposable
                 }
                 return true;
 
+            case UseFrameMemory useMemory:
+                await watchLock.WaitAsync();
+                try
+                {
+                    if (viewer?.WatchId == useMemory.WatchId) viewer.UseFrameMemory();
+                }
+                finally
+                {
+                    watchLock.Release();
+                }
+                return true;
+
             case StopWatch stopWatch:
                 await StopViewerAsync(stopWatch.WatchId);
                 return true;

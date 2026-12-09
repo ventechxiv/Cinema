@@ -244,6 +244,23 @@ public class LiveControllerTests
     }
 
     [Fact]
+    public void Frame_memory_is_requested_once_per_watch_and_only_while_watching()
+    {
+        Assert.False(live.RequestFrameMemory()); // not watching
+        live.RequestWatch(Url, Token, "room", 1f, false);
+        var id = ((StartWatch)sent[0]).WatchId;
+        Assert.True(live.RequestFrameMemory());
+        Assert.Equal(id, ((UseFrameMemory)sent[^1]).WatchId);
+        Assert.False(live.RequestFrameMemory());
+        Assert.Single(sent.OfType<UseFrameMemory>());
+
+        live.StopWatch();
+        live.RequestWatch(Url, Token, "room", 1f, false); // a new watch may ask again
+        Assert.True(live.RequestFrameMemory());
+        Assert.Equal(2, sent.OfType<UseFrameMemory>().Count());
+    }
+
+    [Fact]
     public void Watching_lifecycle_and_surfaces()
     {
         Assert.Equal(WatchResult.Sent, live.RequestWatch(Url, Token, "room", 1f, false));

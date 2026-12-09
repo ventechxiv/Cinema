@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0.6 — testing build (2026-12-08)
+
+- Watching now works on PCs where the game refuses Cinema's shared picture both ways (black picture,
+  "Could not open the capture texture (0x80070057)"): Cinema switches that watch to ordinary shared
+  memory, and the game uploads each picture itself (A70). It is logged when this happens. Costs one
+  extra copy per picture, only on those PCs.
+- Not covered yet: on those PCs the **Broadcast tab preview** stays black.
+- 237 unit tests; probe all checks pass.
+
+
 ## 0.1.0.5 — testing build (2026-12-08)
 
 - Fix for a black picture with "Could not open the capture texture (0x80070057)" on some PCs, in the

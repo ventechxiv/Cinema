@@ -345,6 +345,29 @@ unsafe
             }
         }
         else Check(false, "software-encoded picture reaches the viewer (no surface)");
+
+        // A70: a game that refuses shared textures asks for shared memory; pictures then come through it.
+        Write(new UseFrameMemory(2));
+        var memSurface = ReadUntil(m => m is WatchSurface { WatchId: 2, MemoryName: not null }, 5000) as WatchSurface;
+        Check(memSurface is not null, $"viewer switches to shared memory on request ({memSurface?.Width}×{memSurface?.Height})");
+        if (memSurface is not null)
+        {
+            using var mem = FrameMemory.Open(memSurface.MemoryName!, memSurface.Width, memSurface.Height);
+            long lastSeq = 0, pictures = 0, lit = 0;
+            var until = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < until)
+            {
+                var seq = mem.TryCopy(lastSeq, p =>
+                {
+                    var px = (byte*)p;
+                    var n = memSurface.Width * memSurface.Height * 4;
+                    for (var i = 0; i < n; i += 4 * 997) if (px[i] + px[i + 1] + px[i + 2] > 30) { lit++; break; }
+                });
+                if (seq != lastSeq) { pictures++; lastSeq = seq; }
+                Thread.Sleep(5);
+            }
+            Check(pictures > 15 && lit > 0, $"pictures arrive through shared memory ({pictures} in 3 s, {lit} not black)");
+        }
         var softStatus = ReadUntil(m => m is LiveStatus { LiveId: 3, SentFps: > 0 }, 4000) as LiveStatus;
         Check(softStatus?.Encoder?.StartsWith("software") == true, $"switched-off hardware encoder means software ({softStatus?.Encoder})");
         Write(new StopCapture());

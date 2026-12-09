@@ -107,6 +107,12 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
             return;
         }
 
+        if (surface.MemoryName is { } memoryName)
+        {
+            UpdateFromMemory(surface, memoryName);
+            return;
+        }
+
         if (surface.SharedTextureName != openName || surface.Generation != openGeneration)
         {
             Close();
@@ -157,7 +163,10 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
                 // A69: on some PCs opening by name fails (0x80070057). Take the companion's own handle instead.
                 var byHandle = SharedHandleOpener.Open(device1, companionProcess?.Invoke() ?? 0, surface.SharedHandle, out tex);
                 if (byHandle < 0)
+                {
+                    GpuSharingRefused = true;
                     return Fail(surface.SharedTextureName, $"Could not open the capture texture (by name 0x{hr:X8}, by handle 0x{byHandle:X8}). Is the game running on a different GPU?");
+                }
                 if (!reportedNameFallback)
                 {
                     reportedNameFallback = true;
@@ -223,12 +232,108 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
         return false;
     }
 
+    // ---------------- A70: pictures through shared memory ----------------
+
+    private FrameMemory? memoryIn;
+    private long memorySequence;
+
+    /// <summary>True once both GPU routes failed for the current surface: the caller should ask for shared memory.</summary>
+    public bool GpuSharingRefused { get; private set; }
+
+    /// <summary>Uploads the newest complete picture from shared memory into the local texture.</summary>
+    private void UpdateFromMemory(CaptureSurface surface, string memoryName)
+    {
+        if (memoryName != openName || surface.Generation != openGeneration)
+        {
+            Close();
+            if (memoryName == failedName) return;
+            try
+            {
+                memoryIn = FrameMemory.Open(memoryName, surface.Width, surface.Height);
+            }
+            catch (Exception ex)
+            {
+                Fail(memoryName, "Could not open the shared picture memory: " + ex.Message);
+                return;
+            }
+            if (!CreateLocal(surface.Width, surface.Height, memoryName)) return;
+            openName = memoryName;
+            openGeneration = surface.Generation;
+            Width = surface.Width;
+            Height = surface.Height;
+            framesReceived = 0;
+            copyTicks = 0;
+            memorySequence = 0;
+            failedName = null;
+            Error = null;
+            GpuSharingRefused = false;
+            Status = ReceiverStatus.WaitingForFrame;
+        }
+
+        // Seqlock (FrameMemory): skip while the companion is writing; keep the copy only if it wasn't overwritten.
+        var memory = memoryIn!;
+        var before = memory.Sequence;
+        if (before != memorySequence && before != 0 && (before & 1) == 0)
+        {
+            var start = Stopwatch.GetTimestamp();
+            context->UpdateSubresource((ID3D11Resource*)local, 0, null, (void*)memory.Pixels, (uint)(Width * 4), 0);
+            if (memory.Sequence == before)
+            {
+                memorySequence = before;
+                framesReceived++;
+                rateFrames++;
+                copyTicks += Stopwatch.GetTimestamp() - start;
+                Status = ReceiverStatus.Receiving;
+            }
+        }
+
+        if (rateWatch.ElapsedMilliseconds >= 1000)
+        {
+            PreviewFps = rateFrames * 1000.0 / rateWatch.ElapsedMilliseconds;
+            rateFrames = 0;
+            rateWatch.Restart();
+        }
+    }
+
+    /// <summary>A plain local texture and its view, for the shared-memory path.</summary>
+    private bool CreateLocal(int width, int height, string name)
+    {
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC(1, 0),
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+        };
+        ID3D11Texture2D* lt;
+        if (device->CreateTexture2D(&desc, null, &lt) < 0)
+            return Fail(name, "Could not allocate the preview texture.");
+        local = lt;
+        var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+            ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D,
+        };
+        srvDesc.Texture2D.MipLevels = 1;
+        ID3D11ShaderResourceView* view;
+        if (device->CreateShaderResourceView((ID3D11Resource*)local, &srvDesc, &view) < 0)
+            return Fail(name, "Could not create the preview view.");
+        srv = view;
+        return true;
+    }
+
     private void Close()
     {
         if (srv is not null) { srv->Release(); srv = null; }
         if (local is not null) { local->Release(); local = null; }
         if (mutex is not null) { mutex->Release(); mutex = null; }
         if (shared is not null) { shared->Release(); shared = null; }
+        memoryIn?.Dispose();
+        memoryIn = null;
         openName = null;
         openGeneration = -1;
         Width = Height = 0;
