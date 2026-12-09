@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0.12 — testing build (2026-12-09)
+
+- **Room codes on Linux (testing):** joining a room hosted with Host from this PC failed under Wine
+  with "Could not reach the host's server". Wine's certificate check likely does not match
+  certificates issued for an IP address; Cinema now accepts such a certificate when it really is
+  valid for that address (any other certificate problem is still refused) (A83).
+- **Clearer join errors:** the real reason goes to the log, and a refused secure connection no
+  longer says the host "may not be hosting".
+- The Watch tab now says room-code viewers appear under their Settings display name.
+
 ## 0.1.0.11 — testing build (2026-12-09)
 
 - **Room codes: clearer when they can be joined.** With Host from this PC, the Live tab now says

@@ -69,6 +69,7 @@ public sealed class Plugin : IDalamudPlugin
 
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
         main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting);
+        MainWindow.DiagnosticLog = m => log.Warning(m); // A83
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
         windows.AddWindow(invitePrompt);
@@ -284,6 +285,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        MainWindow.DiagnosticLog = null; // A83
         commands.RemoveHandler(Command);
         invites.Dispose();
         pi.UiBuilder.Draw -= OnDraw;

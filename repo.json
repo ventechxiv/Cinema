@@ -3,11 +3,11 @@
     "Author": "ventechxiv",
     "Name": "Cinema",
     "InternalName": "Cinema",
-    "AssemblyVersion": "0.1.0.11",
-    "TestingAssemblyVersion": "0.1.0.11",
+    "AssemblyVersion": "0.1.0.12",
+    "TestingAssemblyVersion": "0.1.0.12",
     "Punchline": "Share your screen into FFXIV and watch together.",
     "Description": "Cinema is an in-game screen sharing and watch-party plugin. TESTING BUILD.\n\nCapture a monitor or window you pick (with sound if you choose), show it on screens you place in the world, and broadcast it to friends who watch inside their own game. Capture and broadcasting never start on their own: you choose the source and confirm every time.\n\nWatching needs an invite code from the person broadcasting (Watch tab -> Paste invite). Broadcasting can run through your own PC (Settings -> Host from this PC: three steps, no server knowledge needed) or through a LiveKit server you run yourself.\n\nA small companion process (Cinema.Capture) does the capturing and streaming outside the game process.\n\nCommands:\n/cinema - main window\n/cinema stop - stop capturing immediately\nCtrl+Shift+F12 - emergency stop, works even when the game is not focused",
-    "Changelog": "0.1.0.11 (testing): Room codes verified in game. With Host from this PC, the Live tab now says Not joinable yet: go live first until hosting runs, so friends no longer get Could not reach the host server with no hint why.",
+    "Changelog": "0.1.0.12 (testing): Room codes on Linux: joining a room hosted with Host from this PC failed under Wine; Cinema now accepts a certificate issued for the host IP address when it is valid for that address. Join errors are logged with the real reason. The Watch tab says room-code viewers appear under their Settings name.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/ventechxiv/Cinema",
     "Tags": [ "screen share", "streaming", "cinema", "social", "housing", "watch party" ],
@@ -16,9 +16,9 @@
     "LoadPriority": 0,
     "IsTestingExclusive": false,
     "AcceptsFeedback": true,
-    "LastUpdate": 1796848672,
-    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.11/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.11/latest.zip",
-    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.11/latest.zip"
+    "LastUpdate": 1796849669,
+    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.12/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.12/latest.zip",
+    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.12/latest.zip"
   }
 ]

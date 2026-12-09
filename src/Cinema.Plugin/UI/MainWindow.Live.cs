@@ -513,7 +513,7 @@ internal sealed partial class MainWindow
                 watchMessage = null;
                 save();
             }
-            DrawWatchFooter(invited: true);
+            DrawWatchFooter(invited: !config.WatchInvite.StartsWith(RoomCode.Prefix, StringComparison.Ordinal)); // A83: room codes use the Settings name
             return;
         }
 

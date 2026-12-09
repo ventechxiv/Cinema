@@ -15,7 +15,20 @@ namespace Cinema.Plugin.UI;
 /// </summary>
 internal sealed partial class MainWindow
 {
-    private static readonly HttpClient JoinHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+    /// <summary>A83: also accepts an IP-address certificate that Wine's check refuses by name only.</summary>
+    private static readonly HttpClient JoinHttp = new(new HttpClientHandler
+    {
+        ServerCertificateCustomValidationCallback = (request, cert, _, errors) =>
+        {
+            var ok = IpCertificate.Accept(request.RequestUri?.Host ?? "", cert, errors);
+            if (errors != System.Net.Security.SslPolicyErrors.None)
+                DiagnosticLog?.Invoke($"Room code join: the certificate check reported {errors}; {(ok ? "accepted: it is valid for this IP address" : "refused")}.");
+            return ok;
+        },
+    }) { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>Set by the plugin: writes to Dalamud's log.</summary>
+    internal static Action<string>? DiagnosticLog;
 
     private RoomCodeOpen? roomCodeSent;   // what the companion was last told (null = closed / not told)
     private bool roomCodeClosedSent;
@@ -132,6 +145,10 @@ internal sealed partial class MainWindow
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
+            // A83: say why in the log; a certificate problem is not "not hosting".
+            DiagnosticLog?.Invoke("Room code join failed: " + IpCertificate.Describe(e));
+            if (e is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError })
+                return (null, "The host's server was reached, but this PC refused its secure connection. Please send your dalamud.log to the plugin author.");
             return (null, "Could not reach the host's server. They may not be hosting right now.");
         }
     }
