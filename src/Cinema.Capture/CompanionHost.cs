@@ -15,6 +15,8 @@ internal sealed class CompanionHost : IAsyncDisposable
     private readonly CancellationTokenSource cts = new();
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly object sessionGate = new();
+    // A71: once the game has refused a shared texture, later capture sessions start in shared-memory mode.
+    private volatile bool captureMemory;
 
     private NamedPipeClientStream? pipe;
     private D3DContext? d3d;
@@ -59,7 +61,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
 
         d3d = new D3DContext(welcome.AdapterLuid);
-        Log.Info($"Capture device ready on {d3d.AdapterName}.");
+        Log.Info($"Capture device ready on {d3d.AdapterName}{(D3DContext.IsWine ? " (Wine/Proton: watching only, pictures through shared memory)" : "")}.");
 
         hotkey = new EmergencyHotkey(() => _ = EmergencyStopAsync());
         if (!await hotkey.Registered)
@@ -126,6 +128,7 @@ internal sealed class CompanionHost : IAsyncDisposable
                 lock (sessionGate) session = created;
                 try
                 {
+                    if (captureMemory) created.UseFrameMemory();
                     created.Start();
                     Log.Info($"Capture session {start.SessionId} started.");
                     await ApplyAudioAsync(created, start.Options.Audio);
@@ -136,6 +139,13 @@ internal sealed class CompanionHost : IAsyncDisposable
                     StopSession(null);
                     await SendAsync(new CaptureStopped(start.SessionId, StopReason.Error, ex.Message));
                 }
+                return true;
+
+            case UseCaptureFrameMemory useCaptureMemory:
+                captureMemory = true;
+                CaptureSession? current;
+                lock (sessionGate) current = session;
+                if (current?.SessionId == useCaptureMemory.SessionId) current.UseFrameMemory();
                 return true;
 
             case UpdateCaptureOptions update:

@@ -46,7 +46,7 @@ internal sealed class LiveViewer : IAsyncDisposable
     private sealed record HeldFrame(byte[] Pixels, int Width, int Height, long ArrivedTicks);
 
     // A70: pictures through shared memory instead of a shared texture (written under heldGate).
-    private volatile bool useMemory;
+    private volatile bool useMemory = D3DContext.IsWine; // A73: cross-process shared textures are unreliable under Wine/Proton
     private FrameMemory? memory;
 
     private readonly D3DContext d3d;

@@ -99,6 +99,24 @@ public sealed unsafe class FrameMemory : IDisposable
     }
 
     /// <summary>
+    /// Companion side: writes one picture from rows that are <paramref name="sourcePitch"/> bytes apart (a mapped
+    /// GPU staging texture), each at least Width × 4 bytes long.
+    /// </summary>
+    public void Write(nint source, int sourcePitch)
+    {
+        var rowBytes = Width * 4;
+        if (source == 0 || sourcePitch < rowBytes) throw new ArgumentException("Bad source rows.", nameof(sourcePitch));
+        var seq = (long*)(basePtr + SequenceOffset);
+        var next = Volatile.Read(ref *seq) + 1;
+        Volatile.Write(ref *seq, next);           // odd: writing
+        var dst = basePtr + HeaderSize;
+        var src = (byte*)source;
+        for (var y = 0; y < Height; y++)
+            Buffer.MemoryCopy(src + (long)y * sourcePitch, dst + (long)y * rowBytes, rowBytes, rowBytes);
+        Volatile.Write(ref *seq, next + 1);       // even: complete
+    }
+
+    /// <summary>
     /// Plugin side: if a newer complete picture than <paramref name="lastSequence"/> is there, hands its pixels
     /// to <paramref name="copy"/> and returns its sequence when it was not overwritten meanwhile; otherwise
     /// returns <paramref name="lastSequence"/> (nothing new, or torn: the next call gets the next picture).

@@ -52,6 +52,21 @@ public unsafe class FrameMemoryTests
     }
 
     [Fact]
+    public void Rows_with_padding_are_packed()
+    {
+        using var writer = FrameMemory.Create(2, 2);
+        using var reader = FrameMemory.Open(writer.Name, 2, 2);
+        // Two rows of 8 bytes, each followed by 8 bytes of padding (a mapped GPU texture's RowPitch).
+        var src = new byte[32];
+        for (var i = 0; i < 8; i++) { src[i] = 1; src[16 + i] = 2; src[8 + i] = 9; src[24 + i] = 9; }
+        fixed (byte* p = src) writer.Write((nint)p, 16);
+        byte[]? got = null;
+        reader.TryCopy(0, p => got = new ReadOnlySpan<byte>((void*)p, 16).ToArray());
+        Assert.Equal([1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2], got);
+        Assert.Throws<ArgumentException>(() => writer.Write(1, 4)); // pitch shorter than a row
+    }
+
+    [Fact]
     public void Too_small_a_picture_is_refused()
     {
         using var writer = FrameMemory.Create(4, 4);
@@ -64,5 +79,7 @@ public unsafe class FrameMemoryTests
         Assert.Null(IpcValidator.Validate(new WatchSurface(1, "CinemaCapture_MAB", 640, 360, 1, 0, "CinemaCapture_MAB")));
         Assert.Equal("memoryName", IpcValidator.Validate(new WatchSurface(1, "CinemaCapture_MAB", 640, 360, 1, 0, @"Global\evil")));
         Assert.Equal("watchId", IpcValidator.Validate(new UseFrameMemory(0)));
+        Assert.Equal("sessionId", IpcValidator.Validate(new UseCaptureFrameMemory(0)));
+        Assert.Null(IpcValidator.Validate(new CaptureSurface(3, "monitor:X", "CinemaCapture_MAB", 640, 360, 1, 0, "CinemaCapture_MAB")));
     }
 }

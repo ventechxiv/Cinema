@@ -575,10 +575,18 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         string? d;
         lock (stateGate) (s, d) = (state, detail);
         int viewers;
-        try { viewers = room.IsConnected ? room.RemoteParticipants.Count : 0; }
-        catch (Exception) { viewers = 0; }
+        List<string> names;
+        try
+        {
+            var others = room.IsConnected ? room.RemoteParticipants.Values.ToList() : [];
+            viewers = others.Count;
+            // Viewers chose these names (invite or Settings); anything unusable shows as "Guest".
+            names = others.Select(p => p.Name?.Trim() is { } n && LiveText.IsDisplayName(n) ? n : "Guest")
+                .Order(StringComparer.CurrentCultureIgnoreCase).Take(LiveLimits.MaxListedViewers).ToList();
+        }
+        catch (Exception) { viewers = 0; names = []; }
         report(new LiveStatus(start.LiveId, s, LiveText.ShortDetail(d), Math.Clamp(viewers, 0, LiveLimits.MaxViewers),
-            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null)));
+            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null), names));
     }
 
     public async ValueTask DisposeAsync()

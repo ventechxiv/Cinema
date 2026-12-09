@@ -34,6 +34,7 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(WatchStatus), "watchStatus")]
 [JsonDerivedType(typeof(WatchSurface), "watchSurface")]
 [JsonDerivedType(typeof(UseFrameMemory), "useFrameMemory")]
+[JsonDerivedType(typeof(UseCaptureFrameMemory), "useCaptureFrameMemory")]
 [JsonDerivedType(typeof(IpcError), "error")]
 [JsonDerivedType(typeof(Shutdown), "shutdown")]
 public abstract record IpcMessage;
@@ -132,8 +133,9 @@ public sealed record UpdateLive(int LiveId, CaptureRegion? Region) : IpcMessage;
 public sealed record StopLive(int LiveId) : IpcMessage;
 
 /// <summary>Companion → plugin, on every state change and about once per second while live.</summary>
+/// <param name="ViewerNames">The display names of the others in the room, sorted, at most <see cref="LiveLimits.MaxListedViewers"/>.</param>
 public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height,
-    string? Encoder = null) : IpcMessage;
+    string? Encoder = null, IReadOnlyList<string>? ViewerNames = null) : IpcMessage;
 
 /// <summary>Plugin → companion. Join a room as a viewer.</summary>
 public sealed record StartWatch(int WatchId, string ServerUrl, string AccessToken, float Volume, bool Muted) : IpcMessage;
@@ -154,3 +156,6 @@ public sealed record WatchSurface(int WatchId, string SharedTextureName, int Wid
 
 /// <summary>Plugin → companion: this PC's game can't open shared textures; send this watch's pictures through shared memory (A70).</summary>
 public sealed record UseFrameMemory(int WatchId) : IpcMessage;
+
+/// <summary>Plugin → companion: as <see cref="UseFrameMemory"/>, for the local capture preview; applies to later capture sessions too (A71).</summary>
+public sealed record UseCaptureFrameMemory(int SessionId) : IpcMessage;

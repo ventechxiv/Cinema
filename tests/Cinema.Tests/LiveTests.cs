@@ -303,6 +303,7 @@ public class LiveIpcTests
             new StopLive(1),
             new LiveStatus(1, LiveState.Live, null, 4, 30, 1280, 720),
             new LiveStatus(1, LiveState.Live, null, 4, 30, 1280, 720, "NVIDIA H.264 Encoder MFT (graphics card)"),
+            new LiveStatus(1, LiveState.Live, null, 2, 30, 1280, 720, null, ["Alex", "Sam"]),
             new StartLive(1, 2, "wss://x.org", Token, new LiveVideoSettings(1280, 720, 30, 2500, HardwareEncoder: false), null, false),
             new StartWatch(3, "ws://127.0.0.1:7880", Token, 0.8f, false),
             new SetWatchVolume(3, 1.5f, true),
@@ -318,6 +319,17 @@ public class LiveIpcTests
             Assert.Equal(m.GetType(), back!.GetType());
             Assert.Null(IpcValidator.Validate(back));
         }
+    }
+
+    [Fact]
+    public void Viewer_names_are_validated()
+    {
+        LiveStatus With(IReadOnlyList<string> names) => new(1, LiveState.Live, null, names.Count, 30, 1280, 720, null, names);
+        Assert.Null(IpcValidator.Validate(With([])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With(["ok", ""])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With(["bad\u0007name"])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With([new string('a', LiveLimits.MaxNameLength + 1)])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With(Enumerable.Repeat("x", LiveLimits.MaxListedViewers + 1).ToList())));
     }
 
     [Fact]

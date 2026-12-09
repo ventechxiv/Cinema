@@ -17,3 +17,9 @@
 | Watching yourself: "waiting for a broadcast" forever | Your saved invite is for another room. **Forget this invite**, make a new one for the room you are live in, and paste it. |
 | Black picture, "Could not open the capture texture (0x80070057)" | Update to 0.1.0.6 or later: watching then switches to shared memory by itself (A69–A70). The Broadcast tab preview stays black on such PCs for now. If watching stays black, send `dalamud.log`. |
 | "did not respond in time" on 0.1.0.1 or older, with "Access is denied" in `/xllog` | Fixed in 0.1.0.2 (A62): update Cinema. |
+
+| Problem | What to do |
+|---|---|
+| "Invite to Cinema" is missing from the right-click menu | It appears only on players, and only once your streaming server, keys and room are set (Live and Settings tabs). |
+| A friend says your invite is "not a Cinema invite" | They are on 0.1.0.6 or older: short invites (`cinema2:`) need 0.1.0.7 or later. |
+| Linux (Wine/Proton): "Screen capture does not work under Wine/Proton" | Expected: on Linux Cinema can watch but not broadcast. If watching fails too, send `dalamud.log`. |

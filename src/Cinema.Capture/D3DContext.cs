@@ -12,7 +12,11 @@ internal sealed unsafe class D3DContext : IDisposable
 {
     public ID3D11Device* Device { get; private set; }
     public ID3D11DeviceContext* Context { get; private set; }
-    public IDirect3DDevice WinRtDevice { get; }
+    /// <summary>For Windows.Graphics.Capture; null where it does not exist (Wine/Proton on Linux, A73): watching still works.</summary>
+    public IDirect3DDevice? WinRtDevice { get; }
+
+    /// <summary>True under Wine/Proton (Linux, Steam Deck, macOS): ntdll exports wine_get_version there.</summary>
+    public static bool IsWine { get; } = DetectWine();
     public string AdapterName { get; }
     public long AdapterLuid { get; }
 
@@ -60,7 +64,28 @@ internal sealed unsafe class D3DContext : IDisposable
             mt->Release();
         }
 
-        WinRtDevice = GraphicsInterop.CreateWinRtDevice(Device);
+        try
+        {
+            WinRtDevice = GraphicsInterop.CreateWinRtDevice(Device);
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or COMException or NotSupportedException or TypeLoadException)
+        {
+            WinRtDevice = null;
+            Log.Warn($"Screen capture is not available on this system{(IsWine ? " (Wine/Proton)" : "")} ({ex.GetType().Name}); watching still works.");
+        }
+    }
+
+    private static bool DetectWine()
+    {
+        try
+        {
+            var ntdll = NativeLibrary.Load("ntdll.dll");
+            return NativeLibrary.TryGetExport(ntdll, "wine_get_version", out _);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static IDXGIAdapter1* FindAdapter(long luid, out string name)

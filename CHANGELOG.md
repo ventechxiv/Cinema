@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.0.7 — testing build (2026-12-09)
+
+- **Invite from the game:** right-click a player → "Invite to Cinema" copies a ready
+  `/tell Name@World <invite>` line; paste it into chat and press Enter. Cinema never sends chat
+  itself (A74).
+- **Short invites:** about 170 characters instead of 400–600, so they fit in a tell. Older long
+  invites still work, but **everyone must update**: older versions cannot read the short ones.
+- **Join prompt:** an invite that arrives by tell opens a small window with who sent it, the room
+  and the server; nothing happens until you press Join or Ignore.
+- **Who is watching:** while live, the Live tab lists viewers by the names they chose (A72).
+- **Broadcast tab preview** now works on PCs where it stayed black: it switches to shared memory
+  like watching does (A71).
+- **Linux (Wine/Proton):** Cinema no longer fails at startup; it runs watch-only there, since screen
+  capture does not exist under Wine (A73). Untested on Linux so far.
+- 245 unit tests; probe all checks pass (74), including a short invite accepted by a real server.
+
+
 ## 0.1.0.6 — testing build (2026-12-08)
 
 - Watching now works on PCs where the game refuses Cinema's shared picture both ways (black picture,

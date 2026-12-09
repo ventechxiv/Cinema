@@ -41,7 +41,15 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-08 (0.1.0.6, AUDIT A70)
+### Last results — 2026-12-09 (0.1.0.7, AUDIT A71–A74)
+
+- Unit: 245/245. Probe (game closed, video playing, viewer through a **short** invite over `wss://`):
+  **all checks pass** (74; desktop-exclusion skipped itself, the video was loud). New checks: the
+  server accepts a token rebuilt from a 171-character code; the broadcast lists the viewer by name;
+  the preview switches to shared memory (3440×1440, 47 pictures in 3 s) and the next capture starts
+  in it by itself. Not coverable here: the right-click menu, the tell prompt and Wine/Linux.
+
+### Results — 2026-12-08 (0.1.0.6, AUDIT A70)
 
 - Unit: 237/237. Probe (game closed, video playing, viewer through an invite over `wss://`): **all
   checks pass** (69; desktop-exclusion skipped itself, the video was loud). New checks: the viewer

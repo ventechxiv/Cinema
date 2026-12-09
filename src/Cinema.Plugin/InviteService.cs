@@ -1,0 +1,110 @@
+using Cinema.Plugin.UI;
+using Cinema.Shared.Live;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Gui.ContextMenu;
+using Dalamud.Game.Text;
+using Dalamud.Plugin.Services;
+
+namespace Cinema.Plugin;
+
+/// <summary>
+/// A74: invites from the game itself.
+/// <list type="bullet">
+/// <item>Right-click a player → "Invite to Cinema": a short invite is put on the clipboard as a ready
+/// "/tell Name@World code" line. The player pastes it into chat and sends it; Cinema never sends chat.</item>
+/// <item>A /tell that contains a short invite opens a prompt with Join and Ignore; nothing joins by itself.</item>
+/// </list>
+/// </summary>
+internal sealed class InviteService : IDisposable
+{
+    /// <summary>The game's chat input takes at most 500 characters.</summary>
+    private const int MaxChatLine = 500;
+
+    private readonly IContextMenu contextMenu;
+    private readonly IChatGui chat;
+    private readonly IPluginLog log;
+    private readonly MainWindow main;
+    private readonly InvitePromptWindow prompt;
+    private string? pendingClipboard;
+    private string? lastOffered;
+
+    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt)
+    {
+        this.contextMenu = contextMenu;
+        this.chat = chat;
+        this.log = log;
+        this.main = main;
+        this.prompt = prompt;
+        contextMenu.OnMenuOpened += OnMenuOpened;
+        chat.ChatMessageUnhandled += OnChatMessage;
+    }
+
+    /// <summary>Called from the draw loop: the clipboard is set inside an ImGui frame.</summary>
+    public void Draw()
+    {
+        if (pendingClipboard is null) return;
+        Dalamud.Bindings.ImGui.ImGui.SetClipboardText(pendingClipboard);
+        pendingClipboard = null;
+    }
+
+    private void OnMenuOpened(IMenuOpenedArgs args)
+    {
+        if (args.MenuType != ContextMenuType.Default || args.Target is not MenuTargetDefault target) return;
+        var name = target.TargetName;
+        var world = target.TargetHomeWorld.ValueNullable?.Name.ExtractText();
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(world) || target.TargetHomeWorld.RowId == 0) return;
+        if (!main.CanInvite) return; // no server or room set up: nothing to invite to
+        args.AddMenuItem(new MenuItem
+        {
+            Name = "Invite to Cinema",
+            UseDefaultPrefix = true,
+            OnClicked = _ => Invite(name, world),
+        });
+    }
+
+    private void Invite(string name, string world)
+    {
+        // The guest is shown in the room by first name; the code goes only to them.
+        var first = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
+        var guest = LiveText.IsDisplayName(first) ? first : "Guest";
+        var code = main.CreateInvite(guest, out var problem, out var validUntil);
+        if (code is null)
+        {
+            chat.PrintError($"[Cinema] Could not make an invite: {problem}");
+            return;
+        }
+        var line = $"/tell {name}@{world} {code}";
+        if (line.Length > MaxChatLine)
+        {
+            chat.PrintError($"[Cinema] The invite is too long for chat ({line.Length} characters). Use a shorter server address or room name.");
+            return;
+        }
+        pendingClipboard = line;
+        chat.Print($"[Cinema] Invite for {name} to room \"{main.InviteRoom}\" copied (valid until {validUntil:g}). Click the chat box, paste (Ctrl+V) and press Enter to send it.");
+        log.Information($"Invite made by right-click for a player on {world}, room {main.InviteRoom}.");
+    }
+
+    private void OnChatMessage(IChatMessage message)
+    {
+        if (message.LogKind != XivChatType.TellIncoming) return;
+        var code = InviteCode.FindShortCode(message.Message.TextValue);
+        if (code is null || code == lastOffered) return;
+        lastOffered = code;
+        var from = message.Sender.TextValue;
+        if (InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
+        {
+            prompt.Offer(code, string.IsNullOrWhiteSpace(from) ? "Someone" : from, invite!);
+            log.Information("A Cinema invite arrived by tell; asking the player.");
+        }
+        else
+        {
+            chat.PrintError($"[Cinema] A Cinema invite from {from} could not be used: {problem}");
+        }
+    }
+
+    public void Dispose()
+    {
+        contextMenu.OnMenuOpened -= OnMenuOpened;
+        chat.ChatMessageUnhandled -= OnChatMessage;
+    }
+}

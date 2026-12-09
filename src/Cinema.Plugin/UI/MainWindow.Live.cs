@@ -167,6 +167,7 @@ internal sealed partial class MainWindow
             {
                 var size = status.Width > 0 ? $"{status.Width}×{status.Height}" : "starting";
                 ImGui.TextColored(Theme.Muted, $"{status.Viewers} in the room · {size} · {status.SentFps:0} FPS sent");
+                DrawViewerNames(status);
             }
             if (status?.Detail is { } detail) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
             if (regionEditor.IsEditing)
@@ -208,6 +209,61 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>Makes a watch-only invite code for one guest and copies it (M3: friends watch without the server keys).</summary>
+    /// <summary>Who is watching, by the names they chose (invite or Settings), never character names.</summary>
+    private static void DrawViewerNames(Cinema.Shared.Ipc.LiveStatus status)
+    {
+        if (status.ViewerNames is not { Count: > 0 } names) return;
+        var more = status.Viewers - names.Count;
+        var text = string.Join(", ", names) + (more > 0 ? $" and {more} more" : "");
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "Watching: " + MainWindow.SafeLabel(text));
+        ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>The room a right-click invite is for: the one you are live in, else your saved room (A74).</summary>
+    public string InviteRoom => live.BroadcastRoom ?? config.LiveRoom;
+
+    /// <summary>True when an invite can be made now (server, keys and room set).</summary>
+    public bool CanInvite => ServerReady(out _) && LiveText.IsRoomName(InviteRoom);
+
+    /// <summary>A74: a short invite for <paramref name="guest"/>, valid for the lifetime chosen on the Live tab.</summary>
+    public string? CreateInvite(string guest, out string? problem, out DateTimeOffset validUntil)
+    {
+        validUntil = default;
+        var index = Math.Clamp(config.InviteLifetimeIndex, 0, InviteLifetimes.Length - 1);
+        var lifetime = TimeSpan.FromHours(InviteLifetimes[index].Hours);
+        try
+        {
+            if (!ServerReady(out problem)) return null;
+            if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name on Cinema's Live tab first."; return null; }
+            if (!TryGetKeys(fresh: true, out var key, out var secret, out problem)) return null;
+            var code = InviteCode.Create(key, secret, InviteServerUrl, InviteRoom, guest, lifetime, DateTimeOffset.UtcNow);
+            validUntil = DateTimeOffset.Now.Add(lifetime);
+            return code;
+        }
+        catch (ArgumentException e)
+        {
+            problem = e.Message;
+            return null;
+        }
+    }
+
+    /// <summary>A74: the player accepted an invite that arrived by /tell: save it and join.</summary>
+    public void AcceptInvite(string code)
+    {
+        if (!InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
+        {
+            watchMessage = problem;
+        }
+        else
+        {
+            config.WatchInvite = code;
+            save();
+            watchMessage = Describe(live.RequestWatch(invite!.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+        }
+        IsOpen = true;
+    }
+
     private void DrawInvite(string room)
     {
         ImGui.Spacing();

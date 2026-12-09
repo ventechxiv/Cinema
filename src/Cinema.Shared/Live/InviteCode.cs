@@ -17,7 +17,12 @@ public sealed record Invite(string ServerUrl, string Room, string Token, string 
 /// </summary>
 public static class InviteCode
 {
+    /// <summary>Long codes (0.1.0.0–0.1.0.6): still accepted.</summary>
     public const string Prefix = "cinema-invite-1:";
+    /// <summary>Short codes (A74): the token's inputs and signature only; short enough for an in-game /tell.</summary>
+    public const string ShortPrefix = "cinema2:";
+    private const byte ShortVersion = 2;
+    private const int SignatureBytes = 32;
     public const int MaxLength = 6000;
     public static readonly TimeSpan MinLifetime = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(7);
@@ -30,10 +35,72 @@ public static class InviteCode
         if (!LiveText.IsRoomName(room)) throw new ArgumentException("Invalid room name.", nameof(room));
         if (!LiveText.IsDisplayName(guestName)) throw new ArgumentException("Invalid guest name.", nameof(guestName));
         if (lifetime < MinLifetime || lifetime > MaxLifetime) throw new ArgumentOutOfRangeException(nameof(lifetime));
-        var identity = "guest-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
-        var token = DevToken.Mint(apiKey, apiSecret, room, identity, guestName, canPublish: false, canSubscribe: true, now, lifetime);
-        var json = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { ["u"] = serverUrl.Trim(), ["r"] = room, ["t"] = token });
-        return Prefix + DevToken.Base64Url(json);
+        var id = RandomNumberGenerator.GetBytes(8);
+        var issued = now.ToUnixTimeSeconds();
+        var life = (long)lifetime.TotalSeconds;
+        var url = serverUrl.Trim();
+        var unsigned = DevToken.Unsigned(apiKey, room, Identity(id), guestName, false, true, issued - 30, issued + life);
+        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(apiSecret), Encoding.ASCII.GetBytes(unsigned));
+
+        using var ms = new MemoryStream();
+        ms.WriteByte(ShortVersion);
+        foreach (var s in new[] { url, room, guestName, apiKey })
+        {
+            var b = Encoding.UTF8.GetBytes(s);
+            if (b.Length > 255) throw new ArgumentException("A part of the invite is too long.");
+            ms.WriteByte((byte)b.Length);
+            ms.Write(b);
+        }
+        ms.Write(id);
+        Span<byte> n = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(n, checked((uint)issued));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(n[4..], checked((uint)life));
+        ms.Write(n);
+        ms.Write(signature);
+        return ShortPrefix + DevToken.Base64Url(ms.ToArray());
+    }
+
+    private static string Identity(byte[] id) => "guest-" + Convert.ToHexStringLower(id);
+
+    /// <summary>Finds a short invite inside a chat message (A74), or null.</summary>
+    public static string? FindShortCode(string? text)
+    {
+        if (text is null) return null;
+        var at = text.IndexOf(ShortPrefix, StringComparison.Ordinal);
+        if (at < 0) return null;
+        var end = at + ShortPrefix.Length;
+        while (end < text.Length && end - at < MaxLength && (char.IsAsciiLetterOrDigit(text[end]) || text[end] is '-' or '_')) end++;
+        return text[at..end];
+    }
+
+    /// <summary>Rebuilds server, room and token from a short code; false if it is damaged.</summary>
+    private static bool TryUnpackShort(string body, out string url, out string room, out string token)
+    {
+        url = room = token = "";
+        byte[] data;
+        try { data = FromBase64Url(body); }
+        catch (FormatException) { return false; }
+        if (data.Length < 1 || data[0] != ShortVersion) return false;
+        var pos = 1;
+        var parts = new string[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (pos >= data.Length) return false;
+            int len = data[pos++];
+            if (pos + len > data.Length) return false;
+            try { parts[i] = new UTF8Encoding(false, true).GetString(data, pos, len); }
+            catch (ArgumentException) { return false; }
+            pos += len;
+        }
+        if (data.Length != pos + 8 + 8 + SignatureBytes) return false;
+        var id = data[pos..(pos + 8)];
+        long issued = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(pos + 8));
+        long life = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(pos + 12));
+        var signature = data[(pos + 16)..];
+        if (parts[2].Length == 0 || parts[3].Length == 0) return false;
+        (url, room) = (parts[0], parts[1]);
+        token = DevToken.Unsigned(parts[3], room, Identity(id), parts[2], false, true, issued - 30, issued + life) + "." + DevToken.Base64Url(signature);
+        return true;
     }
 
     /// <summary>Reads a pasted code. Checks everything a guest can check without the secret (the server checks the signature).</summary>
@@ -45,13 +112,21 @@ public static class InviteCode
         if (text.Length > MaxLength) { problem = "That is too long to be an invite."; return false; }
         // Chat apps may wrap long lines: drop all whitespace.
         var code = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
-        if (!code.StartsWith(Prefix, StringComparison.Ordinal)) { problem = "That is not a Cinema invite (it should start with \"cinema-invite-1:\")."; return false; }
-
-        Dictionary<string, string>? fields;
-        try { fields = JsonSerializer.Deserialize<Dictionary<string, string>>(FromBase64Url(code[Prefix.Length..])); }
-        catch (Exception e) when (e is FormatException or JsonException) { problem = "The invite is damaged (copy it again in full)."; return false; }
-        if (fields is null || !fields.TryGetValue("u", out var url) || !fields.TryGetValue("r", out var room) || !fields.TryGetValue("t", out var token))
-        { problem = "The invite is incomplete (copy it again in full)."; return false; }
+        string url, room, token;
+        if (code.StartsWith(ShortPrefix, StringComparison.Ordinal))
+        {
+            if (!TryUnpackShort(code[ShortPrefix.Length..], out url, out room, out token))
+            { problem = "The invite is damaged or cut off (copy it again in full)."; return false; }
+        }
+        else if (code.StartsWith(Prefix, StringComparison.Ordinal))
+        {
+            Dictionary<string, string>? fields;
+            try { fields = JsonSerializer.Deserialize<Dictionary<string, string>>(FromBase64Url(code[Prefix.Length..])); }
+            catch (Exception e) when (e is FormatException or JsonException) { problem = "The invite is damaged (copy it again in full)."; return false; }
+            if (fields is null || !fields.TryGetValue("u", out url!) || !fields.TryGetValue("r", out room!) || !fields.TryGetValue("t", out token!))
+            { problem = "The invite is incomplete (copy it again in full)."; return false; }
+        }
+        else { problem = "That is not a Cinema invite (it should start with \"cinema2:\")."; return false; }
 
         if (!LiveText.IsServerUrl(url, out var urlProblem)) { problem = "The invite's server address is not valid: " + urlProblem; return false; }
         if (!IsAllowedScheme(url)) { problem = "The invite's server address is not encrypted (ws://) and not on your network; it was refused."; return false; }

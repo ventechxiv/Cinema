@@ -32,12 +32,14 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MainWindow main;
     private SharedTextureReceiver? receiver;
     private SharedTextureReceiver? watchReceiver;
+    private int previewMemoryRequestedFor;
     private WatchSurface? watchSurfaceSeen;
     private CaptureSurface? watchSurfaceAsCapture;
     private readonly ScreenService screens;
+    private readonly InviteService invites;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
-        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data)
+        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu)
     {
         this.pi = pi;
         this.commands = commands;
@@ -64,6 +66,9 @@ public sealed class Plugin : IDalamudPlugin
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
         main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture);
         windows.AddWindow(main);
+        var invitePrompt = new InvitePromptWindow(main);
+        windows.AddWindow(invitePrompt);
+        invites = new InviteService(contextMenu, chat, log, main, invitePrompt);
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
 
         // World screens are part of the scene, so keep drawing when the player hides the UI or enters
@@ -213,6 +218,14 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             receiver?.Update(controller.IsActive ? controller.Surface : null);
+            // A71: the same for the local preview: ask once per capture session.
+            if (receiver is { GpuSharingRefused: true } && controller.Surface is { SessionId: > 0 } previewSurface
+                && previewSurface.SessionId != previewMemoryRequestedFor)
+            {
+                previewMemoryRequestedFor = previewSurface.SessionId;
+                companion.Send(new UseCaptureFrameMemory(previewSurface.SessionId));
+                log.Information("Preview: the game could not open the shared picture; switching to shared memory.");
+            }
             watchReceiver?.Update(watchSurfaceAsCapture);
         }
         catch (Exception ex)
@@ -234,6 +247,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             log.Error(ex, "World screens failed.");
         }
+        invites.Draw();
         // Hidden UI / group pose: screens and the capture indicator only.
         if (!gameGui.GameUiHidden && !clientState.IsGPosing) windows.Draw();
         overlays.Draw();
@@ -263,6 +277,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         commands.RemoveHandler(Command);
+        invites.Dispose();
         pi.UiBuilder.Draw -= OnDraw;
         pi.UiBuilder.OpenMainUi -= ToggleMain;
         pi.UiBuilder.OpenConfigUi -= ToggleMain;

@@ -34,6 +34,12 @@ internal sealed unsafe class CaptureSession : IDisposable
     /// <summary>Set while the capture is being broadcast; receives every accepted frame.</summary>
     public volatile LiveBroadcaster? Broadcaster;
     private int latestWidth, latestHeight;
+
+    // A71: the game cannot open shared textures: copy each picture to the CPU and into shared memory instead.
+    private volatile bool useMemory;
+    private FrameMemory? memory;
+    private ID3D11Texture2D* staging;
+    private int stagingWidth, stagingHeight;
     private int generation;
     private bool disposed;
     private int stopRaised;
@@ -69,7 +75,7 @@ internal sealed unsafe class CaptureSession : IDisposable
         SessionId = sessionId;
 
         poolSize = item.Size;
-        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(d3d.WinRtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolBuffers, poolSize);
+        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(d3d.WinRtDevice!, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolBuffers, poolSize);
         try
         {
             session = pool.CreateCaptureSession(item);
@@ -88,7 +94,17 @@ internal sealed unsafe class CaptureSession : IDisposable
         Action<CaptureSurface> onSurface, Action<StopReason, string?> onStopped, out string? error)
     {
         error = null;
-        if (!GraphicsCaptureSession.IsSupported())
+        if (d3d.WinRtDevice is null)
+        {
+            error = D3DContext.IsWine
+                ? "Screen capture does not work under Wine/Proton (Linux): you can watch broadcasts, but not broadcast."
+                : "Screen capture is not available on this system: you can watch broadcasts, but not broadcast.";
+            return null;
+        }
+        bool supported;
+        try { supported = GraphicsCaptureSession.IsSupported(); }
+        catch (Exception) { supported = false; }
+        if (!supported)
         {
             error = "Windows Graphics Capture is not supported on this system.";
             return null;
@@ -178,7 +194,7 @@ internal sealed unsafe class CaptureSession : IDisposable
                 if (content.Width != poolSize.Width || content.Height != poolSize.Height)
                 {
                     poolSize = content;
-                    sender.Recreate(d3d.WinRtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolBuffers, content);
+                    sender.Recreate(d3d.WinRtDevice!, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolBuffers, content);
                 }
 
                 var minInterval = TimeSpan.FromSeconds(1.0 / options.MaxFps);
@@ -239,6 +255,7 @@ internal sealed unsafe class CaptureSession : IDisposable
         var crop = ResolveCrop(latestWidth, latestHeight);
         RegionOutsideSource = crop is null;
         if (crop is null) return false;
+        if (useMemory) return DeliverToMemoryLocked(crop);
         EnsureSurface(crop.Width, crop.Height);
 
         if (!surface!.TryBeginWrite())
@@ -259,6 +276,79 @@ internal sealed unsafe class CaptureSession : IDisposable
         {
             surface.EndWrite();
         }
+        return true;
+    }
+
+    /// <summary>A71: from the next picture on, deliver the preview through shared memory instead of a shared texture.</summary>
+    public void UseFrameMemory()
+    {
+        lock (gate)
+        {
+            if (useMemory || disposed) return;
+            useMemory = true;
+            surface?.Dispose();
+            surface = null;
+            Log.Info($"Capture session {SessionId}: the game cannot open shared textures; sending the preview through shared memory.");
+            if (latest is not null)
+            {
+                try { DeliverLocked(); }
+                catch (Exception ex) { Log.Error("Re-delivering the last frame failed", ex); }
+            }
+        }
+    }
+
+    /// <summary>A71: copies the crop to a CPU-readable texture and from there into shared memory. Caller holds <c>gate</c>.</summary>
+    private bool DeliverToMemoryLocked(CaptureRegion crop)
+    {
+        CaptureSurface? announce = null;
+        if (memory is null || memory.Width != crop.Width || memory.Height != crop.Height)
+        {
+            memory?.Dispose();
+            memory = FrameMemory.Create(crop.Width, crop.Height);
+            generation++;
+            announce = new CaptureSurface(SessionId, SourceId, memory.Name, crop.Width, crop.Height, generation, 0, memory.Name);
+        }
+        if (staging is null || stagingWidth != crop.Width || stagingHeight != crop.Height)
+        {
+            if (staging is not null) { staging->Release(); staging = null; }
+            var desc = new D3D11_TEXTURE2D_DESC
+            {
+                Width = (uint)crop.Width,
+                Height = (uint)crop.Height,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc = new DXGI_SAMPLE_DESC(1, 0),
+                Usage = D3D11_USAGE.D3D11_USAGE_STAGING,
+                CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
+            };
+            ID3D11Texture2D* tex;
+            Marshal.ThrowExceptionForHR(d3d.Device->CreateTexture2D(&desc, null, &tex));
+            staging = tex;
+            stagingWidth = crop.Width;
+            stagingHeight = crop.Height;
+        }
+
+        var box = new D3D11_BOX(crop.X, crop.Y, 0, crop.X + crop.Width, crop.Y + crop.Height, 1);
+        lock (d3d.Gate)
+        {
+            d3d.Context->CopySubresourceRegion((ID3D11Resource*)staging, 0, 0, 0, 0, (ID3D11Resource*)latest, 0, &box);
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            if (d3d.Context->Map((ID3D11Resource*)staging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &mapped) < 0)
+            {
+                Interlocked.Increment(ref droppedFrames);
+                return false;
+            }
+            try
+            {
+                memory.Write((nint)mapped.pData, (int)mapped.RowPitch);
+            }
+            finally
+            {
+                d3d.Context->Unmap((ID3D11Resource*)staging, 0);
+            }
+        }
+        if (announce is not null) onSurface(announce);
         return true;
     }
 
@@ -358,6 +448,9 @@ internal sealed unsafe class CaptureSession : IDisposable
             item.Closed -= OnItemClosed;
             session.Dispose();
             pool.Dispose();
+            memory?.Dispose();
+            memory = null;
+            if (staging is not null) { staging->Release(); staging = null; }
             surface?.Dispose();
             surface = null;
             if (latestSrv is not null) { latestSrv->Release(); latestSrv = null; }

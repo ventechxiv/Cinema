@@ -107,6 +107,53 @@ public class InviteTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Make(hours: 24 * 30));
     }
 
+    [Fact]
+    public void Short_code_fits_an_in_game_tell()
+    {
+        var code = InviteCode.Create("APIabcdefghijk", "secret", "wss://somebody-long.duckdns.org", "movie night", "Firstname", TimeSpan.FromDays(7), Now);
+        Assert.StartsWith(InviteCode.ShortPrefix, code);
+        Assert.True(code.Length < 220, $"{code.Length} characters");
+        Assert.True($"/tell Firstname Lastname@Ravana {code}".Length <= 500);
+        Assert.All(code[InviteCode.ShortPrefix.Length..], c => Assert.True(char.IsAsciiLetterOrDigit(c) || c is '-' or '_'));
+    }
+
+    [Fact]
+    public void Rebuilt_token_is_exactly_the_one_the_host_signed()
+    {
+        Assert.True(InviteCode.TryParse(Make(), Now, out var invite, out _));
+        using var doc = JsonDocument.Parse(Convert.FromBase64String(Pad(invite!.Token.Split('.')[1])));
+        var identity = doc.RootElement.GetProperty("sub").GetString()!;
+        Assert.Equal(DevToken.Mint("key", "secret", "movie night", identity, "Sam", false, true, Now, TimeSpan.FromHours(6)), invite.Token);
+    }
+
+    [Fact]
+    public void Long_codes_from_older_versions_still_work()
+    {
+        var token = DevToken.Mint("key", "secret", "movie night", "guest-0011223344556677", "Sam", false, true, Now, TimeSpan.FromHours(6));
+        Assert.True(InviteCode.TryParse(Pack(new() { ["u"] = Url, ["r"] = "movie night", ["t"] = token }), Now, out var invite, out var problem), problem);
+        Assert.Equal("Sam", invite!.GuestName);
+    }
+
+    [Fact]
+    public void Short_code_is_found_inside_a_tell()
+    {
+        var code = Make();
+        Assert.Equal(code, InviteCode.FindShortCode($"{code} see you there!"));
+        Assert.Equal(code, InviteCode.FindShortCode("watch with us: " + code));
+        Assert.Null(InviteCode.FindShortCode("no invite here"));
+        Assert.Null(InviteCode.FindShortCode(null));
+    }
+
+    [Fact]
+    public void Cut_off_or_altered_short_codes_are_refused()
+    {
+        var code = Make();
+        Assert.False(InviteCode.TryParse(code[..^5], Now, out _, out var problem));
+        Assert.Contains("damaged", problem);
+        Assert.False(InviteCode.TryParse(code + "AAAA", Now, out _, out _));
+        Assert.False(InviteCode.TryParse(InviteCode.ShortPrefix + "AwAA", Now, out _, out _)); // wrong version
+    }
+
     private static string Pad(string s)
     {
         var b = s.Replace('-', '+').Replace('_', '/');

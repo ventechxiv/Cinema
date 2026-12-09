@@ -1,0 +1,61 @@
+using System.Numerics;
+using Cinema.Shared.Live;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
+
+namespace Cinema.Plugin.UI;
+
+/// <summary>
+/// A74: an invite arrived by /tell. Shows who sent it and where it leads; nothing happens until the player
+/// presses Join (joining connects to the sender's server, which then sees this PC's IP address).
+/// </summary>
+internal sealed class InvitePromptWindow : Window
+{
+    private readonly MainWindow main;
+    private string? code;
+    private string sender = "";
+    private Invite? invite;
+
+    public InvitePromptWindow(MainWindow main)
+        : base("Cinema invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
+    {
+        this.main = main;
+        IsOpen = false;
+    }
+
+    /// <summary>Shows the invite (the newest one replaces an unanswered older one).</summary>
+    public void Offer(string inviteCode, string from, Invite parsed)
+    {
+        code = inviteCode;
+        sender = from;
+        invite = parsed;
+        IsOpen = true;
+    }
+
+    public override void Draw()
+    {
+        if (code is null || invite is null)
+        {
+            IsOpen = false;
+            return;
+        }
+        var host = Uri.TryCreate(invite.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+        ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} invited you to watch.");
+        ImGui.Text($"Room \"{MainWindow.SafeLabel(invite.Room)}\" on {MainWindow.SafeLabel(host)}");
+        ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}.");
+        ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
+        ImGui.Spacing();
+        if (ImGui.Button("Join", new Vector2(140, 28)))
+        {
+            main.AcceptInvite(code);
+            code = null;
+            IsOpen = false;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        {
+            code = null;
+            IsOpen = false;
+        }
+    }
+}

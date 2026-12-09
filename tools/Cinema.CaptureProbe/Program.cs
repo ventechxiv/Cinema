@@ -237,12 +237,13 @@ unsafe
         // Optional 5th argument: the public address for invites (e.g. wss://name.duckdns.org). The viewer then
         // joins exactly as a guest does: through an invite code, parsed, over that address.
         var watchUrl = liveUrl;
+        var viewerName = "Probe viewer";
         if (args.Length > 4)
         {
             var code = Cinema.Shared.Live.InviteCode.Create(apiKey, apiSecret, args[4], room, "Probe guest", TimeSpan.FromHours(1), now);
             var parsed = Cinema.Shared.Live.InviteCode.TryParse(code, now, out var invite, out var inviteProblem);
             Check(parsed && invite!.ServerUrl == args[4] && invite.Room == room, $"invite code made and read back ({code.Length} chars{(parsed ? "" : ": " + inviteProblem)})");
-            if (parsed) (watchUrl, subToken) = (invite!.ServerUrl, invite.Token);
+            if (parsed) (watchUrl, subToken, viewerName) = (invite!.ServerUrl, invite.Token, invite.GuestName);
         }
         var video = new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 30, 2500);
 
@@ -288,6 +289,7 @@ unsafe
         var liveStatus = ReadUntil(m => m is LiveStatus { LiveId: 2, Viewers: >= 1, SentFps: > 0 }, 4000) as LiveStatus;
         Check(liveStatus is not null, $"broadcast reports the viewer and frames sent ({liveStatus?.Viewers} viewer(s), {liveStatus?.SentFps:0.0} FPS, {liveStatus?.Width}×{liveStatus?.Height})");
         Check(liveStatus?.Encoder is { Length: > 0 }, $"broadcast names its encoder ({liveStatus?.Encoder})");
+        Check(liveStatus?.ViewerNames?.Contains(viewerName) == true, $"broadcast lists who is watching ({string.Join(", ", liveStatus?.ViewerNames ?? [])})");
 
         // A broadcast crop republishes at the crop's size; the viewer gets a new surface.
         Write(new UpdateLive(2, new CaptureRegion(0, 0, 640, 360)));
@@ -350,24 +352,7 @@ unsafe
         Write(new UseFrameMemory(2));
         var memSurface = ReadUntil(m => m is WatchSurface { WatchId: 2, MemoryName: not null }, 5000) as WatchSurface;
         Check(memSurface is not null, $"viewer switches to shared memory on request ({memSurface?.Width}×{memSurface?.Height})");
-        if (memSurface is not null)
-        {
-            using var mem = FrameMemory.Open(memSurface.MemoryName!, memSurface.Width, memSurface.Height);
-            long lastSeq = 0, pictures = 0, lit = 0;
-            var until = Environment.TickCount64 + 3000;
-            while (Environment.TickCount64 < until)
-            {
-                var seq = mem.TryCopy(lastSeq, p =>
-                {
-                    var px = (byte*)p;
-                    var n = memSurface.Width * memSurface.Height * 4;
-                    for (var i = 0; i < n; i += 4 * 997) if (px[i] + px[i + 1] + px[i + 2] > 30) { lit++; break; }
-                });
-                if (seq != lastSeq) { pictures++; lastSeq = seq; }
-                Thread.Sleep(5);
-            }
-            Check(pictures > 15 && lit > 0, $"pictures arrive through shared memory ({pictures} in 3 s, {lit} not black)");
-        }
+        if (memSurface is not null) CheckMemoryPictures(memSurface.MemoryName!, memSurface.Width, memSurface.Height, "pictures arrive through shared memory");
         var softStatus = ReadUntil(m => m is LiveStatus { LiveId: 3, SentFps: > 0 }, 4000) as LiveStatus;
         Check(softStatus?.Encoder?.StartsWith("software") == true, $"switched-off hardware encoder means software ({softStatus?.Encoder})");
         Write(new StopCapture());
@@ -377,6 +362,25 @@ unsafe
         player.Stop();
     }
     else Console.WriteLine("SKIP live checks: pass a LiveKit server URL as the third argument");
+
+    // ---- A71: the local preview through shared memory (last: the companion keeps this mode for later captures) ----
+    {
+        Write(new StartCapture(8, primary.Id, new CaptureOptions(false, null, 30)));
+        var gpu = ReadUntil(m => m is CaptureSurface { SessionId: 8 } or CaptureStopped, 5000) as CaptureSurface;
+        Check(gpu is { MemoryName: null }, "preview starts on a shared texture");
+        Write(new UseCaptureFrameMemory(8));
+        var memSurf = ReadUntil(m => m is CaptureSurface { SessionId: 8, MemoryName: not null }, 5000) as CaptureSurface;
+        Check(memSurf is not null, $"preview switches to shared memory on request ({memSurf?.Width}×{memSurf?.Height})");
+        if (memSurf is not null) CheckMemoryPictures(memSurf.MemoryName!, memSurf.Width, memSurf.Height, "preview pictures arrive through shared memory");
+        Write(new StopCapture());
+        ReadUntil(m => m is CaptureStopped { SessionId: 8 }, 3000);
+
+        Write(new StartCapture(9, primary.Id, new CaptureOptions(false, null, 30)));
+        var next = ReadUntil(m => m is CaptureSurface { SessionId: 9 } or CaptureStopped, 5000) as CaptureSurface;
+        Check(next?.MemoryName is not null, "the next capture starts in shared memory by itself");
+        Write(new StopCapture());
+        ReadUntil(m => m is CaptureStopped { SessionId: 9 }, 3000);
+    }
 
     // ---- Shutdown releases the process ----
     Console.WriteLine($"  Shutdown sent at {DateTime.UtcNow:HH:mm:ss.fff}");
@@ -388,6 +392,26 @@ unsafe
     return failures.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // A70/A71: reads pictures from shared memory for 3 s, as the plugin does.
+    void CheckMemoryPictures(string name, int width, int height, string what)
+    {
+        using var mem = FrameMemory.Open(name, width, height);
+        long lastSeq = 0, pictures = 0, lit = 0;
+        var until = Environment.TickCount64 + 3000;
+        while (Environment.TickCount64 < until)
+        {
+            var seq = mem.TryCopy(lastSeq, p =>
+            {
+                var px = (byte*)p;
+                var n = width * height * 4;
+                for (var i = 0; i < n; i += 4 * 997) if (px[i] + px[i + 1] + px[i + 2] > 30) { lit++; break; }
+            });
+            if (seq != lastSeq) { pictures++; lastSeq = seq; }
+            Thread.Sleep(5);
+        }
+        Check(pictures > 15 && lit > 0, $"{what} ({pictures} in 3 s, {lit} not black)");
+    }
+
     // Loudest reading of one meter over a time window (session's AudioLevels only).
     (float PeakDb, bool Active, AudioLevels? Last) Levels(int session, int ms, Func<AudioLevels, Cinema.Shared.Audio.AudioMeterReading> pick)
     {

@@ -24,6 +24,8 @@ public static class LiveLimits
     public const int MinBitrateKbps = 200;
     public const int MaxBitrateKbps = 20_000;
     public const int MaxViewers = 10_000;
+    /// <summary>At most this many viewer names are sent to the plugin (the count is still exact).</summary>
+    public const int MaxListedViewers = 50;
 }
 
 /// <summary>Checks for user-typed server addresses and names. Everything is also re-checked in the companion.</summary>

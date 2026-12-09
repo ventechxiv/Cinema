@@ -22,13 +22,30 @@ public static class DevToken
         ArgumentException.ThrowIfNullOrEmpty(room);
         ArgumentException.ThrowIfNullOrEmpty(identity);
         var life = lifetime ?? DefaultLifetime;
+        var unsigned = Unsigned(apiKey, room, identity, displayName, canPublish, canSubscribe,
+            now.ToUnixTimeSeconds() - 30, // tolerate a little clock skew
+            (now + life).ToUnixTimeSeconds());
+        return unsigned + "." + Sign(apiSecret, unsigned);
+    }
+
+    /// <summary>HS256 signature of "header.body", base64url.</summary>
+    public static string Sign(string apiSecret, string unsigned) =>
+        Base64Url(HMACSHA256.HashData(Encoding.UTF8.GetBytes(apiSecret), Encoding.ASCII.GetBytes(unsigned)));
+
+    /// <summary>
+    /// "header.body" of a token, byte for byte the same for the same inputs: short invites (A74) carry only
+    /// the inputs and the signature, and the guest rebuilds the token with this.
+    /// </summary>
+    public static string Unsigned(string apiKey, string room, string identity, string displayName,
+        bool canPublish, bool canSubscribe, long notBefore, long expires)
+    {
         var payload = new Dictionary<string, object>
         {
             ["iss"] = apiKey,
             ["sub"] = identity,
             ["name"] = displayName,
-            ["nbf"] = now.ToUnixTimeSeconds() - 30, // tolerate a little clock skew
-            ["exp"] = (now + life).ToUnixTimeSeconds(),
+            ["nbf"] = notBefore,
+            ["exp"] = expires,
             ["video"] = new Dictionary<string, object>
             {
                 ["room"] = room,
@@ -40,8 +57,7 @@ public static class DevToken
         };
         var header = Base64Url(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { ["alg"] = "HS256", ["typ"] = "JWT" }));
         var body = Base64Url(JsonSerializer.SerializeToUtf8Bytes(payload));
-        var signature = Base64Url(HMACSHA256.HashData(Encoding.UTF8.GetBytes(apiSecret), Encoding.ASCII.GetBytes(header + "." + body)));
-        return $"{header}.{body}.{signature}";
+        return header + "." + body;
     }
 
     /// <summary>Shape check only (three base64url parts, bounded length). The server verifies the signature.</summary>
