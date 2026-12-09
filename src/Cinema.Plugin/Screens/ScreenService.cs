@@ -53,6 +53,15 @@ internal sealed class ScreenService : IDisposable
 
     public bool CanAddHere => Layout is { CanAdd: true } && Location is { } l && ScreenStore.CanStore(config.Screens, l.Key);
 
+    /// <summary>
+    /// Empty screens (nothing playing) are only drawn while the Screens tab is open, so they can be
+    /// placed; otherwise they would sit in the world as black slabs (A67). The tab calls
+    /// <see cref="KeepEmptyScreensVisible"/> every frame it is drawn.
+    /// </summary>
+    private long showEmptyUntil;
+
+    public void KeepEmptyScreensVisible() => showEmptyUntil = Environment.TickCount64 + 500;
+
     /// <summary>Called once per frame from UiBuilder.Draw, before plugin windows are drawn.</summary>
     public void Draw(nint videoSrv, int videoWidth, int videoHeight)
     {
@@ -60,6 +69,7 @@ internal sealed class ScreenService : IDisposable
         FlushSave(force: false);
 
         if (Layout is not { } layout || !layout.Screens.Any(s => s.Visible)) return;
+        if (videoSrv == 0 && Environment.TickCount64 > showEmptyUntil) return; // nothing to show (A67)
         View.UseDepth = config.ScreenDepthOcclusion;
         View.UseUiMask = config.ScreenUiMask;
         if (!View.TryRead(out var frame)) return;

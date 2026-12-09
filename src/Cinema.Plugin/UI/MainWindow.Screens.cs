@@ -14,11 +14,12 @@ internal sealed partial class MainWindow
 
     private void DrawScreens()
     {
+        screens.KeepEmptyScreensVisible(); // empty screens show only while placing them (A67)
         ImGui.Spacing();
         ImGui.TextColored(Theme.Warn, "Experimental");
         ImGui.SameLine();
         ImGui.TextColored(Theme.Muted, "· only you can see these screens; nothing is changed in your house or sent to anyone.");
-        ImGui.TextWrapped("While you capture, every screen shows your capture preview. Otherwise screens show as dark panels so you can still arrange them.");
+        ImGui.TextWrapped("Screens show what you capture or watch. With nothing playing they are hidden, except while this tab is open, when they show as dark panels so you can arrange them.");
         ImGui.Spacing();
         ImGui.TextColored(Theme.Accent, "Here:");
         ImGui.SameLine();

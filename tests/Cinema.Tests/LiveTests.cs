@@ -399,3 +399,64 @@ public class LiveFailureHintTests
         Assert.Equal(detail, LiveText.Explain(detail, watching: true));
     }
 }
+
+public class LipSyncTests
+{
+    [Fact]
+    public void Meter_uses_the_change_between_reads_not_the_average()
+    {
+        var m = new JitterDelayMeter();
+        Assert.Equal(500, m.Update(5.0, 10)!.Value, 3);        // first read: average so far
+        Assert.Equal(100, m.Update(5.0 + 1.0, 20)!.Value, 3);  // 10 more emitted, 1.0 s more delay → 100 ms each
+    }
+
+    [Fact]
+    public void Meter_starts_over_when_the_totals_restart()
+    {
+        var m = new JitterDelayMeter();
+        m.Update(5.0, 10);
+        Assert.Equal(200, m.Update(0.4, 2)!.Value, 3);
+    }
+
+    [Fact]
+    public void Meter_keeps_the_last_value_when_nothing_new_arrived()
+    {
+        var m = new JitterDelayMeter();
+        m.Update(1.0, 10);
+        m.Update(2.0, 20);
+        Assert.Equal(100, m.Update(2.0, 20)!.Value, 3);
+        Assert.Null(new JitterDelayMeter().Update(0, 0));
+    }
+
+    [Fact]
+    public void Hold_moves_halfway_to_the_difference_each_update()
+    {
+        var s = new LipSync();
+        Assert.Equal(100, s.Update(300, 100), 3);
+        Assert.Equal(150, s.Update(300, 100), 3);
+        for (var i = 0; i < 20; i++) s.Update(300, 100);
+        Assert.Equal(200, s.HoldMs, 3);
+    }
+
+    [Fact]
+    public void Hold_is_zero_when_sound_is_not_behind_and_capped_when_far_behind()
+    {
+        var s = new LipSync();
+        for (var i = 0; i < 20; i++) s.Update(100, 150);
+        Assert.Equal(0, s.HoldMs);
+        for (var i = 0; i < 30; i++) s.Update(5000, 100);
+        Assert.Equal(LipSync.MaxHoldMs, s.HoldMs, 3);
+    }
+
+    [Fact]
+    public void Small_differences_are_ignored_and_bad_input_changes_nothing()
+    {
+        var s = new LipSync();
+        for (var i = 0; i < 20; i++) s.Update(110, 100);
+        Assert.Equal(0, s.HoldMs);
+        s.Update(300, 100);
+        var before = s.HoldMs;
+        s.Update(double.NaN, 100);
+        Assert.Equal(before, s.HoldMs);
+    }
+}

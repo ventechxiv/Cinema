@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0.4 — testing build (2026-12-08)
+
+- Lip sync when watching: sound spends longer on its way than the picture (mainly WebRTC's network
+  buffer), so voices came after the lips. The viewer now measures both once a second and holds the
+  picture back by the difference — gradually, at most half a second (A66). The 5 s `Watch … stats`
+  log line shows the sound and picture delays and the hold.
+- The viewer's sound buffer is kept between 40 and 80 ms (was 60–120).
+- Screens with nothing playing are hidden, instead of standing in the world as black panels. They
+  still show while the Screens tab is open, so you can place them (A67).
+- 228 unit tests; probe 66/66.
+
+
 ## 0.1.0.3 — testing build (2026-12-08)
 
 - Sound kept up with the picture: audio could wait up to about a second in buffers on the way and

@@ -19,11 +19,28 @@ internal sealed class LiveViewer : IAsyncDisposable
 {
     /// <summary>Audio older than this in the playback buffer is dropped, so delay can't build up.</summary>
     // Playback buffer bounds (A63): skip incoming audio above the high mark until back at the low mark.
-    private const double AudioHighWaterMs = 120;
-    private const double AudioLowWaterMs = 60;
+    private const double AudioHighWaterMs = 80;
+    private const double AudioLowWaterMs = 40;
     private bool trimmingAudio;
     private long audioBufferedSumMs, audioBufferedSamples, audioBufferedMaxMs, audioFramesSkipped;
     private Track? audioTrack;
+
+    // Lip sync (A66): pictures are held back by the extra time the sound spends on its way.
+    private const double OutputDeviceMs = 60;   // the WASAPI player's latency (EnsurePlayer)
+    private const double GameDisplayMs = 20;    // hand-off to the game and its next frame (estimate)
+    private const int MaxHeldFrames = 30;       // ~1 s at 30 FPS; bounds memory if the hold can't drain
+    private readonly LipSync lipSync = new();
+    private readonly JitterDelayMeter audioJitter = new();
+    private readonly JitterDelayMeter videoJitter = new();
+    private readonly Queue<HeldFrame> held = new(); // under heldGate
+    private readonly object heldGate = new();
+    private readonly AutoResetEvent heldSignal = new(false);
+    private Thread? releaser;
+    private long holdTicks;        // current hold in Stopwatch ticks (read by the releaser)
+    private long heldDropped;      // held frames dropped because the queue was full
+    private string lipSyncSummary = "lip sync: not measured yet";
+
+    private sealed record HeldFrame(byte[] Pixels, int Width, int Height, long ArrivedTicks);
 
     private readonly D3DContext d3d;
     private readonly StartWatch start;
@@ -89,6 +106,8 @@ internal sealed class LiveViewer : IAsyncDisposable
             statusWorker = Task.Run(StatusLoopAsync);
             presenter = new Thread(PresentLoop) { IsBackground = true, Name = "Cinema watch presenter" };
             presenter.Start();
+            releaser = new Thread(ReleaseLoop) { IsBackground = true, Name = "Cinema watch lip sync" };
+            releaser.Start();
             Log.Info($"Watch {start.WatchId}: joined.");
         }
         catch (Exception ex)
@@ -145,6 +164,7 @@ internal sealed class LiveViewer : IAsyncDisposable
                 videoCts?.Cancel();
                 videoTrackSid = null;
                 videoTrack = null;
+                FlushHeld();
             }
             else if (track.Sid == audioTrackSid)
             {
@@ -176,6 +196,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             broadcaster = null;
             detail = message;
         }
+        FlushHeld();
         Report();
     }
 
@@ -213,7 +234,7 @@ internal sealed class LiveViewer : IAsyncDisposable
                 lastFrameTicks = began;
                 if (frame.Type != VideoBufferType.Bgra) frame = frame.Convert(VideoBufferType.Bgra, false);
                 Interlocked.Increment(ref framesReceived);
-                Write(frame);
+                Deliver(frame.Data, frame.Width, frame.Height, began);
                 var spent = Stopwatch.GetTimestamp() - began;
                 Interlocked.Add(ref handleTicks, spent);
                 InterlockedMax(ref handleMaxTicks, spent);
@@ -229,15 +250,146 @@ internal sealed class LiveViewer : IAsyncDisposable
     }
 
     /// <summary>
+    /// Lip sync (A66): with no hold, a frame goes straight to <see cref="Write"/>; otherwise a copy waits
+    /// in <see cref="held"/> until it is old enough, and <see cref="ReleaseLoop"/> writes it.
+    /// </summary>
+    private void Deliver(ReadOnlySpan<byte> data, int width, int height, long arrivedTicks)
+    {
+        var size = width * height * 4;
+        if (data.Length < size) return;
+        lock (heldGate)
+        {
+            if (Interlocked.Read(ref holdTicks) <= 0 && held.Count == 0)
+            {
+                // Nothing held: show it now (outside heldGate would race a frame being queued; this is cheap).
+                Write(data, width, height);
+                return;
+            }
+            var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
+            data[..size].CopyTo(pixels);
+            held.Enqueue(new HeldFrame(pixels, width, height, arrivedTicks));
+            while (held.Count > MaxHeldFrames)
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(held.Dequeue().Pixels);
+                Interlocked.Increment(ref heldDropped);
+            }
+        }
+        heldSignal.Set();
+    }
+
+    /// <summary>Writes held frames once they have waited the current hold (A66).</summary>
+    private void ReleaseLoop()
+    {
+        TimerResolution.Begin();
+        try
+        {
+            while (Volatile.Read(ref disposed) == 0)
+            {
+                HeldFrame? next;
+                lock (heldGate) next = held.Count > 0 ? held.Peek() : null;
+                if (next is null)
+                {
+                    heldSignal.WaitOne(250);
+                    continue;
+                }
+                var waitTicks = next.ArrivedTicks + Interlocked.Read(ref holdTicks) - Stopwatch.GetTimestamp();
+                if (waitTicks > 0)
+                {
+                    // Wake early when a frame arrives or the hold changes, then check again.
+                    heldSignal.WaitOne(TimeSpan.FromMilliseconds(Math.Clamp(waitTicks * 1000.0 / Stopwatch.Frequency, 1, 100)));
+                    continue;
+                }
+                lock (heldGate)
+                {
+                    if (held.Count == 0 || !ReferenceEquals(held.Peek(), next)) continue; // flushed meanwhile
+                    held.Dequeue();
+                    // Write under heldGate keeps frames in order with Deliver's direct path.
+                    Write(next.Pixels.AsSpan(0, next.Width * next.Height * 4), next.Width, next.Height);
+                }
+                System.Buffers.ArrayPool<byte>.Shared.Return(next.Pixels);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Watch {start.WatchId}: lip sync stopped", ex);
+            Interlocked.Exchange(ref holdTicks, 0);
+        }
+        finally
+        {
+            TimerResolution.End();
+        }
+    }
+
+    /// <summary>Drops held frames (the broadcaster changed or left) and starts lip sync over.</summary>
+    private void FlushHeld()
+    {
+        lock (heldGate)
+        {
+            while (held.Count > 0) System.Buffers.ArrayPool<byte>.Shared.Return(held.Dequeue().Pixels);
+        }
+        lipSync.Reset();
+        audioJitter.Reset();
+        videoJitter.Reset();
+        Interlocked.Exchange(ref holdTicks, 0);
+        heldSignal.Set();
+    }
+
+    /// <summary>
+    /// Once a second (A66): how long sound and pictures each take from arriving to being heard or seen,
+    /// and the hold that lines them up.
+    /// </summary>
+    private async Task UpdateLipSyncAsync()
+    {
+        var v = videoTrack;
+        var a = audioTrack;
+        if (v is null || a is null)
+        {
+            if (Interlocked.Read(ref holdTicks) != 0) FlushHeld();
+            lipSyncSummary = "lip sync: off (needs both picture and sound)";
+            return;
+        }
+        var videoMs = await JitterAsync(v, videoJitter);
+        var audioMs = await JitterAsync(a, audioJitter);
+        if (videoMs is null || audioMs is null) return;
+        var playbackMs = buffer?.BufferedDuration.TotalMilliseconds ?? 0;
+        var soundMs = audioMs.Value + playbackMs + OutputDeviceMs;
+        var pictureMs = videoMs.Value + GameDisplayMs;
+        var hold = lipSync.Update(soundMs, pictureMs);
+        Interlocked.Exchange(ref holdTicks, (long)(hold * Stopwatch.Frequency / 1000));
+        heldSignal.Set();
+        int queued;
+        lock (heldGate) queued = held.Count;
+        lipSyncSummary = $"lip sync: sound {soundMs:0} ms (jitter {audioMs:0} + playback {playbackMs:0} + device {OutputDeviceMs:0}), "
+            + $"picture {pictureMs:0} ms (jitter {videoMs:0} + display {GameDisplayMs:0}), holding pictures {hold:0} ms, "
+            + $"{queued} waiting, {Interlocked.Exchange(ref heldDropped, 0)} dropped";
+    }
+
+    private async Task<double?> JitterAsync(Track track, JitterDelayMeter meter)
+    {
+        try
+        {
+            var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
+            foreach (var s in stats)
+            {
+                if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.InboundRtp) continue;
+                var i = s.InboundRtp.Inbound;
+                return meter.Update(i.JitterBufferDelay, i.JitterBufferEmittedCount);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
+        catch (Exception) { }
+        return meter.CurrentMs;
+    }
+
+    /// <summary>
     /// Uploads one frame into the private waiting texture and hands it to the game at once if the game
     /// has taken the previous one; otherwise the presenter thread hands it over as soon as it has (A52:
     /// discarding it instead lost 2–5 frames a second to WebRTC's uneven delivery). Everything happens
     /// under the D3D gate, so disposal can't free the textures mid-write.
     /// </summary>
-    private unsafe void Write(LiveKit.Rtc.VideoFrame frame)
+    private unsafe void Write(ReadOnlySpan<byte> data, int width, int height)
     {
-        var data = frame.Data;
-        if (data.Length < (long)frame.Width * frame.Height * 4) return; // never read past the buffer
+        if (data.Length < (long)width * height * 4) return; // never read past the buffer
         WatchSurface? announce = null;
         var waiting = false;
         fixed (byte* p = data)
@@ -245,18 +397,18 @@ internal sealed class LiveViewer : IAsyncDisposable
             lock (d3d.Gate)
             {
                 if (Volatile.Read(ref disposed) != 0) return;
-                if (surface is null || staged == 0 || surface.Width != frame.Width || surface.Height != frame.Height)
+                if (surface is null || staged == 0 || surface.Width != width || surface.Height != height)
                 {
                     surface?.Dispose();
                     surface = null;
                     ReleaseStagedLocked();
-                    staged = (nint)CreateStaged(frame.Width, frame.Height);
-                    surface = new SharedSurface(d3d.Device, frame.Width, frame.Height);
+                    staged = (nint)CreateStaged(width, height);
+                    surface = new SharedSurface(d3d.Device, width, height);
                     generation++;
-                    announce = new WatchSurface(start.WatchId, surface.Name, frame.Width, frame.Height, generation);
+                    announce = new WatchSurface(start.WatchId, surface.Name, width, height, generation);
                 }
                 if (pending) Interlocked.Increment(ref framesReplaced);
-                d3d.Context->UpdateSubresource((ID3D11Resource*)staged, 0, null, p, (uint)(frame.Width * 4), 0);
+                d3d.Context->UpdateSubresource((ID3D11Resource*)staged, 0, null, p, (uint)(width * 4), 0);
                 pending = true;
                 waiting = TryPresentLocked();
             }
@@ -412,6 +564,7 @@ internal sealed class LiveViewer : IAsyncDisposable
                 Report((shown - last) / clock.Elapsed.TotalSeconds);
                 last = shown;
                 clock.Restart();
+                await UpdateLipSyncAsync();
                 if (++tick % 5 != 0) continue;
 
                 // Every 5 s: where frames go between the network and the game (see LogDecoderStatsAsync).
@@ -464,7 +617,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
             catch (Exception ex) { decoder = "stats unavailable: " + ex.Message; }
         }
-        Log.Info($"Watch {start.WatchId} stats: {decoder}; {handOff}; {await AudioStatsAsync()}");
+        Log.Info($"Watch {start.WatchId} stats: {decoder}; {handOff}; {await AudioStatsAsync()}; {lipSyncSummary}");
     }
 
     /// <summary>Where the sound waits at this end (A63): WebRTC's jitter buffer, then our playback buffer.</summary>
@@ -539,6 +692,10 @@ internal sealed class LiveViewer : IAsyncDisposable
         }
         framePending.Set();
         presenter?.Join(TimeSpan.FromSeconds(1));
+        heldSignal.Set();
+        releaser?.Join(TimeSpan.FromSeconds(1));
+        FlushHeld();
+        if (releaser is null || !releaser.IsAlive) heldSignal.Dispose();
         lock (d3d.Gate)
         {
             surface?.Dispose();

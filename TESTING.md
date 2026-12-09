@@ -41,7 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-08 (0.1.0.3, AUDIT A63–A65)
+### Last results — 2026-12-08 (0.1.0.4, AUDIT A66)
+
+- Unit: 228/228. Probe (game closed, video playing, viewer through an invite over `wss://`, 12 s
+  watch): **all 66 checks pass**, run twice. Lip sync line: sound ~138 ms, picture ~138 ms after the
+  playback-buffer change; in the run before it, pictures were held 50–136 ms with nothing dropped.
+  Picture latency median 161 ms (it includes any lip-sync hold).
+
+### Results — 2026-12-08 (0.1.0.3, AUDIT A63–A65)
 
 - Unit: 222/222. Probe (game closed, video playing, hosted server, viewer through an invite over `wss://`,
   12 s watch): **all 66 checks pass**; hardware latency median ~110 ms, software 67 ms. New audio

@@ -13,6 +13,6 @@
 | Preview shows the game inside the game | You picked the game window or the monitor it is on; pick another source. |
 | Capture stopped on its own | The source closed, the graphics device was reset, or the emergency hotkey was pressed; chat says which. |
 | Watching: the picture stutters or the delay keeps growing (far-away viewers) | Their connection can't carry the stream: Cinema sends one quality to everyone. Broadcast at **720p · 30 FPS** for internet viewers. Each viewer also uses one copy of your home upload. |
-| Watching: sound behind the picture | Update to 0.1.0.3 or later (shorter audio queues, A63). If it remains, send the `Watch … stats` lines from `/xllog`: they show the audio buffers. |
+| Watching: sound behind the picture | Update to 0.1.0.4 or later (shorter audio queues A63, lip sync A66). If it remains, send the `Watch … stats` lines from `/xllog`: they show the audio buffers. |
 | Watching yourself: "waiting for a broadcast" forever | Your saved invite is for another room. **Forget this invite**, make a new one for the room you are live in, and paste it. |
 | "did not respond in time" on 0.1.0.1 or older, with "Access is denied" in `/xllog` | Fixed in 0.1.0.2 (A62): update Cinema. |
