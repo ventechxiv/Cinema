@@ -75,12 +75,24 @@ internal sealed unsafe class D3DContext : IDisposable
         }
     }
 
+    /// <summary>
+    /// A84: some Wine builds hide wine_get_version (an anti-cheat option), so a Linux player was taken for
+    /// Windows. Every Wine prefix also has the Software\Wine registry key, which those builds keep.
+    /// </summary>
     private static bool DetectWine()
     {
         try
         {
             var ntdll = NativeLibrary.Load("ntdll.dll");
-            return NativeLibrary.TryGetExport(ntdll, "wine_get_version", out _);
+            if (NativeLibrary.TryGetExport(ntdll, "wine_get_version", out _)) return true;
+        }
+        catch (Exception) { }
+        try
+        {
+            using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Wine");
+            if (user is not null) return true;
+            using var machine = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\Wine");
+            return machine is not null;
         }
         catch (Exception)
         {

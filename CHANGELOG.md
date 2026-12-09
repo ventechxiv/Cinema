@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0.13 — testing build (2026-12-09)
+
+- **Watching on Linux (testing):** a Linux viewer joined and heard the sound but saw no picture.
+  Some Wine builds hide the usual Wine marker, so Cinema used the Windows way of passing pictures,
+  which does not work under DXVK. Cinema now also recognises Wine by its registry key, and if the
+  game cannot use the shared picture it switches to shared memory instead of giving up (A84).
+- Fixed a freeze of several seconds when that happened: the error log now runs in the background.
+- Room codes now work on Linux: a Linux player joined a room from a room code (A83).
+
 ## 0.1.0.12 — testing build (2026-12-09)
 
 - **Room codes on Linux (testing):** joining a room hosted with Host from this PC failed under Wine

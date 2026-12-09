@@ -207,7 +207,8 @@ public sealed class Plugin : IDalamudPlugin
     private void LogTextureFailure(string which, string message)
     {
         var luid = SharedTextureReceiver.GetAdapterLuid(pi.UiBuilder.DeviceHandle);
-        log.Warning($"{which} picture: {message} Game GPU LUID {luid:X}. Graphics: {GraphicsDiagnostics.Describe()}");
+        // A84: listing the game's modules took 7.6 s under Wine, on the UI thread; do it in the background.
+        _ = Task.Run(() => log.Warning($"{which} picture: {message} Game GPU LUID {luid:X}. Graphics: {GraphicsDiagnostics.Describe()}"));
     }
 
     private void OnDraw()

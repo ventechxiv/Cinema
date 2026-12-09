@@ -41,6 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-09 (0.1.0.13, AUDIT A84)
+
+- Unit: 284/284. Probe (game closed, video playing): 77/77, all pass. The desktop-audio
+  exclusion check skips itself while other sound plays.
+- **Linux (pending):** a Wine viewer sees the picture. Their log should show the companion
+  "(Wine/Proton: watching only, pictures through shared memory)", or else the game switching to
+  shared memory after a sync error.
+
 ### Last results — 2026-12-09 (0.1.0.12, AUDIT A83)
 
 - Plugin-only change (join request certificate check, logging, footer text); the companion is

@@ -133,7 +133,9 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
         }
         else if (hr.Value != (int)WAIT.WAIT_TIMEOUT)
         {
-            // WAIT_ABANDONED etc.: the companion went away mid-frame.
+            // WAIT_ABANDONED: the companion went away mid-frame. An error code (A84: 0x887A0001 under
+            // Wine/DXVK) means this game cannot use shared textures at all: switch to shared memory.
+            if (hr.Value < 0) GpuSharingRefused = true;
             Fail(surface.SharedTextureName, $"Shared texture sync failed (0x{hr.Value:X8}).");
             return;
         }
