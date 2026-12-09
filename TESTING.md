@@ -41,6 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-09 (0.1.0.14, AUDIT A85)
+
+- Unit: 290/290 (release notes: parsing, unreleased sections skipped, wrapped lines, audit tags
+  hidden, which versions show, the embedded changelog). The companion's code is unchanged since
+  0.1.0.13 (its shared library only gained the changelog), so the probe results below still apply.
+- **In game (pending):** after updating, "What's new in Cinema" opens once with the 0.1.0.14 notes;
+  `/cinema changelog` shows every version; it does not open again on the next start.
+
 ### Last results — 2026-12-09 (0.1.0.13, AUDIT A84)
 
 - Unit: 284/284. Probe (game closed, video playing): 77/77, all pass. The desktop-audio

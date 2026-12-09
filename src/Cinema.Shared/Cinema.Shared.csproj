@@ -6,4 +6,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Cinema.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- A85: the changelog ships inside the plugin for the What's new window. -->
+    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Cinema.CHANGELOG.md" />
+  </ItemGroup>
 </Project>

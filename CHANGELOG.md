@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.14 — testing build (2026-12-09)
+
+- **What's new in Cinema:** after each update, a window shows what changed since you last played.
+  Type `/cinema changelog` any time to read the notes for every version (A85).
+- **Watching on Linux works:** a Linux player joined from a room code and saw the picture with
+  sound (A83, A84).
+
 ## 0.1.0.13 — testing build (2026-12-09)
 
 - **Watching on Linux (testing):** a Linux viewer joined and heard the sound but saw no picture.

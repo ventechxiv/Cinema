@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windows = new("Cinema");
     // The capture indicator lives apart so it stays visible when the game UI is hidden (privacy).
     private readonly WindowSystem overlays = new("CinemaOverlays");
+    private readonly WhatsNewWindow whatsNew;
     private readonly MainWindow main;
     private SharedTextureReceiver? receiver;
     private SharedTextureReceiver? watchReceiver;
@@ -73,6 +74,10 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
         windows.AddWindow(invitePrompt);
+        // A85: "What's new" opens once after an update; /cinema changelog shows every version.
+        whatsNew = new WhatsNewWindow(config, Save);
+        windows.AddWindow(whatsNew);
+        whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
         invites = new InviteService(contextMenu, chat, log, main, invitePrompt);
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
 
@@ -83,7 +88,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw += OnDraw;
         pi.UiBuilder.OpenMainUi += ToggleMain;
         pi.UiBuilder.OpenConfigUi += ToggleMain;
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open Cinema. /cinema stop — stop capturing immediately." });
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open Cinema. /cinema stop — stop capturing immediately. /cinema changelog — what changed in each version." });
     }
 
     private void Save() => pi.SavePluginConfig(config);
@@ -277,6 +282,10 @@ public sealed class Plugin : IDalamudPlugin
                 {
                     chat.Print("[Cinema] Nothing is being captured.");
                 }
+                break;
+            case "changelog":
+            case "whatsnew":
+                whatsNew.ShowAll();
                 break;
             default:
                 ToggleMain();

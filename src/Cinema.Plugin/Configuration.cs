@@ -89,6 +89,8 @@ public sealed class Configuration : IPluginConfiguration
     public string LiveEasyHostUrl { get; set; } = "";
     /// <summary>A81: the room code's password (32 hex). Empty = no room code yet; "New room code" replaces it.</summary>
     public string LiveRoomPassword { get; set; } = "";
+    /// <summary>A85: the last version whose What's new notes were shown on this install.</summary>
+    public string LastSeenChangelog { get; set; } = "";
     /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
     public int InviteLifetimeIndex { get; set; }
 
