@@ -48,6 +48,22 @@ internal sealed class CompanionClient : IDisposable
             }
         }
     }
+    /// <summary>
+    /// Handle to the running companion process (full access: the plugin started it), so a shared texture can be
+    /// taken by duplicating its handle when opening it by name fails (A69). 0 when not running.
+    /// </summary>
+    public nint ProcessHandle
+    {
+        get
+        {
+            lock (gate)
+            {
+                try { return process is { HasExited: false } p ? p.Handle : 0; }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return 0; }
+            }
+        }
+    }
+
     public string? LastError { get; private set; }
 
     public bool CompanionInstalled => File.Exists(Path.Combine(captureDir, CompanionLaunch.ExeName)) && File.Exists(Path.Combine(captureDir, "Cinema.Capture.dll"));

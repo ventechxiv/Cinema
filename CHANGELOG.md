@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0.5 — testing build (2026-12-08)
+
+- Fix for a black picture with "Could not open the capture texture (0x80070057)" on some PCs, in the
+  preview and when watching (A69): when the game cannot open Cinema's shared picture by name, it now
+  takes it straight from the capture companion instead. When that happens, or both ways fail, the
+  log says so, with the game's GPU and the graphics files loaded in the game (names and versions only).
+- Lip sync can hold the picture up to 1.5 s (was 0.5 s), for viewers on long connections (A68). The
+  pictures waiting are capped at 256 MB, so at 1080p it covers about 1 s; use 720p for far viewers.
+- 229 unit tests; probe all checks pass.
+
+
 ## 0.1.0.4 — testing build (2026-12-08)
 
 - Lip sync when watching: sound spends longer on its way than the picture (mainly WebRTC's network

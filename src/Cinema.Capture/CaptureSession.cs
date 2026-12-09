@@ -302,7 +302,7 @@ internal sealed unsafe class CaptureSession : IDisposable
         surface?.Dispose();
         surface = new SharedSurface(d3d.Device, width, height);
         generation++;
-        onSurface(new CaptureSurface(SessionId, SourceId, surface.Name, width, height, generation));
+        onSurface(new CaptureSurface(SessionId, SourceId, surface.Name, width, height, generation, surface.Handle));
     }
 
     /// <summary>Backstop for GraphicsCaptureItem.Closed, which is not raised for every kind of window.</summary>

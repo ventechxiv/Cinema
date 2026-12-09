@@ -52,8 +52,17 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
     /// <summary>Raw SRV for the world-screen renderer, or 0 until a frame has arrived.</summary>
     public nint ShaderResourceView => srv is null || framesReceived == 0 ? 0 : (nint)srv;
 
-    public SharedTextureReceiver(nint deviceHandle)
+    private readonly Action<string>? onFailure;
+    private readonly Func<nint>? companionProcess;
+    private bool reportedNameFallback;
+
+    /// <param name="onFailure">Told each new failure, and the first time a texture had to be opened by handle
+    /// (A69: the message used to appear only on screen).</param>
+    /// <param name="companionProcess">Handle to the companion process, for opening by duplicated handle (A69).</param>
+    public SharedTextureReceiver(nint deviceHandle, Action<string>? onFailure = null, Func<nint>? companionProcess = null)
     {
+        this.onFailure = onFailure;
+        this.companionProcess = companionProcess;
         device = (ID3D11Device*)deviceHandle;
         device->AddRef();
         ID3D11DeviceContext* ctx;
@@ -143,7 +152,18 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
             fixed (char* name = surface.SharedTextureName)
                 hr = device1->OpenSharedResourceByName(name, DXGI.DXGI_SHARED_RESOURCE_READ | DXGI.DXGI_SHARED_RESOURCE_WRITE,
                     Win32.__uuidof<ID3D11Texture2D>(), (void**)&tex);
-            if (hr < 0) return Fail(surface.SharedTextureName, $"Could not open the capture texture (0x{hr:X8}). Is the game running on a different GPU?");
+            if (hr < 0)
+            {
+                // A69: on some PCs opening by name fails (0x80070057). Take the companion's own handle instead.
+                var byHandle = SharedHandleOpener.Open(device1, companionProcess?.Invoke() ?? 0, surface.SharedHandle, out tex);
+                if (byHandle < 0)
+                    return Fail(surface.SharedTextureName, $"Could not open the capture texture (by name 0x{hr:X8}, by handle 0x{byHandle:X8}). Is the game running on a different GPU?");
+                if (!reportedNameFallback)
+                {
+                    reportedNameFallback = true;
+                    try { onFailure?.Invoke($"Opening the shared texture by name failed (0x{hr:X8}); opened it by handle instead, which works."); } catch (Exception) { }
+                }
+            }
             shared = tex;
         }
         finally
@@ -192,12 +212,14 @@ internal sealed unsafe class SharedTextureReceiver : IDisposable
         return true;
     }
 
+
     private bool Fail(string name, string message)
     {
         Close();
         failedName = name;
         Error = message;
         Status = ReceiverStatus.Failed;
+        try { onFailure?.Invoke(message); } catch (Exception) { }
         return false;
     }
 

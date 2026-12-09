@@ -63,7 +63,8 @@ public sealed record StopCapture : IpcMessage;
 /// (BGRA8). A new generation is announced whenever the texture is recreated (source resized,
 /// region changed, device lost).
 /// </summary>
-public sealed record CaptureSurface(int SessionId, string SourceId, string SharedTextureName, int Width, int Height, int Generation) : IpcMessage;
+/// <param name="SharedHandle">The texture's NT handle in the companion process, for the plugin to duplicate when opening by name fails (A69).</param>
+public sealed record CaptureSurface(int SessionId, string SourceId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0) : IpcMessage;
 
 /// <summary>Companion → plugin. SessionId is null for an emergency stop that arrives while nothing was capturing.</summary>
 public sealed record CaptureStopped(int? SessionId, StopReason Reason, string? Detail) : IpcMessage;
@@ -145,4 +146,5 @@ public sealed record StopWatch(int WatchId) : IpcMessage;
 public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio) : IpcMessage;
 
 /// <summary>Companion → plugin. The broadcast being watched is written into this shared texture (same protocol as <see cref="CaptureSurface"/>).</summary>
-public sealed record WatchSurface(int WatchId, string SharedTextureName, int Width, int Height, int Generation) : IpcMessage;
+/// <param name="SharedHandle">As <see cref="CaptureSurface.SharedHandle"/>.</param>
+public sealed record WatchSurface(int WatchId, string SharedTextureName, int Width, int Height, int Generation, long SharedHandle = 0) : IpcMessage;

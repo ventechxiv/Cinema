@@ -41,7 +41,15 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-08 (0.1.0.4, AUDIT A66)
+### Last results — 2026-12-08 (0.1.0.5, AUDIT A68–A69)
+
+- Unit: 229/229. Probe (game closed, video playing, viewer through an invite over `wss://`): **all
+  checks pass** (67; the desktop-exclusion check skips itself when the video is loud at that moment,
+  and passed in the run before). New check: the shared texture opens by a handle duplicated from the
+  companion (A69 fallback, same code as the plugin). Two earlier runs failed only on things outside
+  Cinema: the video went loud during the silence check, then the video stopped (1 FPS captured).
+
+### Results — 2026-12-08 (0.1.0.4, AUDIT A66)
 
 - Unit: 228/228. Probe (game closed, video playing, viewer through an invite over `wss://`, 12 s
   watch): **all 66 checks pass**, run twice. Lip sync line: sound ~138 ms, picture ~138 ms after the

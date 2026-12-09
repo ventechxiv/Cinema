@@ -175,7 +175,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             watchSurfaceSeen = watched;
             watchSurfaceAsCapture = watched is null ? null
-                : new CaptureSurface(0, "watch", watched.SharedTextureName, watched.Width, watched.Height, watched.Generation);
+                : new CaptureSurface(0, "watch", watched.SharedTextureName, watched.Width, watched.Height, watched.Generation, watched.SharedHandle);
         }
     }
 
@@ -185,12 +185,19 @@ public sealed class Plugin : IDalamudPlugin
         chat.Print("[Cinema] " + CaptureController.Describe(reason, detail));
     }
 
+    /// <summary>A69: a texture the game cannot open is logged with what the game draws through.</summary>
+    private void LogTextureFailure(string which, string message)
+    {
+        var luid = SharedTextureReceiver.GetAdapterLuid(pi.UiBuilder.DeviceHandle);
+        log.Warning($"{which} picture: {message} Game GPU LUID {luid:X}. Graphics: {GraphicsDiagnostics.Describe()}");
+    }
+
     private void OnDraw()
     {
         if (receiver is null && pi.UiBuilder.DeviceHandle != 0)
-            receiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle);
+            receiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle, m => LogTextureFailure("Preview", m), () => companion.ProcessHandle);
         if (watchReceiver is null && pi.UiBuilder.DeviceHandle != 0)
-            watchReceiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle);
+            watchReceiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle, m => LogTextureFailure("Watch", m), () => companion.ProcessHandle);
         try
         {
             UpdateLive();

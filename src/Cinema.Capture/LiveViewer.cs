@@ -28,7 +28,10 @@ internal sealed class LiveViewer : IAsyncDisposable
     // Lip sync (A66): pictures are held back by the extra time the sound spends on its way.
     private const double OutputDeviceMs = 60;   // the WASAPI player's latency (EnsurePlayer)
     private const double GameDisplayMs = 20;    // hand-off to the game and its next frame (estimate)
-    private const int MaxHeldFrames = 30;       // ~1 s at 30 FPS; bounds memory if the hold can't drain
+    // Held pictures are bounded by memory (A68): 1.5 s at 30 FPS is 45 frames, ~165 MB at 720p but
+    // ~375 MB at 1080p, so the queue keeps at most 256 MB (about 1 s of 1080p) and 60 frames.
+    private const int MaxHeldFrames = 60;
+    private const long MaxHeldBytes = 256L * 1024 * 1024;
     private readonly LipSync lipSync = new();
     private readonly JitterDelayMeter audioJitter = new();
     private readonly JitterDelayMeter videoJitter = new();
@@ -268,7 +271,8 @@ internal sealed class LiveViewer : IAsyncDisposable
             var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
             data[..size].CopyTo(pixels);
             held.Enqueue(new HeldFrame(pixels, width, height, arrivedTicks));
-            while (held.Count > MaxHeldFrames)
+            var limit = (int)Math.Clamp(MaxHeldBytes / size, 2, MaxHeldFrames);
+            while (held.Count > limit)
             {
                 System.Buffers.ArrayPool<byte>.Shared.Return(held.Dequeue().Pixels);
                 Interlocked.Increment(ref heldDropped);
@@ -405,7 +409,7 @@ internal sealed class LiveViewer : IAsyncDisposable
                     staged = (nint)CreateStaged(width, height);
                     surface = new SharedSurface(d3d.Device, width, height);
                     generation++;
-                    announce = new WatchSurface(start.WatchId, surface.Name, width, height, generation);
+                    announce = new WatchSurface(start.WatchId, surface.Name, width, height, generation, surface.Handle);
                 }
                 if (pending) Interlocked.Increment(ref framesReplaced);
                 d3d.Context->UpdateSubresource((ID3D11Resource*)staged, 0, null, p, (uint)(width * 4), 0);

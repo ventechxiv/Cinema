@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Cinema.Plugin\Companion\CompanionPipe.cs" Link="CompanionPipe.cs" />
     <Compile Include="..\..\src\Cinema.Plugin\Companion\CompanionLaunch.cs" Link="CompanionLaunch.cs" />
+    <Compile Include="..\..\src\Cinema.Plugin\Rendering\SharedHandleOpener.cs" Link="SharedHandleOpener.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Cinema.Shared\Cinema.Shared.csproj" />

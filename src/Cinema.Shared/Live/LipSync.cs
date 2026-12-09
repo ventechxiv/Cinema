@@ -56,7 +56,7 @@ public sealed class JitterDelayMeter
 public sealed class LipSync
 {
     /// <summary>Upper bound on the hold, so a stalled sound path can't freeze the picture.</summary>
-    public const double MaxHoldMs = 500;
+    public const double MaxHoldMs = 1500; // A68: long links needed more than 500 ms
 
     /// <summary>Smaller differences are not noticeable and not worth correcting.</summary>
     public const double DeadbandMs = 20;

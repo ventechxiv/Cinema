@@ -76,6 +76,19 @@ unsafe
         Check(fps <= 33, "FPS cap respected");
         Check(nonBlack, "frame content is not blank");
 
+        // A69: the plugin's fallback (same code) opens the texture by a handle duplicated from the companion.
+        ID3D11Device1* hd1; device->QueryInterface(Win32.__uuidof<ID3D11Device1>(), (void**)&hd1);
+        var byHandle = Cinema.Plugin.Rendering.SharedHandleOpener.Open(hd1, proc.Handle, surface.SharedHandle, out var handleTex);
+        hd1->Release();
+        var handleOk = byHandle >= 0 && handleTex is not null;
+        if (handleOk)
+        {
+            D3D11_TEXTURE2D_DESC hdesc; handleTex->GetDesc(&hdesc);
+            handleOk = hdesc.Width == (uint)surface.Width && hdesc.Height == (uint)surface.Height;
+            handleTex->Release();
+        }
+        Check(surface.SharedHandle != 0 && handleOk, $"texture opens by duplicated handle too (0x{byHandle:X8}, handle {surface.SharedHandle:X})");
+
         // Region change applies live → new generation at the crop size.
         Write(new UpdateCaptureOptions(new CaptureOptions(true, new CaptureRegion(100, 100, 640, 360), 30)));
         var cropped = ReadUntil(m => m is CaptureSurface cs && cs.Generation > surface.Generation, 5000) as CaptureSurface;

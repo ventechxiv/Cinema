@@ -22,6 +22,9 @@ internal sealed unsafe class SharedSurface : IDisposable
     private HANDLE sharedHandle;
 
     public string Name { get; }
+
+    /// <summary>The NT handle of the shared texture in this process (A69: the plugin can duplicate it).</summary>
+    public long Handle => (long)(nint)sharedHandle.Value;
     public int Width { get; }
     public int Height { get; }
 
