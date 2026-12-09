@@ -109,7 +109,7 @@ public class RoomCodeTests
     public void Hosting_passes_room_code_joins_to_the_companion()
     {
         var text = HostPlan.Caddyfile(System.Net.IPAddress.Parse("203.0.113.7"), "C:/data");
-        Assert.Contains("handle /cinema/join {\n\t\treverse_proxy 127.0.0.1:7890", text);
+        Assert.Contains("handle /cinema/join {\n\t\treverse_proxy 127.0.0.1:7884", text);
         Assert.Contains("handle {\n\t\treverse_proxy 127.0.0.1:7880", text);
     }
 

@@ -12,12 +12,10 @@ namespace Cinema.Capture.Hosting;
 /// A81: answers room-code joins. Listens on 127.0.0.1 only; Caddy passes https://host/cinema/join here.
 /// Each request carries the room, the room's password and the joiner's display name; a match gets a
 /// watch-only token (<see cref="RoomCode.Answer"/>). Deliberately small: POST only, a sized or chunked
-/// body of at most 2 KB, 5 s per request, and at most 30 requests a minute (wrong passwords: 10 a minute).
+/// body of at most 2 KB, 5 s per request, and per-client limits (<see cref="RoomJoinLimiter"/>, A86).
 /// </summary>
 internal sealed class RoomJoinService : IAsyncDisposable
 {
-    private const int MaxPerMinute = 30;
-    private const int MaxWrongPerMinute = 10;
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     private readonly Action<RoomCodeStatus> report;
@@ -28,8 +26,7 @@ internal sealed class RoomJoinService : IAsyncDisposable
     private Task? loop;
     private int joined;
     private string? lastJoiner;
-    private readonly Queue<long> recent = new();
-    private readonly Queue<long> wrong = new();
+    private readonly RoomJoinLimiter limiter = new();
 
     public RoomJoinService(Action<RoomCodeStatus> report) => this.report = report;
 
@@ -122,8 +119,11 @@ internal sealed class RoomJoinService : IAsyncDisposable
         if (!chunked && (lengthLine is null || !int.TryParse(lengthLine[15..].Trim(), out length) || length is < 2 or > RoomCode.MaxRequestBytes))
         { await ReplyAsync(stream, 411, new(null, "Bad request."), ct); return; }
 
-        if (!Allow(recent, MaxPerMinute) || Count(wrong) >= MaxWrongPerMinute)
-        { await ReplyAsync(stream, 429, new(null, "Too many people are joining at once; try again in a minute."), ct); return; }
+        var client = RoomJoinLimiter.ClientOf(lines.Skip(1));
+        bool admitted;
+        lock (gate) admitted = limiter.TryAdmit(client, Environment.TickCount64);
+        if (!admitted)
+        { await ReplyAsync(stream, 429, new(null, "Too many tries; wait a minute and try again."), ct); return; }
 
         // The body: Content-Length bytes, or chunked (.NET clients and proxies send that), capped at 2 KB.
         var raw = new List<byte>(buffer.AsSpan(headerEnd + 4, filled - headerEnd - 4).ToArray());
@@ -148,7 +148,7 @@ internal sealed class RoomJoinService : IAsyncDisposable
         var reply = RoomCode.Answer(request, current.Room, current.Password, current.ApiKey, current.ApiSecret, DateTimeOffset.UtcNow);
         if (reply.Token is null)
         {
-            Allow(wrong, int.MaxValue);
+            lock (gate) limiter.RecordWrong(client, Environment.TickCount64);
             await ReplyAsync(stream, 403, reply, ct);
             return;
         }
@@ -157,32 +157,6 @@ internal sealed class RoomJoinService : IAsyncDisposable
         Log.Info($"Room codes: {name} joined with the room code.");
         Report();
         await ReplyAsync(stream, 200, reply, ct);
-    }
-
-    private bool Allow(Queue<long> times, int max)
-    {
-        lock (gate)
-        {
-            Trim(times);
-            if (times.Count >= max) return false;
-            times.Enqueue(Environment.TickCount64);
-            return true;
-        }
-    }
-
-    private int Count(Queue<long> times)
-    {
-        lock (gate)
-        {
-            Trim(times);
-            return times.Count;
-        }
-    }
-
-    private static void Trim(Queue<long> times)
-    {
-        var now = Environment.TickCount64;
-        while (times.Count > 0 && now - times.Peek() > 60_000) times.Dequeue();
     }
 
     /// <summary>

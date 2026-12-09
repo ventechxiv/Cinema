@@ -58,7 +58,7 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 
 A room code is one reusable code for a whole group: post it in FC chat or Discord and everyone
 joins under the display name from their own Cinema Settings. The host's Cinema answers the joins:
-Caddy passes `https://<server>/cinema/join` to Cinema's companion on `127.0.0.1:7890`, which checks
+Caddy passes `https://<server>/cinema/join` to Cinema's companion on `127.0.0.1:7884`, which checks
 the room's password and hands out a watch-only pass (a fresh identity for every joiner).
 
 - **Host from this PC** (Settings) sets this up by itself.
@@ -67,13 +67,15 @@ the room's password and hands out a watch-only pass (a fresh identity for every 
 
   ```
   handle /cinema/join {
-  	reverse_proxy 127.0.0.1:7890
+  	reverse_proxy 127.0.0.1:7884
   }
   handle {
   	reverse_proxy 127.0.0.1:7880
   }
   ```
   (replacing the single `reverse_proxy 127.0.0.1:7880` line).
+- **From 0.1.0.15 the companion answers on port 7884** (it was 7890, which the Clash proxy also uses).
+  If you added the route for 0.1.0.10–0.1.0.14, change `7890` to `7884` in it and restart the server.
 - Joins only work while the host has Cinema open on the server PC. "New room code" changes the
   password; the old code stops working, people already watching stay.
 

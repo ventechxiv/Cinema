@@ -15,9 +15,12 @@ namespace Cinema.Plugin.UI;
 /// </summary>
 internal sealed partial class MainWindow
 {
-    /// <summary>A83: also accepts an IP-address certificate that Wine's check refuses by name only.</summary>
+    /// <summary>A83: also accepts an IP-address certificate that Wine's check refuses by name only.
+    /// A86: never follows a redirect (the password and name go only to the address in the code) and
+    /// reads at most 64 KB of answer.</summary>
     private static readonly HttpClient JoinHttp = new(new HttpClientHandler
     {
+        AllowAutoRedirect = false,
         ServerCertificateCustomValidationCallback = (request, cert, _, errors) =>
         {
             var ok = IpCertificate.Accept(request.RequestUri?.Host ?? "", cert, errors);
@@ -25,7 +28,7 @@ internal sealed partial class MainWindow
                 DiagnosticLog?.Invoke($"Room code join: the certificate check reported {errors}; {(ok ? "accepted: it is valid for this IP address" : "refused")}.");
             return ok;
         },
-    }) { Timeout = TimeSpan.FromSeconds(15) };
+    }) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024 };
 
     /// <summary>Set by the plugin: writes to Dalamud's log.</summary>
     internal static Action<string>? DiagnosticLog;
@@ -150,6 +153,12 @@ internal sealed partial class MainWindow
             if (e is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError })
                 return (null, "The host's server was reached, but this PC refused its secure connection. Please send your dalamud.log to the plugin author.");
             return (null, "Could not reach the host's server. They may not be hosting right now.");
+        }
+        catch (Exception e)
+        {
+            // A86: anything else (a strange answer, an oversized reply) must not reach the draw loop.
+            DiagnosticLog?.Invoke("Room code join failed: " + IpCertificate.Describe(e));
+            return (null, "The host's server gave an answer Cinema could not use.");
         }
     }
 

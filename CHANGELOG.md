@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0.15 — testing build (2026-12-09)
+
+- **Room codes are harder to disrupt:** joining is now limited per person, so one person sending
+  wrong passwords can no longer stop everyone else from joining (A86).
+- **Room codes no longer clash with the Clash proxy:** Cinema now answers joins on port 7884
+  instead of 7890. Host from this PC needs nothing. If you run your own server and added the room
+  code route, change 7890 to 7884 in its Caddyfile (see SELF_HOSTING.md).
+- Joining a room code is safer: Cinema sends the room password only to the address in the code
+  (never on to another one) and copes with unexpected answers from a server.
+
 ## 0.1.0.14 — testing build (2026-12-09)
 
 - **What's new in Cinema:** after each update, a window shows what changed since you last played.

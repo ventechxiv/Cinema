@@ -41,6 +41,12 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-09 (0.1.0.15, AUDIT A86)
+
+- Unit: 296/296. Probe (game closed, video playing): 77/77, with a room code going through the
+  self-hosted server to the companion on port 7884. Hosting probe: 16/16.
+- **In game (pending):** a friend joins from a room code as before.
+
 ### Last results — 2026-12-09 (0.1.0.14, AUDIT A85)
 
 - Unit: 290/290 (release notes: parsing, unreleased sections skipped, wrapped lines, audit tags

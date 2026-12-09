@@ -86,7 +86,7 @@ $domain.duckdns.org:443 {
 	}
 	# Room codes (A81): joins are answered by Cinema's companion on this PC while the game runs.
 	handle /cinema/join {
-		reverse_proxy 127.0.0.1:7890
+		reverse_proxy 127.0.0.1:7884
 	}
 	handle {
 		reverse_proxy 127.0.0.1:7880

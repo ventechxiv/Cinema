@@ -48,7 +48,7 @@ public static class HostPlan
     /// <summary>Caddy needs some HTTP port even with redirects off; an unusual one avoids clashes.</summary>
     public const int CaddyHttpPort = 47080;
     /// <summary>A81: the companion answers room-code joins here (127.0.0.1 only; Caddy passes /cinema/join to it).</summary>
-    public const int RoomJoinPort = 7890;
+    public const int RoomJoinPort = 7884; // A86: not 7890, the usual port of the Clash proxy
 
     /// <summary>The router forwards opened while hosting (and removed afterwards).</summary>
     public static IReadOnlyList<(int Port, ProtocolType Protocol)> Forwards { get; } =
