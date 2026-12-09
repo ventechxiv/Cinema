@@ -67,6 +67,8 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Development keys of the user's own test server (Phase 4 only; Phase 5 replaces them with server-issued tokens).</summary>
     public string LiveApiKey { get; set; } = "";
     public string LiveApiSecret { get; set; } = "";
+    /// <summary>Use the server set up on this PC by tools/hosting: its keys are read from its private folder each time, never copied here.</summary>
+    public bool LiveUseThisPc { get; set; }
     public string LiveRoom { get; set; } = "";
     public string WatchRoom { get; set; } = "";
     /// <summary>Name other people in the room see. Empty = a generic name; the character name is never used.</summary>

@@ -3,7 +3,7 @@
   One-time setup of a Cinema streaming server on this PC (Phase 4 M3: friends watch over the internet).
 
 .DESCRIPTION
-  Creates, in %LOCALAPPDATA%\CinemaServer (only your Windows account can open it):
+  Creates, in %LOCALAPPDATA%\CinemaServer (inside your user profile, private to you):
     - livekit-keys.yaml   a new random API key and secret (never shipped, never leaves this PC)
     - Caddyfile           Caddy terminates TLS for wss://<name>.duckdns.org and forwards to LiveKit
   Downloads Caddy from its GitHub release and checks it against the release's SHA-512 checksums.
@@ -25,8 +25,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $LiveKitExe = (Resolve-Path $LiveKitExe).Path
 New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-# Only the current user (and SYSTEM/administrators through their own rights) may read the folder.
-icacls $ConfigDir /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" | Out-Null
+# The folder keeps the profile's own permissions (you, SYSTEM, administrators): it is inside your user profile,
+# which already keeps it private, and the game (often started elevated by its launcher) must be able to read the keys.
 
 $domain = (Get-Content (Join-Path $ConfigDir 'duckdns-domain.txt') -Raw).Trim()
 if ($domain -notmatch '^[a-z0-9-]{1,63}$') { throw 'Put your DuckDNS name in duckdns-domain.txt first.' }

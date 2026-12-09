@@ -371,3 +371,31 @@ public class H264Tests
         Assert.Same(Idr, H264.WithParameterSets(Idr, [0x01, 0x42, 0xC0])); // avcC, not Annex B
     }
 }
+
+public class LiveFailureHintTests
+{
+    private const string Refused = "Could not connect: Failed to connect: engine: signal failure: client error: 401 Unauthorized - invalid API key";
+
+    [Fact]
+    public void RefusedKeysPointBroadcastersToTheServerSetting()
+    {
+        var text = LiveText.Explain(Refused, watching: false);
+        Assert.StartsWith(Refused, text);
+        Assert.Contains("Use this PC's Cinema server", text);
+    }
+
+    [Fact]
+    public void RefusedPassTellsViewersToAskForANewInvite()
+    {
+        Assert.Contains("ask for a new one", LiveText.Explain(Refused, watching: true));
+    }
+
+    [Theory]
+    [InlineData("Could not connect: connection refused")]
+    [InlineData("The broadcaster left.")]
+    public void OtherFailuresAreLeftAlone(string detail)
+    {
+        Assert.Equal(detail, LiveText.Explain(detail, watching: false));
+        Assert.Equal(detail, LiveText.Explain(detail, watching: true));
+    }
+}

@@ -37,41 +37,90 @@ internal sealed partial class MainWindow
     /// Fills in the server set up on this PC by the hosting scripts: this PC connects over loopback, guests
     /// get the public wss:// name in their invites. The keys are read from that private folder.
     /// </summary>
+    private sealed record LocalServer(string Key, string Secret, string Domain);
+
+    // This PC's server files, re-read at most every few seconds (ServerReady runs every frame) and always
+    // right before a token is signed, so a reinstalled server's new keys are picked up without a button.
+    private LocalServer? localServer;
+    private string? localServerProblem;
+    private long? localServerReadAt; // null = never read (a long.MinValue start overflowed the age check and never read; A59)
+
+    private LocalServer? ReadLocalServer(bool fresh, out string? problem)
+    {
+        if (fresh || localServerReadAt is not { } readAt || Environment.TickCount64 - readAt > 5000)
+        {
+            localServerReadAt = Environment.TickCount64;
+            localServer = null;
+            localServerProblem = null;
+            try
+            {
+                var keysFile = Path.Combine(LocalServerFolder, "livekit-keys.yaml");
+                var domainFile = Path.Combine(LocalServerFolder, "duckdns-domain.txt");
+                // File.Exists also says "no" when the file is there but can't be opened, so the folder state is reported precisely.
+                if (!Directory.Exists(LocalServerFolder))
+                    localServerProblem = $"No Cinema server is set up on this PC: {LocalServerFolder} was not found (see SELF_HOSTING.md).";
+                else if (!File.Exists(keysFile) || !File.Exists(domainFile))
+                {
+                    string[] names;
+                    try { names = Directory.GetFiles(LocalServerFolder).Select(Path.GetFileName).OfType<string>().ToArray(); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { names = [$"(can't list: {e.GetType().Name})"]; }
+                    localServerProblem = $"{LocalServerFolder} has no {(File.Exists(keysFile) ? "duckdns-domain.txt" : "livekit-keys.yaml")} that Cinema can open. "
+                        + $"It holds: {(names.Length == 0 ? "nothing" : string.Join(", ", names))}.";
+                }
+                else
+                {
+                    var line = File.ReadLines(keysFile).FirstOrDefault(l => l.Contains(':')) ?? "";
+                    var colon = line.IndexOf(':');
+                    var key = colon > 0 ? line[..colon].Trim() : "";
+                    var secret = colon > 0 ? line[(colon + 1)..].Trim() : "";
+                    var domain = File.ReadAllText(domainFile).Trim();
+                    if (key.Length == 0 || secret.Length < 32 || domain.Length is 0 or > 63
+                        || !domain.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-'))
+                        localServerProblem = "The server files on this PC look damaged; run Install-CinemaServer.ps1 again.";
+                    else localServer = new LocalServer(key, secret, domain);
+                }
+            }
+            catch (IOException e) { localServerProblem = "Could not read this PC's server files: " + e.Message; }
+            catch (UnauthorizedAccessException e) { localServerProblem = "Could not read this PC's server files: " + e.Message; }
+        }
+        problem = localServerProblem;
+        return localServer;
+    }
+
     private string? UseThisPcServer()
     {
-        try
+        var server = ReadLocalServer(fresh: true, out var problem);
+        if (server is null) return problem;
+        config.LiveUseThisPc = true;
+        config.LiveServerUrl = "ws://127.0.0.1:7880";
+        config.LiveInviteUrl = $"wss://{server.Domain}.duckdns.org";
+        // No copy of the keys in the settings file: they are read from the server's folder when needed.
+        config.LiveApiKey = "";
+        config.LiveApiSecret = "";
+        save();
+        return null;
+    }
+
+    /// <summary>The keys to sign with: this PC's server's (read from its folder) or the ones entered in Settings.</summary>
+    private bool TryGetKeys(bool fresh, out string key, out string secret, out string? problem)
+    {
+        if (config.LiveUseThisPc)
         {
-            var keysFile = Path.Combine(LocalServerFolder, "livekit-keys.yaml");
-            var domainFile = Path.Combine(LocalServerFolder, "duckdns-domain.txt");
-            if (!File.Exists(keysFile) || !File.Exists(domainFile)) return "No Cinema server is set up on this PC (see SELF_HOSTING.md).";
-            var line = File.ReadLines(keysFile).FirstOrDefault(l => l.Contains(':')) ?? "";
-            var colon = line.IndexOf(':');
-            var key = colon > 0 ? line[..colon].Trim() : "";
-            var secret = colon > 0 ? line[(colon + 1)..].Trim() : "";
-            var domain = File.ReadAllText(domainFile).Trim();
-            if (key.Length == 0 || secret.Length < 32 || !domain.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') || domain.Length is 0 or > 63)
-                return "The server files on this PC look damaged; run Install-CinemaServer.ps1 again.";
-            config.LiveServerUrl = "ws://127.0.0.1:7880";
-            config.LiveInviteUrl = $"wss://{domain}.duckdns.org";
-            config.LiveApiKey = key;
-            config.LiveApiSecret = secret;
-            save();
-            return null;
+            var server = ReadLocalServer(fresh, out problem);
+            (key, secret) = server is null ? ("", "") : (server.Key, server.Secret);
+            if (server is null) problem ??= "Could not read this PC's Cinema server keys (Settings tab).";
+            return server is not null;
         }
-        catch (IOException e) { return "Could not read the server files: " + e.Message; }
-        catch (UnauthorizedAccessException e) { return "Could not read the server files: " + e.Message; }
+        (key, secret) = (config.LiveApiKey, config.LiveApiSecret);
+        problem = key.Length == 0 || secret.Length == 0 ? "Enter your test server's API key and secret in the Settings tab." : null;
+        return problem is null;
     }
 
     /// <summary>Server address and keys are filled in and well-formed.</summary>
     private bool ServerReady(out string? problem)
     {
         if (!LiveText.IsServerUrl(config.LiveServerUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings tab)"; return false; }
-        if (string.IsNullOrEmpty(config.LiveApiKey) || string.IsNullOrEmpty(config.LiveApiSecret))
-        {
-            problem = "Enter your test server's API key and secret in the Settings tab.";
-            return false;
-        }
-        return true;
+        return TryGetKeys(fresh: false, out _, out _, out problem);
     }
 
     /// <summary>Broadcaster and viewer use different identities so one PC can watch its own broadcast.</summary>
@@ -79,8 +128,9 @@ internal sealed partial class MainWindow
     {
         try
         {
+            if (!TryGetKeys(fresh: true, out var key, out var secret, out _)) return null;
             var identity = config.EnsureLiveIdentity() + (publish ? "-pub" : "-sub");
-            return DevToken.Mint(config.LiveApiKey, config.LiveApiSecret, room, identity, DisplayName, publish, !publish, DateTimeOffset.UtcNow);
+            return DevToken.Mint(key, secret, room, identity, DisplayName, publish, !publish, DateTimeOffset.UtcNow);
         }
         catch (ArgumentException)
         {
@@ -153,7 +203,7 @@ internal sealed partial class MainWindow
         if (!canGo) ImGui.EndDisabled();
         if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
         else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why)
-            ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
+            ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(LiveText.Explain(why, watching: false)));
         DrawInvite(config.LiveRoom);
     }
 
@@ -194,7 +244,8 @@ internal sealed partial class MainWindow
             try
             {
                 var lifetime = TimeSpan.FromHours(InviteLifetimes[index].Hours);
-                var code = InviteCode.Create(config.LiveApiKey, config.LiveApiSecret, InviteServerUrl, room, guest, lifetime, DateTimeOffset.UtcNow);
+                if (!TryGetKeys(fresh: true, out var key, out var secret, out var keyProblem)) throw new ArgumentException(keyProblem);
+                var code = InviteCode.Create(key, secret, InviteServerUrl, room, guest, lifetime, DateTimeOffset.UtcNow);
                 ImGui.SetClipboardText(code);
                 inviteMessage = $"Invite for {guest} copied, valid until {DateTimeOffset.Now.Add(lifetime):g}. Send it to them privately.";
                 inviteMessageIsError = false;
@@ -437,22 +488,38 @@ internal sealed partial class MainWindow
         if (config.LiveServerUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveServerUrl, out var urlProblem))
             ImGui.TextColored(Theme.Warn, urlProblem!);
 
-        var key = config.LiveApiKey;
-        ImGui.SetNextItemWidth(200);
-        if (ImGui.InputText("API key##liveKey", ref key, 128)) config.LiveApiKey = key.Trim();
-        if (ImGui.IsItemDeactivatedAfterEdit()) save();
+        if (config.LiveUseThisPc)
+        {
+            // Keys come from this PC's server folder each time; nothing to type, nothing stored here.
+            var server = ReadLocalServer(fresh: false, out var serverProblem);
+            if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's Cinema server (key {server.Key}), read from its folder each time.");
+            else ImGui.TextColored(Theme.Warn, serverProblem!);
+            if (ImGui.SmallButton("Enter keys by hand instead##liveManualKeys"))
+            {
+                config.LiveUseThisPc = false;
+                save();
+            }
+        }
+        else
+        {
+            var key = config.LiveApiKey;
+            ImGui.SetNextItemWidth(200);
+            if (ImGui.InputText("API key##liveKey", ref key, 128)) config.LiveApiKey = key.Trim();
+            if (ImGui.IsItemDeactivatedAfterEdit()) save();
 
-        var secret = config.LiveApiSecret;
-        ImGui.SetNextItemWidth(200);
-        if (ImGui.InputText("API secret##liveSecret", ref secret, 256, showSecret ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.Password))
-            config.LiveApiSecret = secret.Trim();
-        if (ImGui.IsItemDeactivatedAfterEdit()) save();
-        ImGui.SameLine();
-        ImGui.Checkbox("Show##showSecret", ref showSecret);
+            var secret = config.LiveApiSecret;
+            ImGui.SetNextItemWidth(200);
+            if (ImGui.InputText("API secret##liveSecret", ref secret, 256, showSecret ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.Password))
+                config.LiveApiSecret = secret.Trim();
+            if (ImGui.IsItemDeactivatedAfterEdit()) save();
+            ImGui.SameLine();
+            ImGui.Checkbox("Show##showSecret", ref showSecret);
+        }
 
         if (ImGui.SmallButton("Use local dev-server keys"))
         {
             // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
+            config.LiveUseThisPc = false;
             config.LiveApiKey = "devkey";
             config.LiveApiSecret = "secret";
             config.LiveInviteUrl = "";
@@ -472,8 +539,11 @@ internal sealed partial class MainWindow
         if (config.LiveInviteUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveInviteUrl, out var inviteUrlProblem))
             ImGui.TextColored(Theme.Warn, inviteUrlProblem!);
         ImGui.TextColored(Theme.Muted, "The address guests connect to, if it differs from yours (e.g. your wss:// name when the server runs on this PC).");
-        ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
-        ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
+        if (!config.LiveUseThisPc)
+        {
+            ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
+            ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
+        }
 
         var name = config.LiveDisplayName;
         ImGui.SetNextItemWidth(200);

@@ -63,4 +63,19 @@ public static class LiveText
     /// <summary>Display names shown to others: printable, 1–32 characters.</summary>
     public static bool IsDisplayName(string? name) =>
         name is { Length: > 0 and <= LiveLimits.MaxNameLength } && name == name.Trim() && !name.Any(char.IsControl);
+
+    /// <summary>
+    /// Adds what to do to a companion failure when the server refused the keys or the token (HTTP 401):
+    /// the raw LiveKit text ("401 Unauthorized - invalid API key") doesn't say which setting is wrong.
+    /// </summary>
+    public static string Explain(string detail, bool watching)
+    {
+        var refused = detail.Contains("401", StringComparison.Ordinal)
+            || detail.Contains("invalid API key", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase);
+        if (!refused) return detail;
+        return detail + (watching
+            ? " (The server refused the pass: if you joined with an invite, ask for a new one; for your own server, check its keys in Settings.)"
+            : " (The server refused your keys: in Settings, press \"Use this PC's Cinema server\", or enter that server's own key and secret.)");
+    }
 }

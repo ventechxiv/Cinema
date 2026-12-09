@@ -210,7 +210,7 @@ public sealed class LiveController
                     if (!IsLiveLocked || s.LiveId != liveId) return true; // stale
                     if (s.State is LiveState.Off or LiveState.Failed)
                     {
-                        notice = "Broadcast ended" + (string.IsNullOrEmpty(s.Detail) ? "." : ": " + s.Detail);
+                        notice = "Broadcast ended" + (string.IsNullOrEmpty(s.Detail) ? "." : ": " + LiveText.Explain(s.Detail, watching: false));
                         ResetLiveLocked();
                     }
                     else
@@ -226,7 +226,7 @@ public sealed class LiveController
                     if (!IsWatchingLocked || s.WatchId != watchId) return true;
                     if (s.State is LiveState.Off or LiveState.Failed)
                     {
-                        notice = "Stopped watching" + (string.IsNullOrEmpty(s.Detail) ? "." : ": " + s.Detail);
+                        notice = "Stopped watching" + (string.IsNullOrEmpty(s.Detail) ? "." : ": " + LiveText.Explain(s.Detail, watching: true));
                         ResetWatchLocked();
                     }
                     else

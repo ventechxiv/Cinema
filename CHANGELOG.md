@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0.1 — testing build (2026-12-08)
+
+First hosting test in game: going live on your own PC, inviting yourself through the public address
+and watching worked end to end (30 FPS, sound), after these fixes.
+
+- **Use this PC's Cinema server** now reads the server's key from its folder every time it goes live
+  or makes an invite, instead of copying it into Cinema's settings (where it could go stale; AUDIT A59).
+  Settings shows "Keys: this PC's Cinema server" and no key fields.
+- When the server refuses a key or an invite (401), the message now says what to do.
+- If the server's files can't be read, Settings says which folder was checked and what is in it.
+- `Install-CinemaServer.ps1` keeps the server folder's normal profile permissions.
+- Diagnostics: while live or watching, the log records message traffic from the companion and when
+  the broadcaster and picture arrive (one slow first join was seen and not reproduced; AUDIT A60).
+- 222 unit tests. Audit A59–A60.
+
+
 ## 0.1.0.0 — testing build (Phase 4, milestone 3, 2026-12-07)
 
 First build released for testers through a custom Dalamud plugin repository (README → Install).

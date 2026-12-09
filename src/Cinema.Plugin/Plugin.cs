@@ -94,7 +94,55 @@ public sealed class Plugin : IDalamudPlugin
 
     private void StopCapture() => controller.RequestStop();
 
+    // Pipe diagnostics (AUDIT A60: the watched picture took 76 s to reach the game; were messages queued?).
+    // Reader thread only, so no locking.
+    private readonly Dictionary<string, int> ipcCounts = [];
+    private readonly System.Diagnostics.Stopwatch ipcWindow = System.Diagnostics.Stopwatch.StartNew();
+    private double ipcSlowestMs;
+    private string ipcSlowest = "";
+    private string? watchBroadcasterLogged;
+    private int watchGenerationLogged;
+
     private void OnCompanionMessage(IpcMessage message)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        HandleCompanionMessage(message);
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        var kind = message.GetType().Name;
+        ipcCounts[kind] = ipcCounts.GetValueOrDefault(kind) + 1;
+        if (ms > ipcSlowestMs) (ipcSlowestMs, ipcSlowest) = (ms, kind);
+        if (ms > 100) log.Warning("Pipe: handling {Kind} took {Ms:0} ms.", kind, ms);
+
+        if (message is WatchStatus ws && ws.Broadcaster != watchBroadcasterLogged)
+        {
+            log.Information("Watch {Id}: plugin sees broadcaster {Name} (state {State}).", ws.WatchId, ws.Broadcaster ?? "none", ws.State);
+            watchBroadcasterLogged = ws.Broadcaster;
+        }
+        if (message is WatchSurface wsf && wsf.Generation != watchGenerationLogged)
+        {
+            log.Information("Watch {Id}: plugin got picture surface {W}x{H} (generation {G}); accepted: {Ok}.",
+                wsf.WatchId, wsf.Width, wsf.Height, wsf.Generation, ReferenceEquals(live.WatchSurface, wsf));
+            watchGenerationLogged = wsf.Generation;
+        }
+
+        if (ipcWindow.Elapsed.TotalSeconds >= 5 && (live.IsLive || live.IsWatching))
+        {
+            log.Information("Pipe: {Total} messages in {S:0.0} s ({Kinds}); slowest {Ms:0.0} ms ({Kind}).",
+                ipcCounts.Values.Sum(), ipcWindow.Elapsed.TotalSeconds,
+                string.Join(", ", ipcCounts.OrderByDescending(p => p.Value).Select(p => $"{p.Key} {p.Value}")), ipcSlowestMs, ipcSlowest);
+            ipcCounts.Clear();
+            ipcSlowestMs = 0;
+            ipcWindow.Restart();
+        }
+        else if (ipcWindow.Elapsed.TotalSeconds >= 5)
+        {
+            ipcCounts.Clear();
+            ipcSlowestMs = 0;
+            ipcWindow.Restart();
+        }
+    }
+
+    private void HandleCompanionMessage(IpcMessage message)
     {
         if (message is IpcError error)
         {
