@@ -458,6 +458,13 @@ internal sealed class CompanionHost : IAsyncDisposable
         {
             cts.Cancel();
         }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Some setups lock the game process down so no other process may open it, not even its own child
+            // (A62: "Access is denied" on a tester's PC killed the companion at every start). Watching the game
+            // is only a backup: when the game goes away its end of the pipe closes and the run loop ends anyway.
+            Log.Warn($"Cannot watch the game process ({ex.Message}); relying on the pipe closing when the game exits.");
+        }
     }
 
     public async ValueTask DisposeAsync()

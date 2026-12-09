@@ -6,5 +6,8 @@
     <LangVersion>latest</LangVersion>
     <!-- Published builds must not carry this PC's folder names (PDB paths, source paths). -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <!-- The SDK's Source Link would embed the master repo's local path and private URL in every PDB (A58). -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
 </Project>

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0.2 — testing build (2026-12-08)
+
+- Fix: on some PCs Cinema showed only **Start companion**, which failed with "The capture companion
+  did not respond in time". The companion stopped at once because Windows would not let it watch the
+  game process; it now carries on (it still exits with the game; AUDIT A62).
+- Release builds no longer carry the build folder's path or a source-control link in their debug files (AUDIT A58).
+- Capture probe: a viewer stays while the broadcaster stops and goes live again in the same room
+  (passes; a tester's freeze in that case is still being looked into, AUDIT A61). 66 checks, all pass,
+  including watching through an invite over the public `wss://` address.
+
+
 ## 0.1.0.1 — testing build (2026-12-08)
 
 First hosting test in game: going live on your own PC, inviting yourself through the public address

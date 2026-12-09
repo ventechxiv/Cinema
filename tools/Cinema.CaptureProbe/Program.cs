@@ -286,6 +286,26 @@ unsafe
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 5 }, 8000) is not null, "capture stop acknowledged while live");
         var ended = ReadUntil(m => m is WatchStatus { WatchId: 1, Broadcaster: null }, 10000) as WatchStatus;
         Check(ended is not null, $"viewer sees the broadcast end ({ended?.Detail})");
+
+        // A61: the broadcaster goes live again in the same room, same identity and the same picture size
+        // (the saved crop), while the viewer stays. The viewer must pick the new broadcast up by itself.
+        Write(new StartCapture(7, primary.Id, new CaptureOptions(false, null, 30, appAudio)));
+        Check(ReadUntil(m => m is CaptureSurface { SessionId: 7 }, 5000) is not null, "capture for the second broadcast started");
+        Write(new StartLive(4, 7, liveUrl, pubToken, video, new CaptureRegion(0, 0, 640, 360), true));
+        var again = ReadUntil(m => m is LiveStatus { LiveId: 4, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
+        Check(again?.State == Cinema.Shared.Live.LiveState.Live, $"second broadcast live in the same room ({again?.Detail ?? "no detail"})");
+        var back = ReadUntil(m => m is WatchStatus { WatchId: 1, Broadcaster: not null }, 15000) as WatchStatus;
+        Check(back is not null, $"viewer sees the broadcaster again ({back?.Broadcaster})");
+        var current = ReadUntil(m => m is WatchSurface { WatchId: 1 }, 3000) as WatchSurface ?? resized;
+        if (current is not null)
+        {
+            var (af, afps, aNonBlack) = Consume(new CaptureSurface(0, "watch", current.SharedTextureName, current.Width, current.Height, current.Generation),
+                TimeSpan.FromSeconds(3), Path.Combine(outDir, "cinema-probe-watch-again.bmp"));
+            Check(af > 15 && aNonBlack, $"second broadcast's picture reaches the same viewer ({af} frames in 3 s, {afps:0.0} FPS, {current.Width}×{current.Height}, generation {current.Generation})");
+        }
+        else Check(false, "second broadcast's picture reaches the same viewer (no surface)");
+        Write(new StopCapture());
+        Check(ReadUntil(m => m is CaptureStopped { SessionId: 7 }, 8000) is not null, "second broadcast's capture stopped");
         Write(new StopWatch(1));
         Check(ReadUntil(m => m is WatchStatus { WatchId: 1, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "watch stop acknowledged");
 

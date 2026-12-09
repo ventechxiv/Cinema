@@ -5,7 +5,7 @@
 | Suite | Command | Covers |
 |---|---|---|
 | Unit (222 tests) | `dotnet test tests/Cinema.Tests` | IPC framing round-trips, hostile payloads (bad lengths, unknown types, path-like ids, foreign texture names, NaN stats), token checks, region clamping, quality presets, CaptureController (consent gate, source selection, lifecycle, generations, stop reasons, disconnect, live options), audio mixer (prime, underrun, resync, clipping, gain/mute, meters, stereo order, concurrency), audio resolution, mic-consent rules, hostile audio messages, world-screen geometry (corners, facing, projection, angle wrap, snapping, sanitising), layout undo/redo (one step per drag, depth cap, limits), per-location storage and keys, dev tokens (claims, signature), server/room/name checks, LiveController (consent, capture tie, stale ids, companion loss), protocol v3 live/watch messages incl. hostile values, hardware-encoder switch (old messages default to on), H.264 NAL scan and SPS/PPS prepend, view matrix with a zeroed 4th column (A51), frame pacer (A52), invite codes (A53–A54) |
-| Capture probe | see below | Launched exactly like the plugin (shared pipe + launch code, apphost on the XIVLauncher runtime): process name, runtime, + real GPU: handshake, enumeration, monitor capture, FPS cap, non-blank frames, live region change, stats, stop, window capture, region apply/lift on a still window, audio (app list, one-app capture level, live volume and mute, desktop mode excludes the parent tree, mic on/off live, A/V timestamps, no levels after stop), auto-stop on window close, live (with a server URL: refused without its capture, go live, watch on the same companion, picture detail, sound track, viewer count, broadcast crop, capture stop ends the broadcast, leave, encoder named, screen-to-viewer latency with a switching window, a second broadcast with hardware encoding off), shutdown |
+| Capture probe | see below | Launched exactly like the plugin (shared pipe + launch code, apphost on the XIVLauncher runtime): process name, runtime, + real GPU: handshake, enumeration, monitor capture, FPS cap, non-blank frames, live region change, stats, stop, window capture, region apply/lift on a still window, audio (app list, one-app capture level, live volume and mute, desktop mode excludes the parent tree, mic on/off live, A/V timestamps, no levels after stop), auto-stop on window close, live (with a server URL: refused without its capture, go live, watch on the same companion, picture detail, sound track, viewer count, broadcast crop, capture stop ends the broadcast, leave, encoder named, screen-to-viewer latency with a switching window, a second broadcast with hardware encoding off, a second broadcast into the same room while the viewer stays (A61), watching through an invite with the 5th argument), shutdown |
 
 ```powershell
 dotnet build Cinema.slnx
@@ -41,7 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-07 after the frame-rate fix (AUDIT A51–A52)
+### Last results — 2026-12-08 (0.1.0.2, AUDIT A61–A62)
+
+- Unit: 222/222. Probe with the game closed, a video playing, against this PC's hosted server (own keys)
+  with the viewer joining through an invite over the public `wss://` address: **all 66 checks pass**.
+  Watched picture 148 ms after going live; latency median 120 ms (max 128); the viewer picks up a
+  second broadcast in the same room by itself (51 frames in 3 s).
+
+### Results — 2026-12-07 after the frame-rate fix (AUDIT A51–A52)
 
 - Unit: 199/199. Probe with the game closed and a video playing on the main monitor: **all 61 checks
   pass** (no skips). Hardware latency median 142 ms (max 175), software 63 ms. An earlier run with a
