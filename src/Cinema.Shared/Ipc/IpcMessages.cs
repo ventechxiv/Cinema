@@ -42,6 +42,9 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(HostStart), "hostStart")]
 [JsonDerivedType(typeof(HostStop), "hostStop")]
 [JsonDerivedType(typeof(HostStatus), "hostStatus")]
+[JsonDerivedType(typeof(RoomCodeOpen), "roomCodeOpen")]
+[JsonDerivedType(typeof(RoomCodeClose), "roomCodeClose")]
+[JsonDerivedType(typeof(RoomCodeStatus), "roomCodeStatus")]
 public abstract record IpcMessage;
 
 /// <summary>Companion → plugin. First message; proves the companion was launched by this plugin instance.</summary>
@@ -197,3 +200,17 @@ public enum HostState
 /// <param name="FirewallReady">The firewall rules for the current programs exist.</param>
 /// <param name="Prepared">The programs are installed and checked, and the keys exist.</param>
 public sealed record HostStatus(HostState State, string? Detail, string? PublicUrl, int Percent, bool FirewallReady, bool Prepared = false) : IpcMessage;
+
+// ---------------- Room codes (A81) ----------------
+
+/// <summary>
+/// Plugin → companion: answer room-code joins for this room (on 127.0.0.1, reached through Caddy's
+/// /cinema/join). The keys sign the joiners' watch-only tokens; they never leave this PC.
+/// </summary>
+public sealed record RoomCodeOpen(string Room, string Password, string ApiKey, string ApiSecret) : IpcMessage;
+
+/// <summary>Plugin → companion: stop answering room-code joins.</summary>
+public sealed record RoomCodeClose : IpcMessage;
+
+/// <summary>Companion → plugin: whether joins are answered, and the last joiner's name.</summary>
+public sealed record RoomCodeStatus(bool Open, string? Detail, int Joined, string? LastJoiner) : IpcMessage;

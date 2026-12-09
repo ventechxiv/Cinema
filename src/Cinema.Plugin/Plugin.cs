@@ -161,6 +161,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         if (live.Handle(message)) return;
         if (hosting.Handle(message)) return;
+        if (main.HandleRoomCode(message)) return;
         controller.Handle(message);
     }
 

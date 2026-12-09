@@ -47,6 +47,8 @@ public static class HostPlan
     public const int MediaUdpPort = 7882;
     /// <summary>Caddy needs some HTTP port even with redirects off; an unusual one avoids clashes.</summary>
     public const int CaddyHttpPort = 47080;
+    /// <summary>A81: the companion answers room-code joins here (127.0.0.1 only; Caddy passes /cinema/join to it).</summary>
+    public const int RoomJoinPort = 7890;
 
     /// <summary>The router forwards opened while hosting (and removed afterwards).</summary>
     public static IReadOnlyList<(int Port, ProtocolType Protocol)> Forwards { get; } =
@@ -155,7 +157,12 @@ public static class HostPlan
             			disable_http_challenge
             		}
             	}
-            	reverse_proxy 127.0.0.1:{{LocalPort}}
+            	handle {{Cinema.Shared.Live.RoomCode.JoinPath}} {
+            		reverse_proxy 127.0.0.1:{{RoomJoinPort}}
+            	}
+            	handle {
+            		reverse_proxy 127.0.0.1:{{LocalPort}}
+            	}
             }
 
             """.Replace("\r\n", "\n");

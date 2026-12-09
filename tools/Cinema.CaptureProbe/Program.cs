@@ -116,6 +116,40 @@ unsafe
                 Check(false, $"a guest joins through an invite to the public address ({ex.GetType().Name}: {ex.Message})");
             }
         }
+        // A81: a room code, end to end through Caddy's /cinema/join to the companion, then a real join with the pass.
+        if (running?.PublicUrl is { } roomUrl)
+        {
+            var keyLine2 = File.ReadAllLines(Path.Combine(Cinema.Shared.Hosting.HostPlan.DefaultDir, Cinema.Shared.Hosting.HostPlan.KeysFileName)).First(l => l.Contains(':'));
+            var (rk, rs) = (keyLine2[..keyLine2.IndexOf(':')].Trim(), keyLine2[(keyLine2.IndexOf(':') + 1)..].Trim());
+            var password = Cinema.Shared.Live.RoomCode.NewPassword();
+            Write(new RoomCodeOpen("Probe room", password, rk, rs));
+            Check(ReadUntil(m => m is RoomCodeStatus { Open: true }, 5000) is not null, "room codes open on the companion");
+            var roomCode = Cinema.Shared.Live.RoomCode.Create(roomUrl, "Probe room", password);
+            Cinema.Shared.Live.RoomCode.TryParse(roomCode, out var roomInfo, out _);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var joinUri = Cinema.Shared.Live.RoomCode.JoinUri(roomInfo!.ServerUrl);
+            var wrongReply = http.PostAsync(joinUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomJoinRequest("Probe room", Cinema.Shared.Live.RoomCode.NewPassword(), "Probe friend"))).GetAwaiter().GetResult();
+            Check((int)wrongReply.StatusCode == 403, $"a wrong room password is refused over the internet path ({(int)wrongReply.StatusCode})");
+            var okReply = http.PostAsync(joinUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomJoinRequest(roomInfo.Room, roomInfo.Password, "Probe friend"))).GetAwaiter().GetResult();
+            var pass = okReply.IsSuccessStatusCode ? System.Text.Json.JsonSerializer.Deserialize<Cinema.Shared.Live.RoomJoinReply>(okReply.Content.ReadAsStringAsync().GetAwaiter().GetResult())?.Token : null;
+            Check(pass is not null, $"a {roomCode.Length}-character room code gets a pass from https://<public IP>{Cinema.Shared.Live.RoomCode.JoinPath} ({(int)okReply.StatusCode})");
+            Check(ReadUntil(m => m is RoomCodeStatus { Joined: >= 1, LastJoiner: "Probe friend" }, 5000) is not null, "the host sees who joined with the room code");
+            if (pass is not null)
+            {
+                var friend = new LiveKit.Rtc.Room();
+                try
+                {
+                    using var joinCts2 = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                    friend.ConnectAsync(roomInfo.ServerUrl, pass, new LiveKit.Rtc.RoomOptions(), joinCts2.Token).GetAwaiter().GetResult();
+                    Check(friend.IsConnected && friend.LocalParticipant?.Name == "Probe friend", $"joins the room with the pass, under the name they chose ({friend.LocalParticipant?.Name})");
+                    friend.DisconnectAsync().GetAwaiter().GetResult();
+                }
+                catch (Exception ex) { Check(false, $"joins the room with the room-code pass ({ex.GetType().Name}: {ex.Message})"); }
+            }
+            Write(new RoomCodeClose());
+            Check(ReadUntil(m => m is RoomCodeStatus { Open: false }, 5000) is not null, "room codes close");
+        }
+
         Write(new HostStop());
         Check(ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000) is not null, "hosting stops");
         Thread.Sleep(500);
@@ -317,6 +351,20 @@ unsafe
             var parsed = Cinema.Shared.Live.InviteCode.TryParse(code, now, out var invite, out var inviteProblem);
             Check(parsed && invite!.ServerUrl == args[4] && invite.Room == room, $"invite code made and read back ({code.Length} chars{(parsed ? "" : ": " + inviteProblem)})");
             if (parsed) (watchUrl, subToken, viewerName) = (invite!.ServerUrl, invite.Token, invite.GuestName);
+
+            // A81: a room code through this server's /cinema/join (Caddy → companion), as a joiner asks.
+            var password = Cinema.Shared.Live.RoomCode.NewPassword();
+            Write(new RoomCodeOpen(room, password, apiKey, apiSecret));
+            Check(ReadUntil(m => m is RoomCodeStatus { Open: true }, 5000) is not null, "room codes open on the companion");
+            Cinema.Shared.Live.RoomCode.TryParse(Cinema.Shared.Live.RoomCode.Create(args[4], room, password), out var roomInfo, out _);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var reply = http.PostAsync(Cinema.Shared.Live.RoomCode.JoinUri(roomInfo!.ServerUrl),
+                System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomJoinRequest(room, password, "Probe room friend"))).GetAwaiter().GetResult();
+            var roomPass = reply.IsSuccessStatusCode
+                ? System.Text.Json.JsonSerializer.Deserialize<Cinema.Shared.Live.RoomJoinReply>(reply.Content.ReadAsStringAsync().GetAwaiter().GetResult())?.Token : null;
+            Check(Cinema.Shared.Live.DevToken.LooksLikeToken(roomPass), $"a room code gets a pass through the server's {Cinema.Shared.Live.RoomCode.JoinPath} ({(int)reply.StatusCode})");
+            Write(new RoomCodeClose());
+            ReadUntil(m => m is RoomCodeStatus { Open: false }, 5000);
         }
         var video = new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 30, 2500);
 

@@ -84,8 +84,30 @@ internal sealed class InviteService : IDisposable
         log.Information($"Invite made by right-click for a player on {world}, room {main.InviteRoom}.");
     }
 
+    private static readonly HashSet<XivChatType> RoomChannels =
+    [
+        XivChatType.TellIncoming, XivChatType.FreeCompany, XivChatType.Party, XivChatType.CrossParty, XivChatType.Alliance,
+        XivChatType.Ls1, XivChatType.Ls2, XivChatType.Ls3, XivChatType.Ls4, XivChatType.Ls5, XivChatType.Ls6, XivChatType.Ls7, XivChatType.Ls8,
+        XivChatType.CrossLinkShell1, XivChatType.CrossLinkShell2, XivChatType.CrossLinkShell3, XivChatType.CrossLinkShell4,
+        XivChatType.CrossLinkShell5, XivChatType.CrossLinkShell6, XivChatType.CrossLinkShell7, XivChatType.CrossLinkShell8,
+    ];
+
     private void OnChatMessage(IChatMessage message)
     {
+        // A81: room codes are meant for groups, so they are also picked up in FC, party and linkshell chat.
+        if (RoomChannels.Contains(message.LogKind) && RoomCode.Find(message.Message.TextValue) is { } roomCode && roomCode != lastOffered)
+        {
+            lastOffered = roomCode;
+            var poster = message.Sender.TextValue;
+            if (main.IsOwnRoomCode(roomCode)) return; // the host posting their own code
+            if (RoomCode.TryParse(roomCode, out var info, out var roomProblem))
+            {
+                prompt.OfferRoom(roomCode, string.IsNullOrWhiteSpace(poster) ? "Someone" : poster, info!);
+                log.Information("A Cinema room code arrived in chat; asking the player.");
+            }
+            else chat.PrintError($"[Cinema] A Cinema room code from {poster} could not be used: {roomProblem}");
+            return;
+        }
         if (message.LogKind != XivChatType.TellIncoming) return;
         var code = InviteCode.FindShortCode(message.Message.TextValue);
         if (code is null || code == lastOffered) return;

@@ -159,7 +159,7 @@ public static class InviteCode
     }
 
     /// <summary>wss:// anywhere; ws:// only to this PC or a home-network (private) address.</summary>
-    private static bool IsAllowedScheme(string url)
+    internal static bool IsAllowedScheme(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         if (uri.Scheme == "wss") return true;
@@ -169,7 +169,7 @@ public static class InviteCode
         return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168);
     }
 
-    private static byte[] FromBase64Url(string s)
+    internal static byte[] FromBase64Url(string s)
     {
         var b64 = s.Replace('-', '+').Replace('_', '/');
         b64 = b64.PadRight(b64.Length + (4 - b64.Length % 4) % 4, '=');

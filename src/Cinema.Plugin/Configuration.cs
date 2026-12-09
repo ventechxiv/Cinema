@@ -87,6 +87,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool LiveEasyHost { get; set; }
     /// <summary>A76: the public wss:// address easy hosting last ran at, so invites can be made before going live.</summary>
     public string LiveEasyHostUrl { get; set; } = "";
+    /// <summary>A81: the room code's password (32 hex). Empty = no room code yet; "New room code" replaces it.</summary>
+    public string LiveRoomPassword { get; set; } = "";
     /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
     public int InviteLifetimeIndex { get; set; }
 

@@ -260,6 +260,23 @@ internal sealed partial class MainWindow
     /// <summary>A74: the player accepted an invite that arrived by /tell: save it and join.</summary>
     public void AcceptInvite(string code)
     {
+        if (code.StartsWith(RoomCode.Prefix, StringComparison.Ordinal))
+        {
+            // A81: a room code from chat: save it and ask the host for a pass once the companion is ready.
+            if (RoomCode.TryParse(code, out var info, out var roomProblem))
+            {
+                config.WatchInvite = code;
+                save();
+                pendingRoomJoin = info;
+                pendingJoinSince = Environment.TickCount64;
+                watchMessage = "Joining…";
+            }
+            else watchMessage = roomProblem;
+            showWatchTab = true;
+            IsOpen = true;
+            if (controller.State == Cinema.Shared.Capture.CaptureState.Offline) startCompanion();
+            return;
+        }
         if (!InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
         {
             watchMessage = problem;
@@ -286,6 +303,19 @@ internal sealed partial class MainWindow
     /// <summary>A78: joins an accepted invite as soon as the companion is ready (gives up after 30 s).</summary>
     private void TryPendingJoin()
     {
+        if (pendingRoomJoin is { } roomInfo)
+        {
+            if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
+            {
+                if (Environment.TickCount64 - pendingJoinSince < 30000) return;
+                pendingRoomJoin = null;
+                watchMessage = "Cinema's capture companion did not start, so the room was not joined. Press Join below to try again.";
+                return;
+            }
+            pendingRoomJoin = null;
+            StartRoomJoin(roomInfo);
+            return;
+        }
         if (pendingJoin is not { } invite) return;
         if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
         {
@@ -300,6 +330,7 @@ internal sealed partial class MainWindow
 
     private void DrawInvite(string room)
     {
+        DrawRoomCode(); // A81: one code for the whole group
         ImGui.Spacing();
         if (!ImGui.CollapsingHeader("Invite a viewer##invite")) return;
         ImGui.TextWrapped($"Makes a code that lets one person watch room \"{room}\" on your server until it expires. "
@@ -454,7 +485,13 @@ internal sealed partial class MainWindow
         // An invite from a host: server, room and a watch-only token, no keys needed (M3).
         if (config.WatchInvite.Length > 0)
         {
-            if (InviteCode.TryParse(config.WatchInvite, DateTimeOffset.UtcNow, out var invite, out var inviteProblem))
+            // A81: a saved room code asks the host for a pass on each Join.
+            if (config.WatchInvite.StartsWith(RoomCode.Prefix, StringComparison.Ordinal))
+            {
+                if (RoomCode.TryParse(config.WatchInvite, out var roomInfo, out var roomProblem)) DrawSavedRoomCode(roomInfo!);
+                else ImGui.TextColored(Theme.Warn, roomProblem!);
+            }
+            else             if (InviteCode.TryParse(config.WatchInvite, DateTimeOffset.UtcNow, out var invite, out var inviteProblem))
             {
                 var host = Uri.TryCreate(invite!.ServerUrl, UriKind.Absolute, out var inviteUri) ? inviteUri.Authority : "?";
                 ImGui.TextColored(Theme.Good, $"Invite: room \"{invite.Room}\" on {host}");
@@ -483,7 +520,13 @@ internal sealed partial class MainWindow
         if (ImGui.Button("Paste invite##pasteInvite", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
         {
             var text = ImGui.GetClipboardText();
-            if (InviteCode.TryParse(text, DateTimeOffset.UtcNow, out _, out var pasteProblem))
+            if (RoomCode.Find(text) is { } pastedRoom && RoomCode.TryParse(pastedRoom, out _, out var roomPasteProblem))
+            {
+                config.WatchInvite = pastedRoom; // A81
+                watchMessage = null;
+                save();
+            }
+            else             if (InviteCode.TryParse(text, DateTimeOffset.UtcNow, out _, out var pasteProblem))
             {
                 config.WatchInvite = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
                 watchMessage = null;
@@ -494,7 +537,7 @@ internal sealed partial class MainWindow
                 watchMessage = pasteProblem;
             }
         }
-        ImGui.TextColored(Theme.Muted, "Copy the invite someone sent you, then press Paste invite.");
+        ImGui.TextColored(Theme.Muted, "Copy the invite or room code someone sent you, then press Paste invite.");
         ImGui.Spacing();
         ImGui.TextColored(Theme.Muted, "Or, on a server you run yourself (keys in Settings):");
 

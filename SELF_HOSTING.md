@@ -54,6 +54,29 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 5. In Cinema → Settings → Streaming server: **Use this PC's Cinema server** (your game connects to
    `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
 
+## Room codes (A81)
+
+A room code is one reusable code for a whole group: post it in FC chat or Discord and everyone
+joins under the display name from their own Cinema Settings. The host's Cinema answers the joins:
+Caddy passes `https://<server>/cinema/join` to Cinema's companion on `127.0.0.1:7890`, which checks
+the room's password and hands out a watch-only pass (a fresh identity for every joiner).
+
+- **Host from this PC** (Settings) sets this up by itself.
+- **A server set up with `tools/hosting` before 0.1.0.10** needs the route: run
+  `Install-CinemaServer.ps1` again, or add this to the site block in its Caddyfile and restart it:
+
+  ```
+  handle /cinema/join {
+  	reverse_proxy 127.0.0.1:7890
+  }
+  handle {
+  	reverse_proxy 127.0.0.1:7880
+  }
+  ```
+  (replacing the single `reverse_proxy 127.0.0.1:7880` line).
+- Joins only work while the host has Cinema open on the server PC. "New room code" changes the
+  password; the old code stops working, people already watching stay.
+
 ## Later (Phase 5 onwards)
 
 A production setup will be a Docker Compose file with:

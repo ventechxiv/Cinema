@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.0.10 — testing build (2026-12-09)
+
+- **Room codes for watch parties:** one reusable code for the whole group instead of an invite per
+  person. On the Live tab, **Make a room code**, then **Copy room code** and post it in FC chat,
+  Discord or anywhere. **New room code** makes the old one stop working (people already watching
+  stay). The Live tab shows how many joined with it and who joined last (A81).
+- **Everyone joins under their own name:** the display name from their Cinema Settings. Each joiner
+  gets their own identity, so nobody can push someone else out of the room.
+- **Join prompt from chat:** a room code posted in a tell, FC, party, alliance or (cross-world)
+  linkshell chat brings up the Join prompt. It can also be pasted on the Watch tab, and a saved
+  room code keeps working until the host makes a new one.
+- The code holds the room's password, never the server keys, and every pass is watch-only.
+  Joining works while the host has Cinema open (and is live, when hosting from their PC).
+- **Own server (advanced):** a server set up with the hosting scripts needs one new route in its
+  Caddyfile; see SELF_HOSTING.md. Host from this PC sets it up by itself.
+- 281 unit tests; probe and hosting probe all pass.
+
 ## 0.1.0.9 — testing build (2026-12-09)
 
 - **Host from this PC works on friends' connections too:** checked in game on two home

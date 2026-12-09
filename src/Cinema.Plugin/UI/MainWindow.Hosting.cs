@@ -62,6 +62,7 @@ internal sealed partial class MainWindow
     public void UpdateFrame()
     {
         TryPendingJoin(); // A78
+        UpdateRoomCodes(); // A81
         UpdateHosting();
     }
 

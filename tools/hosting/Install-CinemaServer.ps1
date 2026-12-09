@@ -84,7 +84,13 @@ $domain.duckdns.org:443 {
 			disable_http_challenge
 		}
 	}
-	reverse_proxy 127.0.0.1:7880
+	# Room codes (A81): joins are answered by Cinema's companion on this PC while the game runs.
+	handle /cinema/join {
+		reverse_proxy 127.0.0.1:7890
+	}
+	handle {
+		reverse_proxy 127.0.0.1:7880
+	}
 }
 "@ | Set-Content -Path $caddyfile -Encoding ascii
 Write-Output "Wrote $caddyfile for $domain.duckdns.org"

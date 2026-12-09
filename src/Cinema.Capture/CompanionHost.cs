@@ -16,6 +16,7 @@ internal sealed class CompanionHost : IAsyncDisposable
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly object sessionGate = new();
     private readonly Hosting.HostEngine host;
+    private readonly Hosting.RoomJoinService roomJoins;
     private Hosting.HostEngine Host => host;
     // A71: once the game has refused a shared texture, later capture sessions start in shared-memory mode.
     private volatile bool captureMemory;
@@ -35,6 +36,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         this.token = token;
         this.parentPid = parentPid;
         host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
+        roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m));
     }
 
     public async Task<int> RunAsync()
@@ -255,6 +257,13 @@ internal sealed class CompanionHost : IAsyncDisposable
                 return true;
             case HostStop:
                 _ = Task.Run(Host.StopAsync);
+                return true;
+            // A81: room codes.
+            case RoomCodeOpen roomOpen:
+                roomJoins.Open(roomOpen);
+                return true;
+            case RoomCodeClose:
+                await roomJoins.CloseAsync();
                 return true;
 
             case Shutdown:
@@ -511,6 +520,7 @@ internal sealed class CompanionHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await host.DisposeAsync(); // ends the server programs and closes the router ports
+        await roomJoins.DisposeAsync();
         StopSession(null);
         await StopViewerAsync();
         hotkey?.Dispose();

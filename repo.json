@@ -3,11 +3,11 @@
     "Author": "ventechxiv",
     "Name": "Cinema",
     "InternalName": "Cinema",
-    "AssemblyVersion": "0.1.0.9",
-    "TestingAssemblyVersion": "0.1.0.9",
+    "AssemblyVersion": "0.1.0.10",
+    "TestingAssemblyVersion": "0.1.0.10",
     "Punchline": "Share your screen into FFXIV and watch together.",
     "Description": "Cinema is an in-game screen sharing and watch-party plugin. TESTING BUILD.\n\nCapture a monitor or window you pick (with sound if you choose), show it on screens you place in the world, and broadcast it to friends who watch inside their own game. Capture and broadcasting never start on their own: you choose the source and confirm every time.\n\nWatching needs an invite code from the person broadcasting (Watch tab -> Paste invite). Broadcasting can run through your own PC (Settings -> Host from this PC: three steps, no server knowledge needed) or through a LiveKit server you run yourself.\n\nA small companion process (Cinema.Capture) does the capturing and streaming outside the game process.\n\nCommands:\n/cinema - main window\n/cinema stop - stop capturing immediately\nCtrl+Shift+F12 - emergency stop, works even when the game is not focused",
-    "Changelog": "0.1.0.9 (testing): Hosting from your PC verified on two home connections. Joining from an invite prompt now opens the Watch tab and joins even when Cinema was closed. Stopping a broadcast always stops hosting, also when it was started with Test hosting now. Clearer message when a join times out (the host's video ports may be blocked). The hosting log now shows what the router really forwards. Who is watching is shown larger and in colour, and viewers see everyone in the room too.",
+    "Changelog": "0.1.0.10 (testing): Room codes for watch parties. Make one reusable code on the Live tab and post it in FC chat or anywhere; everyone joins under the display name from their own Settings, and a room code posted in chat brings up the Join prompt. New room code makes the old one stop working. Own-server hosts need one new Caddy route (see SELF_HOSTING.md); Host from this PC sets it up by itself.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/ventechxiv/Cinema",
     "Tags": [ "screen share", "streaming", "cinema", "social", "housing", "watch party" ],
@@ -16,9 +16,9 @@
     "LoadPriority": 0,
     "IsTestingExclusive": false,
     "AcceptsFeedback": true,
-    "LastUpdate": 1796845039,
-    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip",
-    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip"
+    "LastUpdate": 1796847142,
+    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.10/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.10/latest.zip",
+    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.10/latest.zip"
   }
 ]

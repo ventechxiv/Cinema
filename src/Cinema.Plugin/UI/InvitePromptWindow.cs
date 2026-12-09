@@ -15,6 +15,7 @@ internal sealed class InvitePromptWindow : Window
     private string? code;
     private string sender = "";
     private Invite? invite;
+    private RoomCodeInfo? room;
 
     public InvitePromptWindow(MainWindow main)
         : base("Cinema invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
@@ -29,11 +30,27 @@ internal sealed class InvitePromptWindow : Window
         code = inviteCode;
         sender = from;
         invite = parsed;
+        room = null;
+        IsOpen = true;
+    }
+
+    /// <summary>A81: a room code posted in chat.</summary>
+    public void OfferRoom(string roomCode, string from, RoomCodeInfo parsed)
+    {
+        code = roomCode;
+        sender = from;
+        room = parsed;
+        invite = null;
         IsOpen = true;
     }
 
     public override void Draw()
     {
+        if (code is not null && room is not null)
+        {
+            DrawRoom(room);
+            return;
+        }
         if (code is null || invite is null)
         {
             IsOpen = false;
@@ -55,6 +72,30 @@ internal sealed class InvitePromptWindow : Window
         if (ImGui.Button("Ignore", new Vector2(140, 28)))
         {
             code = null;
+            IsOpen = false;
+        }
+    }
+
+    private void DrawRoom(RoomCodeInfo info)
+    {
+        var host = Uri.TryCreate(info.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+        ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} posted a Cinema room code.");
+        ImGui.Text($"Room \"{MainWindow.SafeLabel(info.Room)}\" on {MainWindow.SafeLabel(host)}");
+        ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");
+        ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
+        ImGui.Spacing();
+        if (ImGui.Button("Join", new Vector2(140, 28)))
+        {
+            main.AcceptInvite(code!);
+            code = null;
+            room = null;
+            IsOpen = false;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        {
+            code = null;
+            room = null;
             IsOpen = false;
         }
     }

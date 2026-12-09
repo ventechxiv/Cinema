@@ -41,7 +41,16 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-09 (0.1.0.9, AUDIT A78–A80)
+### Last results — 2026-12-09 (0.1.0.10, AUDIT A81)
+
+- Unit: 281/281. Probe (game closed, video playing): 78/78, including "a room code gets a pass
+  through the server's /cinema/join" (needs the route in the server's Caddyfile, SELF_HOSTING.md).
+- Hosting probe: 16/16, including a wrong room password refused (403) over the internet path, a
+  room code getting a pass, the host seeing who joined, and a real join under the chosen name.
+- **In game (pending):** Live tab → Make a room code → Copy → post it in FC chat; a friend gets the
+  Join prompt (or pastes it on the Watch tab) and appears under their Settings display name.
+
+### Earlier results — 2026-12-09 (0.1.0.9, AUDIT A78–A80)
 
 - Unit: 272/272. Probe (game closed, video playing): 75/75, including "the viewer sees who is in
   the room". A run with the video paused fails the picture checks (about 1 FPS): keep it playing.
