@@ -41,6 +41,13 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-09 (0.1.0.11, AUDIT A82)
+
+- Plugin-only change (Live tab notice); the companion is unchanged since 0.1.0.10, so its probe
+  results below still apply. Unit: 281/281.
+- In game (0.1.0.10): an FC member joined from a room code under their own name, over Host from
+  this PC, once the host was live.
+
 ### Last results — 2026-12-09 (0.1.0.10, AUDIT A81)
 
 - Unit: 281/281. Probe (game closed, video playing): 78/78, including "a room code gets a pass

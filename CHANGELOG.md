@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.11 — testing build (2026-12-09)
+
+- **Room codes: clearer when they can be joined.** With Host from this PC, the Live tab now says
+  "Not joinable yet: go live first" until hosting runs, instead of "Room code works". Before,
+  friends got "Could not reach the host's server" with no hint why (A82).
+- Room codes verified in game: an FC member joined from a room code under their own name (A81).
+
 ## 0.1.0.10 — testing build (2026-12-09)
 
 - **Room codes for watch parties:** one reusable code for the whole group instead of an invite per

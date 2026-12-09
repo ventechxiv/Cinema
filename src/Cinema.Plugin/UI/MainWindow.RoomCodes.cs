@@ -173,7 +173,11 @@ internal sealed partial class MainWindow
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Makes a new code. People already watching stay; the old code can no longer be used to join.");
 
-        if (roomCodeStatus is { Open: true } s)
+        // A82: with Host from this PC, joins reach this PC only while hosting runs (it starts on Go live);
+        // before that, joiners get "could not reach the host's server".
+        if (config.LiveEasyHost && !hosting.IsRunning)
+            ImGui.TextColored(Theme.Warn, "Not joinable yet: go live first. Hosting from this PC starts when you go live, and room-code joins need it.");
+        else if (roomCodeStatus is { Open: true } s)
             ImGui.TextColored(Theme.Good, s.Joined > 0 ? $"Room code works · {s.Joined} joined with it (last: {SafeLabel(s.LastJoiner ?? "?")})" : "Room code works: people can join with it now.");
         else if (roomCodeStatus is { Detail: { } detail }) ImGui.TextColored(Theme.Warn, SafeLabel(detail));
         ImGui.TextColored(Theme.Muted, config.LiveEasyHost
