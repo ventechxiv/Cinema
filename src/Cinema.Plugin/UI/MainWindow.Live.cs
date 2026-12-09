@@ -28,7 +28,9 @@ internal sealed partial class MainWindow
     private string DisplayName => LiveText.IsDisplayName(config.LiveDisplayName) ? config.LiveDisplayName : DefaultDisplayName;
 
     /// <summary>The address put into invites: the public one if set, otherwise the one this PC uses.</summary>
-    private string InviteServerUrl => config.LiveInviteUrl.Trim().Length > 0 ? config.LiveInviteUrl.Trim() : config.LiveServerUrl;
+    private string InviteServerUrl => config.LiveEasyHost
+        ? hosting.PublicUrl ?? config.LiveEasyHostUrl // A76: this PC's public address (the last one, before going live)
+        : config.LiveInviteUrl.Trim().Length > 0 ? config.LiveInviteUrl.Trim() : config.LiveServerUrl;
 
     /// <summary>Folder where tools/hosting/Install-CinemaServer.ps1 keeps this PC's server keys and name.</summary>
     private static string LocalServerFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CinemaServer");
@@ -104,6 +106,15 @@ internal sealed partial class MainWindow
     /// <summary>The keys to sign with: this PC's server's (read from its folder) or the ones entered in Settings.</summary>
     private bool TryGetKeys(bool fresh, out string key, out string secret, out string? problem)
     {
+        if (config.LiveEasyHost)
+        {
+            var keys = ReadHostKeys(fresh);
+            (key, secret) = keys ?? ("", "");
+            problem = keys is null ? "Hosting from this PC is not set up yet (Settings tab)." : null;
+            if (keys is not null && hosting.Status is { FirewallReady: false }) problem = "Hosting from this PC: allow it through the firewall first (Settings tab).";
+            if (problem is not null) return false;
+            return keys is not null;
+        }
         if (config.LiveUseThisPc)
         {
             var server = ReadLocalServer(fresh, out problem);
@@ -119,7 +130,7 @@ internal sealed partial class MainWindow
     /// <summary>Server address and keys are filled in and well-formed.</summary>
     private bool ServerReady(out string? problem)
     {
-        if (!LiveText.IsServerUrl(config.LiveServerUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings tab)"; return false; }
+        if (!LiveText.IsServerUrl(ConnectUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings tab)"; return false; }
         return TryGetKeys(fresh: false, out _, out _, out problem);
     }
 
@@ -191,7 +202,7 @@ internal sealed partial class MainWindow
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
         else if (!roomOk && config.LiveRoom.Length > 0) ImGui.TextColored(Theme.Warn, "Room names use letters, digits, spaces, - and _ (no leading or trailing space).");
 
-        var canGo = ready && roomOk && controller.IsActive && controller.ActiveSessionId is not null;
+        var canGo = ready && roomOk && controller.IsActive && controller.ActiveSessionId is not null && !AutoRun.IsWaiting;
         if (!canGo) ImGui.BeginDisabled();
         ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
@@ -202,7 +213,9 @@ internal sealed partial class MainWindow
         }
         ImGui.PopStyleColor(2);
         if (!canGo) ImGui.EndDisabled();
-        if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
+        if (AutoRun.IsWaiting)
+            ImGui.TextColored(Theme.Warn, "Starting hosting on this PC… " + SafeLabel(hosting.Status?.Detail ?? ""));
+        else         if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
         else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why)
             ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(LiveText.Explain(why, watching: false)));
         DrawInvite(config.LiveRoom);
@@ -237,6 +250,7 @@ internal sealed partial class MainWindow
             if (!ServerReady(out problem)) return null;
             if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name on Cinema's Live tab first."; return null; }
             if (!TryGetKeys(fresh: true, out var key, out var secret, out problem)) return null;
+            if (!LiveText.IsServerUrl(InviteServerUrl, out _)) { problem = "Go live once with hosting so Cinema learns your internet address, then invite."; return null; }
             var code = InviteCode.Create(key, secret, InviteServerUrl, InviteRoom, guest, lifetime, DateTimeOffset.UtcNow);
             validUntil = DateTimeOffset.Now.Add(lifetime);
             return code;
@@ -290,9 +304,11 @@ internal sealed partial class MainWindow
 
         var guest = inviteGuest.Trim();
         var ready = ServerReady(out var problem);
-        var ok = ready && LiveText.IsRoomName(room) && LiveText.IsDisplayName(guest);
+        var ok = ready && LiveText.IsRoomName(room) && LiveText.IsDisplayName(guest) && LiveText.IsServerUrl(InviteServerUrl, out _);
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
         else if (!LiveText.IsRoomName(room)) ImGui.TextColored(Theme.Muted, "Enter a room name above first.");
+        else if (!LiveText.IsServerUrl(InviteServerUrl, out _) && config.LiveEasyHost)
+            ImGui.TextColored(Theme.Muted, "Go live once so Cinema learns your internet address; then you can invite.");
 
         if (!ok) ImGui.BeginDisabled();
         if (ImGui.Button("Copy invite to clipboard##inviteCopy"))
@@ -303,7 +319,8 @@ internal sealed partial class MainWindow
                 if (!TryGetKeys(fresh: true, out var key, out var secret, out var keyProblem)) throw new ArgumentException(keyProblem);
                 var code = InviteCode.Create(key, secret, InviteServerUrl, room, guest, lifetime, DateTimeOffset.UtcNow);
                 ImGui.SetClipboardText(code);
-                inviteMessage = $"Invite for {guest} copied, valid until {DateTimeOffset.Now.Add(lifetime):g}. Send it to them privately.";
+                inviteMessage = $"Invite for {guest} copied, valid until {DateTimeOffset.Now.Add(lifetime):g}. Send it to them privately."
+                    + (config.LiveEasyHost ? " They can join while you are live." : "");
                 inviteMessageIsError = false;
             }
             catch (ArgumentException e)
@@ -330,7 +347,8 @@ internal sealed partial class MainWindow
         if (!ImGui.BeginPopupModal(GoLivePopup, ref open, ImGuiWindowFlags.NoResize)) return;
 
         var source = controller.ActiveSource;
-        var host = Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri) ? uri.Authority : "?";
+        Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri);
+        var host = config.LiveEasyHost ? "this PC" : uri?.Authority ?? "?";
         var preset = QualityPresets.Get(config.QualityPresetId);
         var region = config.ToCaptureOptions(source).Region;
         ImGui.TextWrapped($"Everyone who joins room \"{config.LiveRoom}\" on {host} will see and hear:");
@@ -344,7 +362,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.TextColored(Theme.Warn, "Anything visible in this source is broadcast, including private messages, notifications and passwords.");
         ImGui.TextWrapped("Cinema does not record. The server only forwards the stream, but anyone watching could record their own screen.");
-        if (!LiveText.IsLocal(config.LiveServerUrl) && uri?.Scheme == "ws")
+        if (!config.LiveEasyHost && !LiveText.IsLocal(config.LiveServerUrl) && uri?.Scheme == "ws")
             ImGui.TextColored(Theme.Warn, "This server address is not encrypted (ws://). Use wss:// for servers outside your PC.");
         ImGui.Spacing();
         ImGui.Checkbox("I understand, go live", ref goLiveChecked);
@@ -352,11 +370,7 @@ internal sealed partial class MainWindow
         if (!goLiveChecked) ImGui.BeginDisabled();
         if (ImGui.Button("Go live", new Vector2(120, 0)))
         {
-            var token = MintToken(config.LiveRoom, publish: true);
-            var result = token is null
-                ? GoLiveResult.InvalidSettings
-                : live.RequestGoLive(goLiveChecked, controller.ActiveSessionId, config.LiveServerUrl, token, config.LiveRoom, LiveVideo(), region, audio is not null);
-            liveMessage = result == GoLiveResult.Sent ? null : Describe(result);
+            ConfirmGoLive(); // A76: starts hosting first when broadcasting through this PC
             ImGui.CloseCurrentPopup();
         }
         if (!goLiveChecked) ImGui.EndDisabled();
@@ -477,7 +491,7 @@ internal sealed partial class MainWindow
             var token = MintToken(config.WatchRoom, publish: false);
             watchMessage = token is null
                 ? Describe(WatchResult.InvalidSettings)
-                : Describe(live.RequestWatch(config.LiveServerUrl, token, config.WatchRoom, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+                : Describe(live.RequestWatch(ConnectUrl, token, config.WatchRoom, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
         }
         if (!ready || !roomOk) ImGui.EndDisabled();
         DrawWatchFooter(invited: false);
@@ -536,73 +550,81 @@ internal sealed partial class MainWindow
 
     private void DrawServerSettings()
     {
+        DrawHostSettings();
+
         ImGui.Spacing();
         ImGui.Separator();
-        ImGui.TextColored(Theme.Accent, "Streaming server (testing)");
-        ImGui.TextWrapped("Cinema has no built-in server. For now, point it at your own LiveKit test server (see SELF_HOSTING.md).");
+        ImGui.TextColored(Theme.Accent, "Your own server (advanced)");
+        ImGui.TextWrapped("Or point Cinema at a LiveKit server you run yourself (see SELF_HOSTING.md).");
 
-        var url = config.LiveServerUrl;
-        ImGui.SetNextItemWidth(300);
-        if (ImGui.InputTextWithHint("Server address##liveUrl", "ws://127.0.0.1:7880", ref url, LiveLimits.MaxUrlLength)) config.LiveServerUrl = url;
-        if (ImGui.IsItemDeactivatedAfterEdit()) save();
-        if (config.LiveServerUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveServerUrl, out var urlProblem))
-            ImGui.TextColored(Theme.Warn, urlProblem!);
-
-        if (config.LiveUseThisPc)
-        {
-            // Keys come from this PC's server folder each time; nothing to type, nothing stored here.
-            var server = ReadLocalServer(fresh: false, out var serverProblem);
-            if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's Cinema server (key {server.Key}), read from its folder each time.");
-            else ImGui.TextColored(Theme.Warn, serverProblem!);
-            if (ImGui.SmallButton("Enter keys by hand instead##liveManualKeys"))
-            {
-                config.LiveUseThisPc = false;
-                save();
-            }
-        }
+        if (config.LiveEasyHost)
+            ImGui.TextColored(Theme.Muted, "Not used while you broadcast through this PC (Host from this PC, above).");
         else
         {
-            var key = config.LiveApiKey;
-            ImGui.SetNextItemWidth(200);
-            if (ImGui.InputText("API key##liveKey", ref key, 128)) config.LiveApiKey = key.Trim();
+            var url = config.LiveServerUrl;
+            ImGui.SetNextItemWidth(300);
+            if (ImGui.InputTextWithHint("Server address##liveUrl", "ws://127.0.0.1:7880", ref url, LiveLimits.MaxUrlLength)) config.LiveServerUrl = url;
             if (ImGui.IsItemDeactivatedAfterEdit()) save();
+            if (config.LiveServerUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveServerUrl, out var urlProblem))
+                ImGui.TextColored(Theme.Warn, urlProblem!);
 
-            var secret = config.LiveApiSecret;
-            ImGui.SetNextItemWidth(200);
-            if (ImGui.InputText("API secret##liveSecret", ref secret, 256, showSecret ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.Password))
-                config.LiveApiSecret = secret.Trim();
-            if (ImGui.IsItemDeactivatedAfterEdit()) save();
+            if (config.LiveUseThisPc)
+            {
+                // Keys come from this PC's server folder each time; nothing to type, nothing stored here.
+                var server = ReadLocalServer(fresh: false, out var serverProblem);
+                if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's Cinema server (key {server.Key}), read from its folder each time.");
+                else ImGui.TextColored(Theme.Warn, serverProblem!);
+                if (ImGui.SmallButton("Enter keys by hand instead##liveManualKeys"))
+                {
+                    config.LiveUseThisPc = false;
+                    save();
+                }
+            }
+            else
+            {
+                var key = config.LiveApiKey;
+                ImGui.SetNextItemWidth(200);
+                if (ImGui.InputText("API key##liveKey", ref key, 128)) config.LiveApiKey = key.Trim();
+                if (ImGui.IsItemDeactivatedAfterEdit()) save();
+
+                var secret = config.LiveApiSecret;
+                ImGui.SetNextItemWidth(200);
+                if (ImGui.InputText("API secret##liveSecret", ref secret, 256, showSecret ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.Password))
+                    config.LiveApiSecret = secret.Trim();
+                if (ImGui.IsItemDeactivatedAfterEdit()) save();
+                ImGui.SameLine();
+                ImGui.Checkbox("Show##showSecret", ref showSecret);
+            }
+
+            if (ImGui.SmallButton("Use local dev-server keys"))
+            {
+                // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
+                config.LiveUseThisPc = false;
+                config.LiveApiKey = "devkey";
+                config.LiveApiSecret = "secret";
+                config.LiveInviteUrl = "";
+                if (config.LiveServerUrl.Length == 0) config.LiveServerUrl = "ws://127.0.0.1:7880";
+                save();
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses.");
             ImGui.SameLine();
-            ImGui.Checkbox("Show##showSecret", ref showSecret);
-        }
+            if (ImGui.SmallButton("Use this PC's Cinema server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's Cinema server.";
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
+            if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
 
-        if (ImGui.SmallButton("Use local dev-server keys"))
-        {
-            // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
-            config.LiveUseThisPc = false;
-            config.LiveApiKey = "devkey";
-            config.LiveApiSecret = "secret";
-            config.LiveInviteUrl = "";
-            if (config.LiveServerUrl.Length == 0) config.LiveServerUrl = "ws://127.0.0.1:7880";
-            save();
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses.");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Use this PC's Cinema server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's Cinema server.";
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
-        if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
+            var inviteUrl = config.LiveInviteUrl;
+            ImGui.SetNextItemWidth(300);
+            if (ImGui.InputTextWithHint("Address for invites##liveInviteUrl", "same as the server address", ref inviteUrl, LiveLimits.MaxUrlLength)) config.LiveInviteUrl = inviteUrl.Trim();
+            if (ImGui.IsItemDeactivatedAfterEdit()) save();
+            if (config.LiveInviteUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveInviteUrl, out var inviteUrlProblem))
+                ImGui.TextColored(Theme.Warn, inviteUrlProblem!);
+            ImGui.TextColored(Theme.Muted, "The address guests connect to, if it differs from yours (e.g. your wss:// name when the server runs on this PC).");
+            if (!config.LiveUseThisPc)
+            {
+                ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
+                ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
+            }
 
-        var inviteUrl = config.LiveInviteUrl;
-        ImGui.SetNextItemWidth(300);
-        if (ImGui.InputTextWithHint("Address for invites##liveInviteUrl", "same as the server address", ref inviteUrl, LiveLimits.MaxUrlLength)) config.LiveInviteUrl = inviteUrl.Trim();
-        if (ImGui.IsItemDeactivatedAfterEdit()) save();
-        if (config.LiveInviteUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveInviteUrl, out var inviteUrlProblem))
-            ImGui.TextColored(Theme.Warn, inviteUrlProblem!);
-        ImGui.TextColored(Theme.Muted, "The address guests connect to, if it differs from yours (e.g. your wss:// name when the server runs on this PC).");
-        if (!config.LiveUseThisPc)
-        {
-            ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
-            ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
         }
 
         var name = config.LiveDisplayName;

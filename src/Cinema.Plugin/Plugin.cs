@@ -26,6 +26,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CompanionClient companion;
     private readonly CaptureController controller;
     private readonly LiveController live;
+    private readonly Cinema.Shared.Hosting.HostController hosting;
     private readonly WindowSystem windows = new("Cinema");
     // The capture indicator lives apart so it stays visible when the game UI is hidden (privacy).
     private readonly WindowSystem overlays = new("CinemaOverlays");
@@ -54,17 +55,20 @@ public sealed class Plugin : IDalamudPlugin
         controller = new CaptureController(companion.Send);
         controller.SetOptions(config.ToCaptureOptions(null));
         live = new LiveController(companion.Send);
+        hosting = new Cinema.Shared.Hosting.HostController(companion.Send);
+        hosting.StateChanged += s => log.Information($"Hosting: {s.State}{(s.Detail is { } d ? " (" + d + ")" : "")}.");
 
         companion.Connected += controller.OnConnected;
         companion.Disconnected += controller.OnDisconnected;
         companion.Connected += live.OnConnected;
         companion.Disconnected += _ => live.OnDisconnected();
+        companion.Disconnected += _ => hosting.OnDisconnected();
         live.Notice += OnLiveNotice;
         companion.MessageReceived += OnCompanionMessage;
         controller.Stopped += OnCaptureStopped;
 
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
-        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture);
+        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting);
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
         windows.AddWindow(invitePrompt);
@@ -156,6 +160,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
         if (live.Handle(message)) return;
+        if (hosting.Handle(message)) return;
         controller.Handle(message);
     }
 
@@ -174,6 +179,8 @@ public sealed class Plugin : IDalamudPlugin
             if (controller.ActiveSessionId != session) live.OnCaptureEnded(session);
             else live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
         }
+
+        main.UpdateHosting(); // A76: Go live through this PC waits for hosting, which stops after the broadcast
 
         var watched = live.IsWatching ? live.WatchSurface : null;
         if (!ReferenceEquals(watched, watchSurfaceSeen))

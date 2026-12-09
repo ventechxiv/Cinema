@@ -37,6 +37,11 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(UseCaptureFrameMemory), "useCaptureFrameMemory")]
 [JsonDerivedType(typeof(IpcError), "error")]
 [JsonDerivedType(typeof(Shutdown), "shutdown")]
+[JsonDerivedType(typeof(HostPrepare), "hostPrepare")]
+[JsonDerivedType(typeof(HostAllowFirewall), "hostAllowFirewall")]
+[JsonDerivedType(typeof(HostStart), "hostStart")]
+[JsonDerivedType(typeof(HostStop), "hostStop")]
+[JsonDerivedType(typeof(HostStatus), "hostStatus")]
 public abstract record IpcMessage;
 
 /// <summary>Companion → plugin. First message; proves the companion was launched by this plugin instance.</summary>
@@ -159,3 +164,35 @@ public sealed record UseFrameMemory(int WatchId) : IpcMessage;
 
 /// <summary>Plugin → companion: as <see cref="UseFrameMemory"/>, for the local capture preview; applies to later capture sessions too (A71).</summary>
 public sealed record UseCaptureFrameMemory(int SessionId) : IpcMessage;
+
+// ---------------- Easy hosting (A76) ----------------
+
+/// <summary>Plugin → companion: download and check the server programs and make this PC's server keys (once).</summary>
+public sealed record HostPrepare : IpcMessage;
+
+/// <summary>Plugin → companion: add the firewall rules (Windows asks the player once for permission).</summary>
+public sealed record HostAllowFirewall : IpcMessage;
+
+/// <summary>Plugin → companion: open the router ports, start the server and get its certificate.</summary>
+public sealed record HostStart : IpcMessage;
+
+/// <summary>Plugin → companion: stop the server and close the router ports.</summary>
+public sealed record HostStop : IpcMessage;
+
+public enum HostState
+{
+    NotSetUp,
+    Preparing,
+    Ready,
+    Starting,
+    Running,
+    Stopping,
+    Failed,
+}
+
+/// <summary>Companion → plugin: where hosting stands.</summary>
+/// <param name="PublicUrl">wss://&lt;public IP&gt; while running: what invites point at.</param>
+/// <param name="Percent">Download progress while preparing, else -1.</param>
+/// <param name="FirewallReady">The firewall rules for the current programs exist.</param>
+/// <param name="Prepared">The programs are installed and checked, and the keys exist.</param>
+public sealed record HostStatus(HostState State, string? Detail, string? PublicUrl, int Percent, bool FirewallReady, bool Prepared = false) : IpcMessage;

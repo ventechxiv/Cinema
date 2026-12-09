@@ -1,0 +1,132 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace Cinema.Capture.Hosting;
+
+/// <summary>
+/// The home router over UPnP (A76): reads its internet address and opens or closes port forwards.
+/// Asks through the physical network adapter, not a VPN tunnel, so the answer is the home router's.
+/// </summary>
+internal sealed class Upnp
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
+
+    public Uri ControlUrl { get; }
+    public string ServiceType { get; }
+    public IPAddress LocalIp { get; }
+    public string Router { get; }
+
+    private Upnp(Uri controlUrl, string serviceType, IPAddress localIp, string router)
+    {
+        ControlUrl = controlUrl;
+        ServiceType = serviceType;
+        LocalIp = localIp;
+        Router = router;
+    }
+
+    /// <summary>The LAN address of the physical adapter that has a default gateway, or null.</summary>
+    public static IPAddress? FindLanAddress()
+    {
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up) continue;
+            if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            if (Regex.IsMatch(nic.Description + " " + nic.Name, "Tunnel|VPN|WireGuard|TAP|Wintun|NordLynx|Virtual|Hyper-V|VMware|VirtualBox|Tailscale|ZeroTier", RegexOptions.IgnoreCase))
+                continue;
+            var props = nic.GetIPProperties();
+            if (!props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
+            var v4 = props.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
+            if (v4 is not null) return v4.Address;
+        }
+        return null;
+    }
+
+    /// <summary>Finds the router's WAN service, or null when no router answers (UPnP off or not supported).</summary>
+    public static async Task<Upnp?> FindAsync(CancellationToken ct)
+    {
+        var local = FindLanAddress();
+        if (local is null) return null;
+        Uri? location = null;
+        using (var udp = new UdpClient(new IPEndPoint(local, 0)))
+        {
+            var msg = Encoding.ASCII.GetBytes("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n"
+                + "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n");
+            await udp.SendAsync(msg, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900), ct);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                while (location is null)
+                {
+                    var reply = await udp.ReceiveAsync(wait.Token);
+                    var m = Regex.Match(Encoding.ASCII.GetString(reply.Buffer), @"(?im)^LOCATION:\s*(\S+)");
+                    // Only accept a description served from the home network (never follow a reply elsewhere).
+                    if (m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out var u) && u.Scheme == "http"
+                        && IPAddress.TryParse(u.Host, out var host) && IsLan(host))
+                        location = u;
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+
+        var desc = XDocument.Parse(await Http.GetStringAsync(location, ct));
+        XNamespace ns = "urn:schemas-upnp-org:device-1-0";
+        var service = desc.Descendants(ns + "service").FirstOrDefault(s =>
+            Regex.IsMatch((string?)s.Element(ns + "serviceType") ?? "", "WAN(IP|PPP)Connection"));
+        if (service is null) return null;
+        var control = new Uri(location, (string?)service.Element(ns + "controlURL") ?? "");
+        if (!IPAddress.TryParse(control.Host, out var controlHost) || !IsLan(controlHost)) return null;
+        var device = desc.Descendants(ns + "device").FirstOrDefault();
+        var router = $"{(string?)device?.Element(ns + "manufacturer")} {(string?)device?.Element(ns + "modelName")}".Trim();
+        return new Upnp(control, (string)service.Element(ns + "serviceType")!, local, router.Length > 0 ? router : "router");
+    }
+
+    private static bool IsLan(IPAddress ip) =>
+        Cinema.Shared.Hosting.HostPlan.Classify(ip) == Cinema.Shared.Hosting.InternetAddressKind.Private;
+
+    private async Task<string> InvokeAsync(string action, string arguments, CancellationToken ct)
+    {
+        var body = $"<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+            + $"s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{action} xmlns:u=\"{ServiceType}\">{arguments}</u:{action}></s:Body></s:Envelope>";
+        using var request = new HttpRequestMessage(HttpMethod.Post, ControlUrl)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "text/xml"),
+        };
+        request.Headers.TryAddWithoutValidation("SOAPAction", $"\"{ServiceType}#{action}\"");
+        using var response = await Http.SendAsync(request, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var code = Regex.Match(text, "<errorDescription>([^<]{1,120})<").Groups[1].Value;
+            throw new IOException($"The router refused {action} ({(int)response.StatusCode}{(code.Length > 0 ? ": " + code : "")}).");
+        }
+        return text;
+    }
+
+    public async Task<IPAddress?> GetExternalAddressAsync(CancellationToken ct)
+    {
+        var text = await InvokeAsync("GetExternalIPAddress", "", ct);
+        var m = Regex.Match(text, "<NewExternalIPAddress>([^<]+)<");
+        return m.Success && IPAddress.TryParse(m.Groups[1].Value.Trim(), out var ip) ? ip : null;
+    }
+
+    public Task AddForwardAsync(int port, ProtocolType protocol, string description, CancellationToken ct) =>
+        InvokeAsync("AddPortMapping",
+            $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>"
+            + $"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{LocalIp}</NewInternalClient><NewEnabled>1</NewEnabled>"
+            + $"<NewPortMappingDescription>{SecurityElement.Escape(description)}</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>", ct);
+
+    public Task RemoveForwardAsync(int port, ProtocolType protocol, CancellationToken ct) =>
+        InvokeAsync("DeletePortMapping",
+            $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>", ct);
+
+    private static string Proto(ProtocolType p) => p == ProtocolType.Udp ? "UDP" : "TCP";
+}

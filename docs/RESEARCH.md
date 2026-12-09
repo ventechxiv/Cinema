@@ -138,3 +138,21 @@ Cinema encodes with Media Foundation itself. Names checked in TerraFX.Interop.Wi
 | `MFCreateDXGISurfaceBuffer(ID3D11Texture2D, texture, 0, FALSE)`, `MFCreateSample`, `SetSampleTime/Duration` (100 ns), `ProcessInput` | Input from the NV12 pool |
 | `GetOutputStreamInfo` (`MFT_OUTPUT_STREAM_PROVIDES_SAMPLES`), `ProcessOutput(MFT_OUTPUT_DATA_BUFFER)`, `MF_E_TRANSFORM_STREAM_CHANGE` → `GetOutputAvailableType`/`SetOutputType`, `MFSampleExtension_CleanPoint`, `ConvertToContiguousBuffer`, `Lock` | Annex B output (NVIDIA's MFT allocates the output samples itself) |
 | `ID3D11VideoDevice.CreateVideoProcessorEnumerator/CreateVideoProcessor/CreateVideoProcessorInputView/OutputView`, `CheckVideoProcessorFormat` (BGRA input, NV12 output), `ID3D11VideoContext.VideoProcessorBlt`, `VideoProcessorSetStream*`, `ID3D11VideoContext1.VideoProcessorSetStreamColorSpace1/SetOutputColorSpace1` (RGB full P709 → YCbCr studio P601) | BGRA → NV12 on the GPU |
+
+## Hosting without a domain (2026-12-09, for easy self-hosting)
+
+Tested on the host's own server (Caddy 2.11.9, only TCP 443 forwarded):
+
+- **sslip.io-style names are unsuitable:** sslip.io is not on the Public Suffix List, so every user
+  worldwide shares Let's Encrypt's 50-certificates-per-week limit for it.
+- **Let's Encrypt IP-address certificates work:** a site block for the bare public IPv4 address
+  with `tls { issuer acme { profile shortlived; disable_http_challenge } }` obtained a certificate
+  in about 2.5 s through the TLS-ALPN-01 challenge (validated at `<reversed-ip>.in-addr.arpa`),
+  valid about 6.5 days; Caddy renews it itself.
+- **Clients send no SNI to an IP address**, so Caddy aborted the handshake until the global option
+  `default_sni <ip>` was set.
+- With that, a guest joined LiveKit with the Rust SDK (`Livekit.Rtc.Dotnet` 0.1.9) through a short
+  invite (154 characters) whose server was `wss://<public ip>`: certificate accepted, connected.
+- Consequences for the design: no DNS name or account is needed; an invite carries the host's
+  current IP, so a changed IP only affects invites made before the change; the certificate must be
+  re-requested when the IP changes (Caddy does this when the site address changes).

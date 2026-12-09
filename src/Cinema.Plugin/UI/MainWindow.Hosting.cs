@@ -1,0 +1,166 @@
+using System.Numerics;
+using Cinema.Shared.Hosting;
+using Cinema.Shared.Ipc;
+using Cinema.Shared.Live;
+using Dalamud.Bindings.ImGui;
+
+namespace Cinema.Plugin.UI;
+
+/// <summary>
+/// A76 easy hosting: "Host from this PC" in Settings. The companion runs the server; this side sets it up,
+/// starts it when the player goes live, stops it after, and puts the host's public address into invites.
+/// </summary>
+internal sealed partial class MainWindow
+{
+    private Cinema.Shared.Hosting.HostAutoRun? autoRun;
+    private Cinema.Shared.Hosting.HostAutoRun AutoRun => autoRun ??= new Cinema.Shared.Hosting.HostAutoRun(hosting);
+
+    private (string Key, string Secret)? hostKeys;
+    private long? hostKeysReadAt;
+
+    /// <summary>The address this PC's broadcast and own watching connect to.</summary>
+    private string ConnectUrl => config.LiveEasyHost ? HostPlan.LocalUrl : config.LiveServerUrl;
+
+    /// <summary>Easy hosting's keys, from its folder (re-read at most every few seconds, always before signing).</summary>
+    private (string Key, string Secret)? ReadHostKeys(bool fresh)
+    {
+        if (fresh || hostKeysReadAt is not { } at || Environment.TickCount64 - at > 5000)
+        {
+            hostKeysReadAt = Environment.TickCount64;
+            try
+            {
+                var path = Path.Combine(HostPlan.DefaultDir, HostPlan.KeysFileName);
+                hostKeys = File.Exists(path) ? HostPlan.ParseKeys(File.ReadAllText(path)) : null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                hostKeys = null;
+            }
+        }
+        return hostKeys;
+    }
+
+    /// <summary>Go live confirmed: start hosting first when needed, then broadcast once it runs.</summary>
+    private void ConfirmGoLive()
+    {
+        liveMessage = null;
+        if (!config.LiveEasyHost || AutoRun.Begin()) SendGoLive();
+    }
+
+    private void SendGoLive()
+    {
+        var token = MintToken(config.LiveRoom, publish: true);
+        var region = config.ToCaptureOptions(controller.ActiveSource).Region;
+        var result = token is null
+            ? GoLiveResult.InvalidSettings
+            : live.RequestGoLive(true, controller.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), region, controller.Options.Audio is not null);
+        liveMessage = result == GoLiveResult.Sent ? null : Describe(result);
+        if (result != GoLiveResult.Sent) AutoRun.GoLiveFailed();
+    }
+
+    /// <summary>Once per frame (Plugin.UpdateLive): finishes a waiting Go live, stops hosting after its broadcast, remembers the address.</summary>
+    public void UpdateHosting()
+    {
+        if (hosting.PublicUrl is { } url && url != config.LiveEasyHostUrl)
+        {
+            config.LiveEasyHostUrl = url;
+            save();
+        }
+
+        switch (AutoRun.Update(live.IsLive, out var failure))
+        {
+            case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow when controller.ActiveSessionId is null:
+                liveMessage = "The capture stopped before hosting was ready.";
+                AutoRun.GoLiveFailed();
+                break;
+            case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow:
+                SendGoLive();
+                break;
+            case Cinema.Shared.Hosting.HostAutoRun.Step.Failed:
+                liveMessage = failure;
+                break;
+        }
+    }
+
+    private static string StateLabel(HostState s) => s switch
+    {
+        HostState.NotSetUp => "Not set up",
+        HostState.Preparing => "Setting up…",
+        HostState.Ready => "Ready (not running)",
+        HostState.Starting => "Starting…",
+        HostState.Running => "● Hosting",
+        HostState.Stopping => "Stopping…",
+        HostState.Failed => "Problem",
+        _ => s.ToString(),
+    };
+
+    private void DrawHostSettings()
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextColored(Theme.Accent, "Host from this PC");
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "Lets friends watch your broadcasts without anyone running a server. Your PC becomes the server "
+            + "while you are live: Cinema opens three ports on your router, and closes them when you stop.");
+        ImGui.PopTextWrapPos();
+
+        if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
+        {
+            ImGui.TextColored(Theme.Muted, "Waiting for Cinema's capture companion (Capture tab)…");
+            return;
+        }
+
+        var status = hosting.Status;
+        var state = hosting.State;
+        var color = state switch { HostState.Running => Theme.Live, HostState.Failed => Theme.Warn, HostState.Ready => Theme.Good, _ => Theme.Muted };
+        ImGui.TextColored(color, "Status: " + (status is null ? "checking…" : StateLabel(state)));
+        if (status?.Detail is { } detail && state is HostState.Failed or HostState.Starting or HostState.Preparing or HostState.Stopping)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextColored(state == HostState.Failed ? Theme.Warn : Theme.Muted, SafeLabel(detail));
+            ImGui.PopTextWrapPos();
+        }
+        if (state == HostState.Preparing && status!.Percent >= 0)
+            ImGui.ProgressBar(status.Percent / 100f, new Vector2(ImGui.GetContentRegionAvail().X, 0), $"{status.Percent}%");
+
+        // Step 1: download and check the two server programs (about 38 MB), make the keys.
+        if (state != HostState.Preparing && status?.Prepared != true)
+        {
+            if (ImGui.Button("1. Set up hosting##hostPrepare")) hosting.Prepare();
+            ImGui.TextColored(Theme.Muted, $"Downloads two free server programs (about {HostPlan.Programs.Sum(p => p.ApproxBytes) / 1_000_000} MB) and checks them.");
+            return;
+        }
+        if (state == HostState.Preparing) return;
+
+        // Step 2: one Windows permission prompt for the firewall.
+        if (status?.FirewallReady != true)
+        {
+            if (ImGui.Button("2. Allow through the Windows firewall##hostFirewall")) hosting.AllowFirewall();
+            ImGui.TextColored(Theme.Muted, "Windows asks for permission once. Click Yes.");
+            return;
+        }
+
+        // Step 3: use it.
+        var use = config.LiveEasyHost;
+        if (ImGui.Checkbox("Broadcast through this PC##hostUse", ref use))
+        {
+            config.LiveEasyHost = use;
+            save();
+        }
+        ImGui.TextColored(Theme.Muted, use
+            ? "Going live starts hosting by itself and stopping the broadcast stops it."
+            : "Turn this on to go live through your own PC instead of the server below.");
+
+        if (state == HostState.Running)
+        {
+            if (ImGui.SmallButton("Stop hosting##hostStop")) { AutoRun.Forget(); hosting.Stop(); }
+            if (live.IsLive) { ImGui.SameLine(); ImGui.TextColored(Theme.Muted, "(viewers will be disconnected)"); }
+        }
+        else if (state is HostState.Ready or HostState.Failed)
+        {
+            if (ImGui.SmallButton("Test hosting now##hostTest")) hosting.Start();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Stop it again when it shows Hosting.");
+            if (state == HostState.Failed) { ImGui.SameLine(); if (ImGui.SmallButton("Set up again##hostRePrepare")) hosting.Prepare(); }
+        }
+    }
+}

@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="TerraFX.Interop.Windows" Version="10.0.26100.5" />
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+    <PackageReference Include="Livekit.Rtc.Dotnet" Version="0.1.9" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Cinema.Plugin\Companion\CompanionPipe.cs" Link="CompanionPipe.cs" />

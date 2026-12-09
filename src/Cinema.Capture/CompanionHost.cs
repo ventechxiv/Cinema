@@ -15,6 +15,8 @@ internal sealed class CompanionHost : IAsyncDisposable
     private readonly CancellationTokenSource cts = new();
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly object sessionGate = new();
+    private readonly Hosting.HostEngine host;
+    private Hosting.HostEngine Host => host;
     // A71: once the game has refused a shared texture, later capture sessions start in shared-memory mode.
     private volatile bool captureMemory;
 
@@ -32,6 +34,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         this.pipeName = pipeName;
         this.token = token;
         this.parentPid = parentPid;
+        host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
     }
 
     public async Task<int> RunAsync()
@@ -62,6 +65,7 @@ internal sealed class CompanionHost : IAsyncDisposable
 
         d3d = new D3DContext(welcome.AdapterLuid);
         Log.Info($"Capture device ready on {d3d.AdapterName}{(D3DContext.IsWine ? " (Wine/Proton: watching only, pictures through shared memory)" : "")}.");
+        _ = Task.Run(Host.ReportNow); // A76: tell the plugin whether hosting is set up
 
         hotkey = new EmergencyHotkey(() => _ = EmergencyStopAsync());
         if (!await hotkey.Registered)
@@ -237,6 +241,20 @@ internal sealed class CompanionHost : IAsyncDisposable
 
             case StopWatch stopWatch:
                 await StopViewerAsync(stopWatch.WatchId);
+                return true;
+
+            // A76: easy hosting. Long steps (downloads, the certificate) run off the message loop.
+            case HostPrepare:
+                _ = Task.Run(() => Host.PrepareAsync(cts.Token));
+                return true;
+            case HostAllowFirewall:
+                _ = Task.Run(Host.AllowFirewallAsync);
+                return true;
+            case HostStart:
+                _ = Task.Run(() => Host.StartAsync(cts.Token));
+                return true;
+            case HostStop:
+                _ = Task.Run(Host.StopAsync);
                 return true;
 
             case Shutdown:
@@ -423,6 +441,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         var warnedRegion = false;
         while (await timer.WaitForNextTickAsync(ct))
         {
+            host.CheckAlive();
             CaptureSession? current;
             lock (sessionGate) current = session;
             if (current is null) continue;
@@ -491,6 +510,7 @@ internal sealed class CompanionHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await host.DisposeAsync(); // ends the server programs and closes the router ports
         StopSession(null);
         await StopViewerAsync();
         hotkey?.Dispose();

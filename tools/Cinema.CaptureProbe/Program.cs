@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Ipc;
+using HostState = Cinema.Shared.Ipc.HostState;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 using static TerraFX.Interop.DirectX.DirectX;
@@ -54,6 +55,53 @@ unsafe
     var hello = Read();
     Check(hello is Hello h && IpcValidator.TokensMatch(token, h.Token) && h.ProcessId == proc.Id, "handshake token and pid match");
     Write(new Welcome(IpcConstants.ProtocolVersion, luid));
+
+    // ---- A76: easy hosting, end to end on the real router (CINEMA_PROBE_HOST=1; runs alone) ----
+    if (Environment.GetEnvironmentVariable("CINEMA_PROBE_HOST") == "1")
+    {
+        Write(new HostPrepare());
+        var prepared = ReadUntil(m => m is HostStatus { State: HostState.Ready or HostState.Failed }, 300000) as HostStatus;
+        Check(prepared?.State == HostState.Ready, $"hosting set up: programs downloaded, checksums matched, keys made ({prepared?.Detail})");
+        if (prepared is { State: HostState.Ready, FirewallReady: false })
+        {
+            Console.WriteLine("  Windows asks for permission to add the firewall rules: click Yes.");
+            Write(new HostAllowFirewall());
+            Check(ReadUntil(m => m is HostStatus { FirewallReady: true }, 180000) is not null, "firewall rules added after one permission prompt");
+        }
+        Write(new HostStart());
+        var running = ReadUntil(m => m is HostStatus { State: HostState.Running or HostState.Failed }, 180000) as HostStatus;
+        Check(running?.State == HostState.Running, $"hosting runs: router ports open, certificate valid for the public address ({running?.Detail})");
+        if (running?.PublicUrl is { } publicUrl)
+        {
+            var keyLine = File.ReadAllLines(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Cinema", "Host", "keys.txt"))
+                .First(l => l.Contains(':'));
+            var (hk, hs) = (keyLine[..keyLine.IndexOf(':')].Trim(), keyLine[(keyLine.IndexOf(':') + 1)..].Trim());
+            var hostInvite = Cinema.Shared.Live.InviteCode.Create(hk, hs, publicUrl, "host-check", "Host check", TimeSpan.FromHours(1), DateTimeOffset.UtcNow);
+            Cinema.Shared.Live.InviteCode.TryParse(hostInvite, DateTimeOffset.UtcNow, out var parsedInvite, out _);
+            var guest = new LiveKit.Rtc.Room();
+            try
+            {
+                using var joinCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                guest.ConnectAsync(parsedInvite!.ServerUrl, parsedInvite.Token, new LiveKit.Rtc.RoomOptions(), joinCts.Token).GetAwaiter().GetResult();
+                Check(guest.IsConnected, $"a guest joins through a {hostInvite.Length}-character invite to wss://<public IP>");
+                guest.DisconnectAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Check(false, $"a guest joins through an invite to the public address ({ex.GetType().Name}: {ex.Message})");
+            }
+        }
+        Write(new HostStop());
+        Check(ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000) is not null, "hosting stops");
+        Thread.Sleep(500);
+        var leftovers = Process.GetProcessesByName("livekit-server").Concat(Process.GetProcessesByName("caddy"))
+            .Count(p => { try { return p.MainModule?.FileName?.Contains(Path.Combine("Cinema", "Host"), StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
+        Check(leftovers == 0, $"no server program is left running ({leftovers})");
+        Write(new Shutdown());
+        proc.WaitForExit(20000);
+        Console.WriteLine(failures.Count == 0 ? "ALL CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
+        return failures.Count == 0 ? 0 : 1;
+    }
 
     Write(new ListSources());
     var list = (SourceList)ReadUntil(m => m is SourceList)!;

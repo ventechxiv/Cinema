@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0.8 — testing build (2026-12-09)
+
+- **Host from this PC:** friends can now broadcast without running a server. Settings has three
+  steps: **Set up hosting** (downloads two free server programs, about 38 MB, and checks them
+  against built-in checksums), **Allow through the Windows firewall** (one Windows prompt), and
+  **Broadcast through this PC** (A76, A77).
+- After that, **Go live** starts the server on your PC, opens three ports on your router (UPnP),
+  gets a security certificate for your internet address, then goes live. When the broadcast
+  stops, the server stops and the router ports close.
+- Invites use your internet address automatically; friends can join while you are live.
+- Some connections cannot host: routers without UPnP, a second router in front, or an internet
+  provider that shares one address between customers (CGNAT). Cinema says which in plain words.
+- Your own server still works: Settings → "Your own server (advanced)".
+- **Window capture warning:** when a captured window stops sending pictures for 5 seconds (often a
+  covered browser), the Broadcast tab says so and how to fix it (A75; see Troubleshooting).
+- 271 unit tests; probe all checks pass (74); hosting checked end to end on a real router,
+  including a guest joining by invite. Not yet tried in game.
+
+
 ## 0.1.0.7 — testing build (2026-12-09)
 
 - **Invite from the game:** right-click a player → "Invite to Cinema" copies a ready

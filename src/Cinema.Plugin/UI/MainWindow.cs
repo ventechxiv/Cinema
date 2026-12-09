@@ -24,6 +24,7 @@ internal sealed partial class MainWindow : Window
     private readonly Action save;
     private readonly Action startCompanion;
     private readonly Action stopCapture;
+    private readonly Cinema.Shared.Hosting.HostController hosting;
 
     private readonly RegionEditor regionEditor = new();
     private volatile bool restarting;
@@ -33,7 +34,7 @@ internal sealed partial class MainWindow : Window
 
     public MainWindow(CaptureController controller, LiveController live, CompanionClient companion, Func<SharedTextureReceiver?> receiver,
         Func<SharedTextureReceiver?> watchReceiver, ScreenService screens,
-        Configuration config, Action save, Action startCompanion, Action stopCapture)
+        Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting)
         : base("Cinema###CinemaMain")
     {
         this.controller = controller;
@@ -46,6 +47,7 @@ internal sealed partial class MainWindow : Window
         this.save = save;
         this.startCompanion = startCompanion;
         this.stopCapture = stopCapture;
+        this.hosting = hosting;
         Size = new Vector2(560, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(420, 420), MaximumSize = new Vector2(4000, 4000) };
@@ -308,6 +310,9 @@ internal sealed partial class MainWindow : Window
         }
     }
 
+    private const long NoSourceFramesHintMs = 5000;
+    private long noSourceFramesSince;
+
     private void DrawStats()
     {
         var stats = controller.Stats;
@@ -319,6 +324,18 @@ internal sealed partial class MainWindow : Window
             Stat("Dropped", stats is null ? "–" : $"{stats.FramesDropped}");
             Stat("Duration", controller.IsActive ? Theme.FormatDuration(controller.Duration) : "–");
             ImGui.EndTable();
+        }
+
+        // A75: a covered browser stops drawing, so its capture goes silent. A still window does too, so this is a hint only.
+        var stalled = controller.IsActive && controller.ActiveSource is { Kind: CaptureSourceKind.Window } && stats is { SourceFps: < 0.5 };
+        if (!stalled) noSourceFramesSince = 0;
+        else if (noSourceFramesSince == 0) noSourceFramesSince = Environment.TickCount64;
+        if (stalled && Environment.TickCount64 - noSourceFramesSince >= NoSourceFramesHintMs)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextColored(Theme.Warn, "No new pictures from this window. If it should be moving: browsers stop drawing a window that is completely covered (for example by the game). "
+                + "Turning off the browser's hardware acceleration can fix this; or leave part of it visible, or move it to another monitor (see Troubleshooting).");
+            ImGui.PopTextWrapPos();
         }
     }
 

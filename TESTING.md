@@ -41,7 +41,19 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-09 (0.1.0.7, AUDIT A71–A74)
+### Last results — 2026-12-09 (0.1.0.8, AUDIT A75–A77)
+
+- Unit: 271/271. Probe (game closed, video playing): 74/74.
+- **Hosting probe** (`CINEMA_PROBE_HOST=1`, no other arguments needed; nothing else may use ports
+  443, 7880–7882, so stop a self-hosted server first): downloads and checks the programs, makes keys,
+  asks once for the firewall rules, opens the router ports, waits for the IP certificate, has a guest
+  join `wss://<public IP>` through an invite, stops, and checks no server program is left. All pass
+  on a TP-Link router.
+- **In game (pending):** Settings → Host from this PC → 1. Set up, 2. Allow (Windows prompt),
+  3. Broadcast through this PC; Go live shows the hosting steps and goes live; a friend joins by
+  right-click invite; Stop broadcast closes hosting (Settings shows "Ready (not running)").
+
+### Earlier results — 2026-12-09 (0.1.0.7, AUDIT A71–A74)
 
 - Unit: 245/245. Probe (game closed, video playing, viewer through a **short** invite over `wss://`):
   **all checks pass** (74; desktop-exclusion skipped itself, the video was loud). New checks: the

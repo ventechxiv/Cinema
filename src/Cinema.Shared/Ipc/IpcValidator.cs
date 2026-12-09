@@ -25,6 +25,9 @@ public static class IpcValidator
         CaptureStats s => s.SessionId <= 0 ? "sessionId" : !IsFinite(s.SourceFps, s.DeliveredFps, s.AvgCopyMs) || s.FramesSkipped < 0 || s.FramesDropped < 0 ? "stats" : null,
         IpcError e => !IsShort(e.Code) || !IsShortOrNull(e.Message) ? "error" : null,
         ListSources or StopCapture or Shutdown => null,
+        HostPrepare or HostAllowFirewall or HostStart or HostStop => null,
+        HostStatus h => !Enum.IsDefined(h.State) ? "state" : !IsShortOrNull(h.Detail) ? "detail" : h.Percent is < -1 or > 100 ? "percent"
+            : h.PublicUrl is not null && !Cinema.Shared.Live.LiveText.IsServerUrl(h.PublicUrl, out _) ? "publicUrl" : null,
         ListAudioSources => null,
         AudioSourceList a => ValidateAudioSources(a),
         AudioLevels l => l.SessionId <= 0 ? "sessionId"

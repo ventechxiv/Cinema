@@ -1,0 +1,484 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using Cinema.Shared.Hosting;
+using Cinema.Shared.Ipc;
+
+namespace Cinema.Capture.Hosting;
+
+/// <summary>
+/// Easy hosting (A76): runs a LiveKit server and Caddy on this PC for the player's own broadcasts.
+/// <list type="bullet">
+/// <item>Prepare: downloads the pinned programs, checks them against checksums built into Cinema (nothing
+/// unchecked ever runs), and makes this PC's server keys.</item>
+/// <item>Firewall: three inbound rules for these two programs only, added once with Windows' permission prompt.</item>
+/// <item>Start: reads the public address from the router, opens three router ports over UPnP, starts both
+/// programs (they die with the companion), and waits for the IP-address certificate.</item>
+/// <item>Stop: ends both programs and closes the router ports.</item>
+/// </list>
+/// </summary>
+internal sealed class HostEngine : IAsyncDisposable
+{
+    private const string FirewallGroup = "Cinema host";
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    private readonly string baseDir;
+    private readonly Action<HostStatus> report;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private HostState state = HostState.NotSetUp;
+    private string? detail;
+    private string? publicUrl;
+    private Process? liveKit, caddy;
+    private Upnp? router;
+    private readonly List<(int Port, ProtocolType Protocol)> opened = [];
+    private nint job;
+
+    public HostEngine(string baseDir, Action<HostStatus> report)
+    {
+        this.baseDir = baseDir;
+        this.report = report;
+    }
+
+    /// <summary>%LOCALAPPDATA%\Cinema\Host: the programs, keys, configs and certificates.</summary>
+    public static string DefaultDir => HostPlan.DefaultDir;
+
+    private string ProgramDir => Path.Combine(baseDir, "programs");
+    private string ExePath(HostProgram p) => Path.Combine(ProgramDir, p.ExeName);
+    private string MarkerPath(HostProgram p) => Path.Combine(ProgramDir, p.ExeName + ".sha256");
+    private string KeysPath => Path.Combine(baseDir, HostPlan.KeysFileName);
+    private string LogDir => Path.Combine(baseDir, "logs");
+
+    public bool IsPrepared => HostPlan.Programs.All(IsInstalled) && ReadKeys() is not null;
+
+    private bool IsInstalled(HostProgram p) =>
+        File.Exists(ExePath(p)) && File.Exists(MarkerPath(p)) && File.ReadAllText(MarkerPath(p)).Trim() == p.Sha256;
+
+    /// <summary>This PC's server keys, or null before Prepare.</summary>
+    public (string Key, string Secret)? ReadKeys()
+    {
+        try
+        {
+            return File.Exists(KeysPath) ? HostPlan.ParseKeys(File.ReadAllText(KeysPath)) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public void ReportNow() => Report();
+
+    private void Set(HostState s, string? d = null, string? url = null, int percent = -1)
+    {
+        state = s;
+        detail = d;
+        publicUrl = url;
+        Report(percent);
+    }
+
+    private int lastPercent = -2;
+    private bool? firewallKnown; // the firewall check starts PowerShell, so it runs only when something changed
+
+    private void Report(int percent = -1)
+    {
+        if (percent >= 0 && percent == lastPercent) return; // download progress: whole percents only
+        lastPercent = percent;
+        var prepared = IsPrepared;
+        firewallKnown ??= FirewallReady();
+        var s = state == HostState.NotSetUp && prepared ? HostState.Ready : state;
+        report(new HostStatus(s, detail is { Length: > 500 } ? detail[..500] : detail, publicUrl, percent, firewallKnown.Value, prepared));
+    }
+
+    // ---------------- Prepare ----------------
+
+    public async Task PrepareAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (state is HostState.Running or HostState.Starting) return;
+            Directory.CreateDirectory(ProgramDir);
+            Directory.CreateDirectory(LogDir);
+            var missing = HostPlan.Programs.Where(p => !IsInstalled(p)).ToList();
+            var total = missing.Sum(p => p.ApproxBytes);
+            long done = 0;
+            foreach (var p in missing)
+            {
+                Set(HostState.Preparing, $"Downloading {p.Name} {p.Version}…", percent: total == 0 ? 0 : (int)(done * 100 / total));
+                await InstallAsync(p, bytes => Report(total == 0 ? 0 : (int)Math.Min(99, (done + bytes) * 100 / total)), ct);
+                done += p.ApproxBytes;
+            }
+            if (ReadKeys() is null)
+            {
+                var (key, secret) = HostPlan.NewKeys();
+                await File.WriteAllTextAsync(KeysPath, $"{key}: {secret}\n", ct);
+                Log.Info("Hosting: made this PC's server keys.");
+            }
+            firewallKnown = null; // new program paths may need new rules
+            Set(HostState.Ready, "Hosting is set up.");
+            Log.Info("Hosting: programs checked and ready.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error("Hosting: preparing failed", ex);
+            Set(HostState.Failed, "Setting up hosting failed: " + ex.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task InstallAsync(HostProgram p, Action<long> progress, CancellationToken ct)
+    {
+        var zip = Path.Combine(ProgramDir, p.ExeName + ".download");
+        try
+        {
+            using (var response = await Http.GetAsync(p.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                response.EnsureSuccessStatusCode();
+                await using var input = await response.Content.ReadAsStreamAsync(ct);
+                await using var output = File.Create(zip);
+                var buffer = new byte[81920];
+                long read = 0;
+                int n;
+                while ((n = await input.ReadAsync(buffer, ct)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, n), ct);
+                    read += n;
+                    if (read > p.ApproxBytes * 2) throw new InvalidDataException($"{p.Name} download is far larger than expected.");
+                    progress(read);
+                }
+            }
+            await using (var check = File.OpenRead(zip))
+            {
+                if (!HostPlan.MatchesSha256(check, p.Sha256))
+                    throw new InvalidDataException($"{p.Name} did not match its checksum, so it was not installed.");
+            }
+            using (var archive = ZipFile.OpenRead(zip))
+            {
+                var entry = archive.Entries.FirstOrDefault(e => e.FullName.Equals(p.ExeName, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidDataException($"{p.Name} download has no {p.ExeName}.");
+                entry.ExtractToFile(ExePath(p), overwrite: true);
+            }
+            await File.WriteAllTextAsync(MarkerPath(p), p.Sha256, ct);
+            Log.Info($"Hosting: installed {p.Name} {p.Version} (checksum matched).");
+        }
+        finally
+        {
+            try { File.Delete(zip); } catch (IOException) { }
+        }
+    }
+
+    // ---------------- Firewall ----------------
+
+    /// <summary>True when the "Cinema host" rules exist for the current program paths.</summary>
+    public bool FirewallReady()
+    {
+        try
+        {
+            if (!IsPrepared) return false;
+            var marker = Path.Combine(baseDir, "firewall.txt");
+            return File.Exists(marker) && File.ReadAllText(marker).Trim() == FirewallFingerprint() && CountFirewallRules() == 3;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private string FirewallFingerprint() => string.Join("|", HostPlan.Programs.Select(ExePath));
+
+    private static int CountFirewallRules()
+    {
+        var psi = new ProcessStartInfo("powershell.exe",
+            $"-NoProfile -NonInteractive -Command \"@(Get-NetFirewallRule -Group '{FirewallGroup}' -ErrorAction SilentlyContinue).Count\"")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var p = Process.Start(psi)!;
+        var text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit(15000);
+        return int.TryParse(text.Trim(), out var n) ? n : 0;
+    }
+
+    /// <summary>Adds the three rules with one Windows permission prompt. False if the player said no.</summary>
+    public async Task<bool> AllowFirewallAsync()
+    {
+        if (!IsPrepared) { Set(HostState.Failed, "Set up hosting first."); return false; }
+        string Rule(string name, string exe, string protocol, int port) =>
+            $"New-NetFirewallRule -Group '{FirewallGroup}' -DisplayName '{FirewallGroup}: {name}' -Direction Inbound "
+            + $"-Program '{exe.Replace("'", "''")}' -Protocol {protocol} -LocalPort {port} -Action Allow -Profile Any | Out-Null";
+        var script = string.Join("; ",
+            $"Get-NetFirewallRule -Group '{FirewallGroup}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
+            Rule("secure connections (Caddy)", ExePath(HostPlan.Caddy), "TCP", HostPlan.TlsPort),
+            Rule("media TCP (LiveKit)", ExePath(HostPlan.LiveKit), "TCP", HostPlan.MediaTcpPort),
+            Rule("media UDP (LiveKit)", ExePath(HostPlan.LiveKit), "UDP", HostPlan.MediaUdpPort));
+        var psi = new ProcessStartInfo("powershell.exe",
+            "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
+        {
+            UseShellExecute = true,
+            Verb = "runas", // Windows' own permission prompt
+            WindowStyle = ProcessWindowStyle.Hidden,
+        };
+        try
+        {
+            using var p = Process.Start(psi)!;
+            await p.WaitForExitAsync();
+            if (CountFirewallRules() != 3) { firewallKnown = false; Set(state, "The firewall rules were not added."); return false; }
+            await File.WriteAllTextAsync(Path.Combine(baseDir, "firewall.txt"), FirewallFingerprint());
+            firewallKnown = true;
+            Log.Info("Hosting: firewall rules added.");
+            Report();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Set(state, "Windows did not get permission to add the firewall rules.");
+            return false;
+        }
+    }
+
+    // ---------------- Start / stop ----------------
+
+    public async Task StartAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (state is HostState.Running) { Report(); return; }
+            if (!IsPrepared) { Set(HostState.Failed, "Set up hosting first."); return; }
+            var keys = ReadKeys()!.Value;
+            Set(HostState.Starting, "Asking the router for this connection's internet address…");
+
+            router = await Upnp.FindAsync(ct);
+            if (router is null)
+            {
+                Set(HostState.Failed, "The router did not answer. Turn on UPnP in the router's settings, or open TCP 443, TCP 7881 and UDP 7882 to this PC by hand.");
+                return;
+            }
+            var ip = await router.GetExternalAddressAsync(ct);
+            var kind = HostPlan.Classify(ip);
+            if (HostPlan.Problem(kind) is { } problem)
+            {
+                Log.Warn($"Hosting: the router reports a {kind} internet address.");
+                Set(HostState.Failed, problem);
+                return;
+            }
+            Log.Info($"Hosting: router {router.Router}; public address found; this PC {router.LocalIp}.");
+
+            Set(HostState.Starting, "Opening the router ports…");
+            foreach (var (port, protocol) in HostPlan.Forwards)
+            {
+                await router.AddForwardAsync(port, protocol, "Cinema host", ct);
+                opened.Add((port, protocol));
+            }
+
+            Set(HostState.Starting, "Starting the server…");
+            var liveKitConfig = Path.Combine(baseDir, "livekit.yaml");
+            var caddyConfig = Path.Combine(baseDir, "Caddyfile");
+            await File.WriteAllTextAsync(liveKitConfig, HostPlan.LiveKitYaml(keys.Key, keys.Secret, ip!), ct);
+            await File.WriteAllTextAsync(caddyConfig, HostPlan.Caddyfile(ip!, Path.Combine(baseDir, "caddy-data")), ct);
+            EnsureJob();
+            liveKit = StartProgram(ExePath(HostPlan.LiveKit), $"--config \"{liveKitConfig}\"", "livekit");
+            caddy = StartProgram(ExePath(HostPlan.Caddy), $"run --config \"{caddyConfig}\" --adapter caddyfile", "caddy");
+
+            Set(HostState.Starting, "Getting the security certificate (first time: a few seconds)…");
+            if (!await WaitForLocalServerAsync(ct)) throw new IOException("The LiveKit server did not start (see logs\\livekit.log).");
+            if (!await WaitForCertificateAsync(ip!, ct))
+                throw new IOException("No security certificate yet. Usually TCP 443 is not reaching this PC (another program uses it, or the router did not open it).");
+
+            Set(HostState.Running, "Hosting.", HostPlan.PublicUrl(ip!));
+            Log.Info("Hosting: running.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error("Hosting: start failed", ex);
+            await StopCoreAsync();
+            Set(HostState.Failed, ex.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        await gate.WaitAsync();
+        try
+        {
+            if (state is not (HostState.Running or HostState.Starting or HostState.Failed)) { Report(); return; }
+            Set(HostState.Stopping, "Stopping the server…");
+            await StopCoreAsync();
+            Set(HostState.Ready, "Not hosting.");
+            Log.Info("Hosting: stopped; router ports closed.");
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task StopCoreAsync()
+    {
+        foreach (var p in new[] { caddy, liveKit })
+        {
+            try { if (p is { HasExited: false }) { p.Kill(entireProcessTree: true); await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); } }
+            catch (Exception ex) { Log.Warn($"Hosting: could not stop a server program ({ex.Message})."); }
+            p?.Dispose();
+        }
+        caddy = liveKit = null;
+        if (router is not null)
+        {
+            foreach (var (port, protocol) in opened)
+            {
+                try { await router.RemoveForwardAsync(port, protocol, CancellationToken.None); }
+                catch (Exception ex) { Log.Warn($"Hosting: could not close router port {protocol} {port} ({ex.Message})."); }
+            }
+        }
+        opened.Clear();
+        publicUrl = null;
+    }
+
+    /// <summary>True while the server programs are running (checked by the companion's loop).</summary>
+    public bool CheckAlive()
+    {
+        if (state != HostState.Running) return true;
+        if (liveKit is { HasExited: false } && caddy is { HasExited: false }) return true;
+        Log.Warn("Hosting: a server program stopped by itself.");
+        _ = Task.Run(async () =>
+        {
+            await gate.WaitAsync();
+            try { await StopCoreAsync(); Set(HostState.Failed, "The server stopped unexpectedly (see the logs in Cinema's Host folder)."); }
+            finally { gate.Release(); }
+        });
+        return false;
+    }
+
+    private Process StartProgram(string exe, string arguments, string logName)
+    {
+        var psi = new ProcessStartInfo(exe, arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = baseDir,
+        };
+        var p = Process.Start(psi) ?? throw new IOException($"Could not start {Path.GetFileName(exe)}.");
+        if (job != 0) AssignProcessToJobObject(job, p.Handle);
+        var log = new StreamWriter(Path.Combine(LogDir, logName + ".log"), append: false) { AutoFlush = true };
+        var sync = new object();
+        void Line(string? l) { if (l is null) return; lock (sync) log.WriteLine(l); }
+        p.OutputDataReceived += (_, e) => Line(e.Data);
+        p.ErrorDataReceived += (_, e) => Line(e.Data);
+        p.EnableRaisingEvents = true;
+        p.Exited += (_, _) => { lock (sync) log.Dispose(); };
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        return p;
+    }
+
+    private static async Task<bool> WaitForLocalServerAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            try
+            {
+                using var r = await Http.GetAsync($"http://127.0.0.1:{HostPlan.LocalPort}/", ct);
+                return true;
+            }
+            catch (HttpRequestException) { }
+            await Task.Delay(250, ct);
+        }
+        return false;
+    }
+
+    /// <summary>Connects to this PC's port 443 the way a guest does (no server name) and checks the certificate is valid for the IP.</summary>
+    private static async Task<bool> WaitForCertificateAsync(IPAddress ip, CancellationToken ct)
+    {
+        for (var i = 0; i < 90; i++)
+        {
+            try
+            {
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(IPAddress.Loopback, HostPlan.TlsPort, ct);
+                await using var ssl = new SslStream(tcp.GetStream());
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = ip.ToString() }, ct);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or System.Security.Authentication.AuthenticationException) { }
+            await Task.Delay(1000, ct);
+        }
+        return false;
+    }
+
+    // ---------------- Job object: the server programs end with the companion ----------------
+
+    private void EnsureJob()
+    {
+        if (job != 0) return;
+        job = CreateJobObjectW(0, null);
+        if (job == 0) return;
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        info.BasicLimitInformation.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, ref info, (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopCoreAsync();
+        if (job != 0) { CloseHandle(job); job = 0; }
+        gate.Dispose();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public nuint MinimumWorkingSetSize;
+        public nuint MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public nuint Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public nuint ProcessMemoryLimit;
+        public nuint JobMemoryLimit;
+        public nuint PeakProcessMemoryUsed;
+        public nuint PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern nint CreateJobObjectW(nint attributes, string? name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(nint job, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(nint job, nint process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(nint handle);
+}

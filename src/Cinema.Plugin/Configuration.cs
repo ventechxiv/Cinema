@@ -83,6 +83,10 @@ public sealed class Configuration : IPluginConfiguration
     public string WatchInvite { get; set; } = "";
     /// <summary>Address guests use (wss://…), when it differs from the one this PC connects to (ws://127.0.0.1:7880 for a server on this PC). Empty = same.</summary>
     public string LiveInviteUrl { get; set; } = "";
+    /// <summary>A76: broadcast through easy hosting on this PC (the companion runs the server; keys stay in its folder).</summary>
+    public bool LiveEasyHost { get; set; }
+    /// <summary>A76: the public wss:// address easy hosting last ran at, so invites can be made before going live.</summary>
+    public string LiveEasyHostUrl { get; set; } = "";
     /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
     public int InviteLifetimeIndex { get; set; }
 
