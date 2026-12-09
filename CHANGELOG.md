@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0.9 — testing build (2026-12-09)
+
+- **Host from this PC works on friends' connections too:** checked in game on two home
+  connections with different routers; a friend watched at 1920×1044, 29 FPS (A77, A79).
+- **Join from an invite prompt:** opens the Watch tab and joins as soon as Cinema's companion is
+  ready, also when Cinema was closed (before, the window opened on Home and nothing joined; A78).
+- **Stopping a broadcast always stops hosting**, also when it was started with "Test hosting now".
+- **Clearer join timeout:** says the server may not be running or the host's video ports
+  (TCP 7881, UDP 7882) may be blocked, instead of "The server did not answer".
+- **Who is here, bigger and in colour:** names show larger, each in its own colour, on the Live tab,
+  the Watch tab and the Home tab. Viewers now see everyone in the room too, not only the host (A80).
+- The hosting log now records what the router really forwards for each port, to find routers
+  that accept a forward without applying it. Caddy no longer saves a config copy outside
+  Cinema's folder.
+- 272 unit tests; probe and hosting probe all pass.
+
 ## 0.1.0.8 — testing build (2026-12-09)
 
 - **Host from this PC:** friends can now broadcast without running a server. Settings has three

@@ -139,6 +139,7 @@ public static class HostPlan
         return $$"""
             {
             	admin off
+            	persist_config off
             	storage file_system {
             		root "{{dir}}"
             	}

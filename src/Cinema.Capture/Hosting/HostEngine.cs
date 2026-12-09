@@ -279,6 +279,9 @@ internal sealed class HostEngine : IAsyncDisposable
                 await router.AddForwardAsync(port, protocol, "Cinema host", ct);
                 opened.Add((port, protocol));
             }
+            var listed = new List<string>();
+            foreach (var (port, protocol) in HostPlan.Forwards) listed.Add(await router.DescribeForwardAsync(port, protocol, ct));
+            Log.Info("Hosting: the router reports " + string.Join("; ", listed) + ".");
 
             Set(HostState.Starting, "Starting the server…");
             var liveKitConfig = Path.Combine(baseDir, "livekit.yaml");

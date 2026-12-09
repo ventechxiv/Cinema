@@ -124,6 +124,24 @@ internal sealed class Upnp
             + $"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{LocalIp}</NewInternalClient><NewEnabled>1</NewEnabled>"
             + $"<NewPortMappingDescription>{SecurityElement.Escape(description)}</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>", ct);
 
+    /// <summary>A79: what the router says it forwards for this port ("TCP 7881 -> 192.168.1.5:7881, on"), or why it cannot say.</summary>
+    public async Task<string> DescribeForwardAsync(int port, ProtocolType protocol, CancellationToken ct)
+    {
+        try
+        {
+            var text = await InvokeAsync("GetSpecificPortMappingEntry",
+                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>", ct);
+            string Field(string name) => Regex.Match(text, $"<{name}>([^<]{{0,64}})<").Groups[1].Value.Trim();
+            var client = Field("NewInternalClient");
+            var sameClient = client == LocalIp.ToString() ? "this PC" : "ANOTHER device " + client;
+            return $"{Proto(protocol)} {port} -> {sameClient}:{Field("NewInternalPort")}, {(Field("NewEnabled") is "1" or "true" ? "on" : "OFF")}";
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or TaskCanceledException)
+        {
+            return $"{Proto(protocol)} {port}: the router does not list it ({ex.Message})";
+        }
+    }
+
     public Task RemoveForwardAsync(int port, ProtocolType protocol, CancellationToken ct) =>
         InvokeAsync("DeletePortMapping",
             $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>", ct);

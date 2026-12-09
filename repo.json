@@ -3,11 +3,11 @@
     "Author": "ventechxiv",
     "Name": "Cinema",
     "InternalName": "Cinema",
-    "AssemblyVersion": "0.1.0.8",
-    "TestingAssemblyVersion": "0.1.0.8",
+    "AssemblyVersion": "0.1.0.9",
+    "TestingAssemblyVersion": "0.1.0.9",
     "Punchline": "Share your screen into FFXIV and watch together.",
     "Description": "Cinema is an in-game screen sharing and watch-party plugin. TESTING BUILD.\n\nCapture a monitor or window you pick (with sound if you choose), show it on screens you place in the world, and broadcast it to friends who watch inside their own game. Capture and broadcasting never start on their own: you choose the source and confirm every time.\n\nWatching needs an invite code from the person broadcasting (Watch tab -> Paste invite). Broadcasting can run through your own PC (Settings -> Host from this PC: three steps, no server knowledge needed) or through a LiveKit server you run yourself.\n\nA small companion process (Cinema.Capture) does the capturing and streaming outside the game process.\n\nCommands:\n/cinema - main window\n/cinema stop - stop capturing immediately\nCtrl+Shift+F12 - emergency stop, works even when the game is not focused",
-    "Changelog": "0.1.0.8 (testing): Host from this PC. Settings now has three simple steps (set up, allow through the firewall, broadcast through this PC); after that, Go live starts the server on your own PC, opens the router ports, and closes everything again when you stop. No domain, scripts or server knowledge needed. Some internet connections cannot host (Cinema says so). The Broadcast tab warns when a captured window stops sending pictures.",
+    "Changelog": "0.1.0.9 (testing): Hosting from your PC verified on two home connections. Joining from an invite prompt now opens the Watch tab and joins even when Cinema was closed. Stopping a broadcast always stops hosting, also when it was started with Test hosting now. Clearer message when a join times out (the host's video ports may be blocked). The hosting log now shows what the router really forwards. Who is watching is shown larger and in colour, and viewers see everyone in the room too.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/ventechxiv/Cinema",
     "Tags": [ "screen share", "streaming", "cinema", "social", "housing", "watch party" ],
@@ -16,9 +16,9 @@
     "LoadPriority": 0,
     "IsTestingExclusive": false,
     "AcceptsFeedback": true,
-    "LastUpdate": 1796842475,
-    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.8/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.8/latest.zip",
-    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.8/latest.zip"
+    "LastUpdate": 1796845039,
+    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip",
+    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.9/latest.zip"
   }
 ]

@@ -225,12 +225,7 @@ internal sealed partial class MainWindow
     /// <summary>Who is watching, by the names they chose (invite or Settings), never character names.</summary>
     private static void DrawViewerNames(Cinema.Shared.Ipc.LiveStatus status)
     {
-        if (status.ViewerNames is not { Count: > 0 } names) return;
-        var more = status.Viewers - names.Count;
-        var text = string.Join(", ", names) + (more > 0 ? $" and {more} more" : "");
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, "Watching: " + MainWindow.SafeLabel(text));
-        ImGui.PopTextWrapPos();
+        if (status.ViewerNames is { Count: > 0 } names) DrawPeople("Watching", names, status.Viewers); // A80
     }
 
     /// <summary>The room a right-click invite is for: the one you are live in, else your saved room (A74).</summary>
@@ -273,9 +268,34 @@ internal sealed partial class MainWindow
         {
             config.WatchInvite = code;
             save();
-            watchMessage = Describe(live.RequestWatch(invite!.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+            // A78: Cinema may have been closed, so its companion may not be running yet: join once it is.
+            pendingJoin = invite;
+            pendingJoinSince = Environment.TickCount64;
+            watchMessage = "Joining…";
         }
-        IsOpen = true;
+        showWatchTab = true;
+        IsOpen = true; // starts the companion when the window opens
+        if (controller.State == Cinema.Shared.Capture.CaptureState.Offline) startCompanion(); // window already open, companion not running
+        if (pendingJoin is not null) TryPendingJoin();
+    }
+
+    private Invite? pendingJoin;
+    private long pendingJoinSince;
+    private bool showWatchTab;
+
+    /// <summary>A78: joins an accepted invite as soon as the companion is ready (gives up after 30 s).</summary>
+    private void TryPendingJoin()
+    {
+        if (pendingJoin is not { } invite) return;
+        if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
+        {
+            if (Environment.TickCount64 - pendingJoinSince < 30000) return;
+            pendingJoin = null;
+            watchMessage = "Cinema's capture companion did not start, so the invite was not joined. Press Join below to try again.";
+            return;
+        }
+        pendingJoin = null;
+        watchMessage = Describe(live.RequestWatch(invite.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
     }
 
     private void DrawInvite(string room)
@@ -414,6 +434,7 @@ internal sealed partial class MainWindow
             };
             ImGui.TextColored(live.WatchState == LiveState.Live ? Theme.Good : Theme.Warn, text);
             if (status?.Detail is { } detail && status.Broadcaster is not null) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
+            if (status?.ViewerNames is { Count: > 0 } people) DrawPeople("In the room", people, people.Count); // A80
 
             var volume = config.WatchVolume;
             var muted = config.WatchMuted;

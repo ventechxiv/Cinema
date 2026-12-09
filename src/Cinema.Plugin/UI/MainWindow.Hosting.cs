@@ -58,8 +58,15 @@ internal sealed partial class MainWindow
         if (result != GoLiveResult.Sent) AutoRun.GoLiveFailed();
     }
 
+    /// <summary>Once per frame, window open or not.</summary>
+    public void UpdateFrame()
+    {
+        TryPendingJoin(); // A78
+        UpdateHosting();
+    }
+
     /// <summary>Once per frame (Plugin.UpdateLive): finishes a waiting Go live, stops hosting after its broadcast, remembers the address.</summary>
-    public void UpdateHosting()
+    private void UpdateHosting()
     {
         if (hosting.PublicUrl is { } url && url != config.LiveEasyHostUrl)
         {
@@ -159,7 +166,7 @@ internal sealed partial class MainWindow
         else if (state is HostState.Ready or HostState.Failed)
         {
             if (ImGui.SmallButton("Test hosting now##hostTest")) hosting.Start();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Stop it again when it shows Hosting.");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Going live uses it, and stopping the broadcast stops it.");
             if (state == HostState.Failed) { ImGui.SameLine(); if (ImGui.SmallButton("Set up again##hostRePrepare")) hosting.Prepare(); }
         }
     }

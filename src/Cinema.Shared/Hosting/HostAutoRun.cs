@@ -5,7 +5,7 @@ namespace Cinema.Shared.Hosting;
 /// <summary>
 /// A76: Go live through this PC. Starts hosting when the player goes live, says when to send the
 /// broadcast (once hosting runs), and stops hosting after a broadcast it started for ends.
-/// Hosting the player started by hand is never stopped by this.
+/// Hosting already running (started with "Test hosting now") is taken over and stopped the same way.
 /// </summary>
 public sealed class HostAutoRun
 {
@@ -33,9 +33,9 @@ public sealed class HostAutoRun
     /// <summary>The player confirmed Go live. True = hosting already runs, go live now; false = wait for <see cref="Update"/>.</summary>
     public bool Begin()
     {
-        if (host.IsRunning) return true;
-        startedByUs = true;
+        startedByUs = true; // hosting only serves broadcasts, so it stops when this one ends, even if it was started by hand (A79)
         seenLive = false;
+        if (host.IsRunning) return true;
         pending = true;
         since = now();
         host.Start();

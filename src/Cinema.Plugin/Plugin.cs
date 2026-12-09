@@ -180,7 +180,7 @@ public sealed class Plugin : IDalamudPlugin
             else live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
         }
 
-        main.UpdateHosting(); // A76: Go live through this PC waits for hosting, which stops after the broadcast
+        main.UpdateFrame(); // A76: Go live through this PC waits for hosting, which stops after the broadcast
 
         var watched = live.IsWatching ? live.WatchSurface : null;
         if (!ReferenceEquals(watched, watchSurfaceSeen))

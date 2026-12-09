@@ -47,7 +47,8 @@ public static class IpcValidator
         SetWatchVolume v => v.WatchId <= 0 ? "watchId" : !IsVolume(v.Volume) ? "volume" : null,
         StopWatch s => s.WatchId <= 0 ? "watchId" : null,
         WatchStatus s => s.WatchId <= 0 ? "watchId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail"
-            : s.Broadcaster is { Length: > LiveLimits.MaxNameLength * 4 } ? "broadcaster" : !IsFinite(s.Fps) || s.Fps > 1000 ? "fps" : null,
+            : s.Broadcaster is { Length: > LiveLimits.MaxNameLength * 4 } ? "broadcaster" : !IsFinite(s.Fps) || s.Fps > 1000 ? "fps"
+            : s.ViewerNames is { } watchNames && (watchNames.Count > LiveLimits.MaxListedViewers || watchNames.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames" : null,
         WatchSurface w => w.WatchId <= 0 ? "watchId" : !IsTextureName(w.SharedTextureName) ? "sharedTextureName"
             : !IsDimension(w.Width) || !IsDimension(w.Height) ? "size" : w.Generation < 0 ? "generation" : !IsNameOrNull(w.MemoryName) ? "memoryName" : null,
         UseFrameMemory u => u.WatchId <= 0 ? "watchId" : null,

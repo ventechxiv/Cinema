@@ -333,6 +333,18 @@ public class LiveIpcTests
     }
 
     [Fact]
+    public void Watchers_get_the_room_names_and_they_are_validated()
+    {
+        WatchStatus With(IReadOnlyList<string>? names) => new(1, LiveState.Live, null, "Host", 30, true, names);
+        Assert.Null(IpcValidator.Validate(With(null)));
+        Assert.Null(IpcValidator.Validate(With(["Zoey", "Marin"])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With(["bad\u0007name"])));
+        Assert.Equal("viewerNames", IpcValidator.Validate(With(Enumerable.Repeat("x", LiveLimits.MaxListedViewers + 1).ToList())));
+        var back = (WatchStatus)System.Text.Json.JsonSerializer.Deserialize<IpcMessage>(System.Text.Json.JsonSerializer.Serialize<IpcMessage>(With(["Zoey", "Marin"])))!;
+        Assert.Equal(["Zoey", "Marin"], back.ViewerNames);
+    }
+
+    [Fact]
     public void Hostile_live_messages_are_rejected()
     {
         var video = new LiveVideoSettings(1280, 720, 30, 2500);

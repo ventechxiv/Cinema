@@ -10,6 +10,31 @@ using static TerraFX.Interop.DirectX.DirectX;
 using Win32 = TerraFX.Interop.Windows.Windows;
 
 // Usage: Cinema.CaptureProbe <path to Cinema.Capture.dll> [output dir for a sample frame]
+// Join test (A79): CINEMA_PROBE_JOIN_CONFIG=<Cinema.json> joins the saved watch invite with a 45 s limit and reports.
+if (Environment.GetEnvironmentVariable("CINEMA_PROBE_JOIN_CONFIG") is { Length: > 0 } joinConfig)
+{
+    var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(joinConfig));
+    var saved = json.RootElement.GetProperty("WatchInvite").GetString();
+    if (!Cinema.Shared.Live.InviteCode.TryParse(saved, DateTimeOffset.UtcNow, out var inv, out var why)) { Console.WriteLine("invite: " + why); return 2; }
+    Console.WriteLine($"joining room \"{inv!.Room}\" ({inv.ServerUrl.Length} char address) with a 45 s limit…");
+    var room = new LiveKit.Rtc.Room();
+    var sw = Stopwatch.StartNew();
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        room.ConnectAsync(inv.ServerUrl, inv.Token, new LiveKit.Rtc.RoomOptions(), cts.Token).GetAwaiter().GetResult();
+        Console.WriteLine($"CONNECTED after {sw.Elapsed.TotalSeconds:0.0} s; connected={room.IsConnected}");
+        Thread.Sleep(3000);
+        room.DisconnectAsync().GetAwaiter().GetResult();
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"FAILED after {sw.Elapsed.TotalSeconds:0.0} s: {ex.GetType().Name}: {ex.Message}");
+        return 1;
+    }
+}
+
 unsafe
 {
     var companionDll = Path.GetFullPath(args[0]);
@@ -338,6 +363,8 @@ unsafe
         Check(liveStatus is not null, $"broadcast reports the viewer and frames sent ({liveStatus?.Viewers} viewer(s), {liveStatus?.SentFps:0.0} FPS, {liveStatus?.Width}×{liveStatus?.Height})");
         Check(liveStatus?.Encoder is { Length: > 0 }, $"broadcast names its encoder ({liveStatus?.Encoder})");
         Check(liveStatus?.ViewerNames?.Contains(viewerName) == true, $"broadcast lists who is watching ({string.Join(", ", liveStatus?.ViewerNames ?? [])})");
+        var watchNames = ReadUntil(m => m is WatchStatus { ViewerNames.Count: > 0 }, 4000) as WatchStatus;
+        Check(watchNames?.ViewerNames?.Contains(viewerName) == true, $"the viewer sees who is in the room ({string.Join(", ", watchNames?.ViewerNames ?? [])})");
 
         // A broadcast crop republishes at the crop's size; the viewer gets a new surface.
         Write(new UpdateLive(2, new CaptureRegion(0, 0, 640, 360)));

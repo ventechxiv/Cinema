@@ -69,6 +69,7 @@ public class HostingTests
     {
         var text = HostPlan.Caddyfile(Public, @"C:\Users\x\AppData\Local\Cinema\Host\caddy-data");
         Assert.Contains("admin off", text);
+        Assert.Contains("persist_config off", text); // no copy of the config outside the host folder
         Assert.Contains("default_sni 203.0.113.7", text);
         Assert.Contains("203.0.113.7:443 {", text);
         Assert.Contains("profile shortlived", text);
@@ -202,7 +203,7 @@ public class HostingTests
     }
 
     [Fact]
-    public void Hosting_started_by_hand_is_used_and_never_stopped()
+    public void Hosting_started_by_hand_is_used_and_stopped_after_the_broadcast()
     {
         var (host, sent, auto, _) = AutoRunRig();
         host.Handle(Status(HostState.Running));
@@ -210,7 +211,7 @@ public class HostingTests
         Assert.DoesNotContain(sent, m => m is HostStart);
         auto.Update(true, out _);
         auto.Update(false, out _);
-        Assert.DoesNotContain(sent, m => m is HostStop);
+        Assert.Single(sent, m => m is HostStop);
     }
 
     [Fact]

@@ -152,7 +152,8 @@ public sealed record SetWatchVolume(int WatchId, float Volume, bool Muted) : Ipc
 public sealed record StopWatch(int WatchId) : IpcMessage;
 
 /// <summary>Companion → plugin, on every state change and about once per second while watching.</summary>
-public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio) : IpcMessage;
+/// <param name="ViewerNames">A80: everyone in the room who is not broadcasting, by the names they chose (the viewer itself included), sorted.</param>
+public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio, IReadOnlyList<string>? ViewerNames = null) : IpcMessage;
 
 /// <summary>Companion → plugin. The broadcast being watched is written into this shared texture (same protocol as <see cref="CaptureSurface"/>).</summary>
 /// <param name="SharedHandle">As <see cref="CaptureSurface.SharedHandle"/>.</param>

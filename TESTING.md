@@ -41,7 +41,15 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-09 (0.1.0.8, AUDIT A75–A77)
+### Last results — 2026-12-09 (0.1.0.9, AUDIT A78–A80)
+
+- Unit: 272/272. Probe (game closed, video playing): 75/75, including "the viewer sees who is in
+  the room". A run with the video paused fails the picture checks (about 1 FPS): keep it playing.
+- Hosting probe: all pass; the router read-back logs all three forwards on this PC.
+- In game (0.1.0.8): a friend hosted on their own PC (NETGEAR) and the user watched at 1920×1044,
+  29 FPS. The friend's first hosting run had its video ports unreachable; not explained yet.
+
+### Earlier results — 2026-12-09 (0.1.0.8, AUDIT A75–A77)
 
 - Unit: 271/271. Probe (game closed, video playing): 74/74.
 - **Hosting probe** (`CINEMA_PROBE_HOST=1`, no other arguments needed; nothing else may use ports

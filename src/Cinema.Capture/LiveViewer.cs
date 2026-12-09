@@ -99,7 +99,8 @@ internal sealed class LiveViewer : IAsyncDisposable
     {
         room.TrackSubscribed += (_, e) => OnTrackSubscribed(e.Track, e.Participant);
         room.TrackUnsubscribed += (_, e) => OnTrackUnsubscribed(e.Track);
-        room.ParticipantDisconnected += (_, p) => { if (p.Identity == broadcasterIdentity) ClearBroadcaster("The broadcaster left."); };
+        room.ParticipantDisconnected += (_, p) => { if (p.Identity == broadcasterIdentity) ClearBroadcaster("The broadcaster left."); else Report(); };
+        room.ParticipantConnected += (_, _) => Report(); // A80: the name list follows who comes and goes
         room.Reconnecting += (_, _) => SetState(LiveState.Reconnecting, "Connection lost; reconnecting…");
         room.Reconnected += (_, _) => SetState(LiveState.Live, null);
         room.Disconnected += (_, reason) => SetState(LiveState.Failed, $"Disconnected from the server ({reason}).");
@@ -119,7 +120,7 @@ internal sealed class LiveViewer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            var message = ex is OperationCanceledException ? "The server did not answer within 15 seconds." : ex.Message;
+            var message = ex is OperationCanceledException ? "No connection within 15 seconds. Either the server is not running, or the video ports are blocked: when the host broadcasts from their own PC, their router or firewall must let TCP 7881 and UDP 7882 through." : ex.Message;
             Log.Error($"Watch {start.WatchId}: could not join", ex);
             SetState(LiveState.Failed, "Could not connect: " + message);
         }
@@ -696,12 +697,32 @@ internal sealed class LiveViewer : IAsyncDisposable
         Report();
     }
 
-    private void Report(double fps = 0)
+    private double lastFps;
+
+    /// <summary>A80: who else is watching (and this viewer), by the names they chose; the broadcaster is shown separately.</summary>
+    private List<string> RoomNames()
+    {
+        try
+        {
+            if (!room.IsConnected) return [];
+            static string Clean(string? n) => n?.Trim() is { } t && LiveText.IsDisplayName(t) ? t : "Guest";
+            var names = room.RemoteParticipants.Values.Where(p => p.Identity != broadcasterIdentity).Select(p => Clean(p.Name)).ToList();
+            names.Add(Clean(room.LocalParticipant?.Name));
+            return names.Order(StringComparer.CurrentCultureIgnoreCase).Take(LiveLimits.MaxListedViewers).ToList();
+        }
+        catch (Exception) { return []; }
+    }
+
+    private void Report(double? fps = null)
     {
         if (Volatile.Read(ref disposed) != 0) return; // the final "Off" is sent by DisposeAsync
+        var names = RoomNames();
         WatchStatus status;
         lock (gate)
-            status = new WatchStatus(start.WatchId, state, LiveText.ShortDetail(detail), broadcaster, double.IsFinite(fps) ? Math.Max(0, fps) : 0, audioTrackSid is not null);
+        {
+            if (fps is { } f) lastFps = double.IsFinite(f) ? Math.Max(0, f) : 0;
+            status = new WatchStatus(start.WatchId, state, LiveText.ShortDetail(detail), broadcaster, lastFps, audioTrackSid is not null, names);
+        }
         send(status);
     }
 

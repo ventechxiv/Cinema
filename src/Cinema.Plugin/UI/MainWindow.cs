@@ -61,7 +61,10 @@ internal sealed partial class MainWindow : Window
         if (!ImGui.BeginTabBar("##cinemaTabs")) return;
         if (ImGui.BeginTabItem("Home")) { DrawHome(); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Broadcast")) { DrawBroadcast(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Watch")) { DrawWatch(); ImGui.EndTabItem(); }
+        // A78: an accepted invite brings the Watch tab forward once.
+        var watchFlags = showWatchTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+        showWatchTab = false;
+        if (ImGui.BeginTabItem("Watch", watchFlags)) { DrawWatch(); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Screens")) { DrawScreens(); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Radio")) { Planned("Radio", 7, "Audio-only broadcasting for music sessions, DJ sets and podcasts, with visualizers."); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Community")) { Planned("Community", 5, "Rooms, invitations, moderators and access permissions. Free Company integration will be optional."); ImGui.EndTabItem(); }
@@ -107,6 +110,11 @@ internal sealed partial class MainWindow : Window
         {
             ImGui.TextColored(Theme.Muted, "Nothing is being captured.");
         }
+        // A80: who is here, front and centre.
+        if (live.IsLive && live.BroadcastStatus is { ViewerNames: { Count: > 0 } watching } liveStatus)
+            DrawPeople($"Watching your broadcast in \"{SafeLabel(live.BroadcastRoom ?? "")}\"", watching, liveStatus.Viewers);
+        if (live.IsWatching && live.WatchStatus is { ViewerNames: { Count: > 0 } here } watchStatus)
+            DrawPeople(watchStatus.Broadcaster is { } host ? $"Watching {SafeLabel(host)} with you" : "In the room", here, here.Count);
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.TextColored(Theme.Muted, "Room lists, invitations and events arrive with Phase 5. For now: Broadcast → Go live, and the Watch tab.");
