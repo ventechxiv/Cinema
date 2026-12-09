@@ -368,6 +368,10 @@ internal sealed partial class MainWindow
                 var host = Uri.TryCreate(invite!.ServerUrl, UriKind.Absolute, out var inviteUri) ? inviteUri.Authority : "?";
                 ImGui.TextColored(Theme.Good, $"Invite: room \"{invite.Room}\" on {host}");
                 ImGui.TextColored(Theme.Muted, $"You appear as \"{invite.GuestName}\". Valid until {invite.Expires.ToLocalTime():g}.");
+                // A65: a saved invite outlives the room it was made for; the host watching their own broadcast
+                // through an old one sits in an empty room "waiting for a broadcast".
+                if (live.IsLive && live.BroadcastRoom is { } broadcasting && !string.Equals(broadcasting, invite.Room, StringComparison.Ordinal))
+                    ImGui.TextColored(Theme.Warn, $"You are broadcasting in room \"{MainWindow.SafeLabel(broadcasting)}\", but this invite is for \"{MainWindow.SafeLabel(invite.Room)}\". Forget it and paste a new one to watch yourself.");
                 if (ImGui.Button("Join", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
                     watchMessage = Describe(live.RequestWatch(invite.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
             }

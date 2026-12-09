@@ -41,7 +41,13 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-08 (0.1.0.2, AUDIT A61–A62)
+### Last results — 2026-12-08 (0.1.0.3, AUDIT A63–A65)
+
+- Unit: 222/222. Probe (game closed, video playing, hosted server, viewer through an invite over `wss://`,
+  12 s watch): **all 66 checks pass**; hardware latency median ~110 ms, software 67 ms. New audio
+  figures: 0–10 ms queued at the broadcaster, ~70 ms WebRTC jitter buffer, 10–20 ms playback buffer.
+
+### Results — 2026-12-08 (0.1.0.2, AUDIT A61–A62)
 
 - Unit: 222/222. Probe with the game closed, a video playing, against this PC's hosted server (own keys)
   with the viewer joining through an invite over the public `wss://` address: **all 66 checks pass**.

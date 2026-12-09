@@ -18,7 +18,12 @@ namespace Cinema.Capture;
 internal sealed class LiveViewer : IAsyncDisposable
 {
     /// <summary>Audio older than this in the playback buffer is dropped, so delay can't build up.</summary>
-    private static readonly TimeSpan MaxAudioBuffer = TimeSpan.FromMilliseconds(250);
+    // Playback buffer bounds (A63): skip incoming audio above the high mark until back at the low mark.
+    private const double AudioHighWaterMs = 120;
+    private const double AudioLowWaterMs = 60;
+    private bool trimmingAudio;
+    private long audioBufferedSumMs, audioBufferedSamples, audioBufferedMaxMs, audioFramesSkipped;
+    private Track? audioTrack;
 
     private readonly D3DContext d3d;
     private readonly StartWatch start;
@@ -120,6 +125,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             {
                 broadcasterIdentity ??= participant.Identity;
                 audioTrackSid = track.Sid;
+                audioTrack = track;
                 audioCts = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 var ct = audioCts.Token;
                 _ = Task.Run(() => AudioLoopAsync(track, ct));
@@ -144,6 +150,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             {
                 audioCts?.Cancel();
                 audioTrackSid = null;
+                audioTrack = null;
             }
             else return;
             if (videoTrackSid is null && audioTrackSid is null)
@@ -163,6 +170,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             videoCts?.Cancel();
             audioCts?.Cancel();
             videoTrackSid = audioTrackSid = null;
+            audioTrack = null;
             videoTrack = null;
             broadcasterIdentity = null;
             broadcaster = null;
@@ -347,7 +355,20 @@ internal sealed class LiveViewer : IAsyncDisposable
                 for (var i = 0; i < samples.Length; i++)
                     output[i] = (short)Math.Clamp(samples[i] * gain, short.MinValue, short.MaxValue);
                 var b = buffer!;
-                if (b.BufferedDuration > MaxAudioBuffer) b.ClearBuffer(); // never let delay build up
+                // Keep the playback buffer short (A63): it only ever grows when audio arrives in a burst, and
+                // a full buffer would then keep that delay for good. Above the high mark, skip incoming
+                // 10 ms frames until it has drained to the low mark (a brief skip instead of a lasting lag).
+                var bufferedMs = b.BufferedDuration.TotalMilliseconds;
+                Interlocked.Add(ref audioBufferedSumMs, (long)bufferedMs);
+                Interlocked.Increment(ref audioBufferedSamples);
+                InterlockedMax(ref audioBufferedMaxMs, (long)bufferedMs);
+                if (bufferedMs > AudioHighWaterMs) trimmingAudio = true;
+                else if (bufferedMs <= AudioLowWaterMs) trimmingAudio = false;
+                if (trimmingAudio)
+                {
+                    Interlocked.Increment(ref audioFramesSkipped);
+                    continue;
+                }
                 b.AddSamples(bytes, 0, bytes.Length);
             }
         }
@@ -443,7 +464,33 @@ internal sealed class LiveViewer : IAsyncDisposable
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
             catch (Exception ex) { decoder = "stats unavailable: " + ex.Message; }
         }
-        Log.Info($"Watch {start.WatchId} stats: {decoder}; {handOff}");
+        Log.Info($"Watch {start.WatchId} stats: {decoder}; {handOff}; {await AudioStatsAsync()}");
+    }
+
+    /// <summary>Where the sound waits at this end (A63): WebRTC's jitter buffer, then our playback buffer.</summary>
+    private async Task<string> AudioStatsAsync()
+    {
+        var samples = Interlocked.Exchange(ref audioBufferedSamples, 0);
+        var sum = Interlocked.Exchange(ref audioBufferedSumMs, 0);
+        var max = Interlocked.Exchange(ref audioBufferedMaxMs, 0);
+        var skipped = Interlocked.Exchange(ref audioFramesSkipped, 0);
+        var playback = $"playback buffer {(samples > 0 ? sum / samples : 0)} ms avg, {max} ms max, {skipped} frames skipped to keep it short";
+        var track = audioTrack;
+        if (track is null) return "no audio track";
+        try
+        {
+            var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
+            foreach (var s in stats)
+            {
+                if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.InboundRtp) continue;
+                var i = s.InboundRtp.Inbound;
+                var jitterMs = i.JitterBufferEmittedCount > 0 ? i.JitterBufferDelay * 1000 / i.JitterBufferEmittedCount : 0;
+                return $"audio jitter buffer {jitterMs:0} ms (average since joining); {playback}";
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
+        catch (Exception ex) { return "audio stats unavailable: " + ex.Message + "; " + playback; }
+        return "no audio stats; " + playback;
     }
 
     private void SetState(LiveState newState, string? newDetail)

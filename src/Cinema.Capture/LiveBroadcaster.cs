@@ -38,7 +38,14 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private readonly Channel<PendingFrame> frames = Channel.CreateBounded<PendingFrame>(
         new BoundedChannelOptions(GpuScaler.RingSize - 1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private readonly Channel<float[]> audioFrames = Channel.CreateBounded<float[]>(
-        new BoundedChannelOptions(20) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        new BoundedChannelOptions(AudioQueueFrames) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    // Audio waits in two queues before the network: this one and LiveKit's AudioSource. Each only drops
+    // when full, so a hiccup that fills them leaves that delay in place for good (A63: ~1 s of sound lag).
+    // Both are kept small: 60 ms here, 100 ms in LiveKit.
+    private const int AudioQueueFrames = 6;
+    private const int AudioSourceQueueMs = 100;
+    private long audioDropped;
+    private long audioQueuedSum, audioQueuedSamples, audioQueuedMax;
     private readonly object stateGate = new();
 
     private GpuScaler? scaler;           // used under d3d.Gate
@@ -108,7 +115,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
 
             if (start.Audio)
             {
-                audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, 200);
+                audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
                 await room.LocalParticipant!.PublishTrackAsync(audioTrack,
                     new TrackPublishOptions { Source = TrackSource.SourceScreenshareAudio }, stop.Token);
@@ -212,6 +219,11 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     public void OnAudio(float[] mix)
     {
         if (audio is null || state != LiveState.Live) return;
+        var queued = audioFrames.Reader.Count;
+        if (queued >= AudioQueueFrames) Interlocked.Increment(ref audioDropped); // DropOldest discards one
+        Interlocked.Add(ref audioQueuedSum, queued);
+        Interlocked.Increment(ref audioQueuedSamples);
+        InterlockedMax(ref audioQueuedMax, queued);
         audioFrames.Writer.TryWrite((float[])mix.Clone());
     }
 
@@ -422,6 +434,28 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Audio waiting before LiveKit over the last interval (each queued frame is 10 ms), then resets.</summary>
+    private string TakeAudioQueueStats()
+    {
+        var samples = Interlocked.Exchange(ref audioQueuedSamples, 0);
+        var sum = Interlocked.Exchange(ref audioQueuedSum, 0);
+        var max = Interlocked.Exchange(ref audioQueuedMax, 0);
+        var dropped = Interlocked.Exchange(ref audioDropped, 0);
+        var avgMs = samples > 0 ? sum * 10.0 / samples : 0;
+        return $"audio queued {avgMs:0} ms avg, {max * 10} ms max (limit {AudioQueueFrames * 10} ms + {AudioSourceQueueMs} ms in LiveKit), {dropped} frames dropped";
+    }
+
+    private static void InterlockedMax(ref long target, long value)
+    {
+        var current = Interlocked.Read(ref target);
+        while (value > current)
+        {
+            var seen = Interlocked.CompareExchange(ref target, value, current);
+            if (seen == current) return;
+            current = seen;
+        }
+    }
+
     private async Task AudioLoopAsync()
     {
         try
@@ -499,7 +533,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 Log.Info($"Live {start.LiveId} stats: handed to encoder {handedFps:0.0} FPS (readback drops {dropped}/5 s, paced out {paced}/5 s); "
                     + $"encoded {o.FramesPerSecond:0.0} FPS at {o.FrameWidth}x{o.FrameHeight} by {o.EncoderImplementation}, "
                     + $"{encodeMs:0.0} ms/frame, limited by {o.QualityLimitationReason}, {o.TargetBitrate / 1000:0} kbps target; "
-                    + SendDelta(s.OutboundRtp.Sent.PacketsSent, o.TotalPacketSendDelay, o.HugeFramesSent, o.KeyFramesEncoded, o.PliCount, o.NackCount));
+                    + SendDelta(s.OutboundRtp.Sent.PacketsSent, o.TotalPacketSendDelay, o.HugeFramesSent, o.KeyFramesEncoded, o.PliCount, o.NackCount)
+                    + "; " + TakeAudioQueueStats());
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }

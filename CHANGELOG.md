@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0.3 — testing build (2026-12-08)
+
+- Sound kept up with the picture: audio could wait up to about a second in buffers on the way and
+  never catch up (testers heard voices ~1 s after lips). The buffers are now kept short on both ends;
+  a viewer whose buffer runs long skips a few hundredths of a second instead of staying behind (A63).
+  Broadcaster and viewer log how much audio is waiting, every 5 s.
+- The Watch tab warns when your saved invite is for a different room than the one you are live in (A65).
+- Viewers far away: broadcast at 720p · 30 FPS. Cinema sends one quality to everyone, so a slow
+  connection stutters at 1080p (A64; a lower second layer is planned).
+- 222 unit tests; probe 66/66.
+
+
 ## 0.1.0.2 — testing build (2026-12-08)
 
 - Fix: on some PCs Cinema showed only **Start companion**, which failed with "The capture companion
