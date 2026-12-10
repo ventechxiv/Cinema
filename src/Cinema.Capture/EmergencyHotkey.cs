@@ -16,7 +16,7 @@ internal sealed unsafe class EmergencyHotkey : IDisposable
 
     public EmergencyHotkey(Action onPressed)
     {
-        thread = new Thread(() => Run(onPressed)) { IsBackground = true, Name = "Cinema emergency hotkey" };
+        thread = new Thread(() => Run(onPressed)) { IsBackground = true, Name = "KittyCast emergency hotkey" };
         thread.Start();
     }
 

@@ -1,13 +1,13 @@
 [
   {
     "Author": "ventechxiv",
-    "Name": "Cinema",
+    "Name": "KittyCast",
     "InternalName": "Cinema",
-    "AssemblyVersion": "0.1.0.15",
-    "TestingAssemblyVersion": "0.1.0.15",
+    "AssemblyVersion": "0.1.0.16",
+    "TestingAssemblyVersion": "0.1.0.16",
     "Punchline": "Share your screen into FFXIV and watch together.",
-    "Description": "Cinema is an in-game screen sharing and watch-party plugin. TESTING BUILD.\n\nCapture a monitor or window you pick (with sound if you choose), show it on screens you place in the world, and broadcast it to friends who watch inside their own game. Capture and broadcasting never start on their own: you choose the source and confirm every time.\n\nWatching needs an invite code from the person broadcasting (Watch tab -> Paste invite). Broadcasting can run through your own PC (Settings -> Host from this PC: three steps, no server knowledge needed) or through a LiveKit server you run yourself.\n\nA small companion process (Cinema.Capture) does the capturing and streaming outside the game process.\n\nCommands:\n/cinema - main window\n/cinema stop - stop capturing immediately\nCtrl+Shift+F12 - emergency stop, works even when the game is not focused",
-    "Changelog": "0.1.0.15 (testing): Room codes are harder to disrupt (limits per person) and no longer clash with the Clash proxy: joins are answered on port 7884 instead of 7890. Own-server hosts who added the room code route change 7890 to 7884 (SELF_HOSTING.md). Joining sends the room password only to the address in the code.",
+    "Description": "KittyCast (formerly Cinema) is an in-game screen sharing and watch-party plugin. TESTING BUILD.\n\nCapture a monitor or window you pick (with sound if you choose), show it on screens you place in the world, and broadcast it to friends who watch inside their own game. Capture and broadcasting never start on their own: you choose the source and confirm every time.\n\nWatching needs an invite code from the person broadcasting (Watch tab -> Paste invite). Broadcasting can run through your own PC (Settings -> Host from this PC: three steps, no server knowledge needed) or through a LiveKit server you run yourself.\n\nA small companion process (Cinema.Capture) does the capturing and streaming outside the game process.\n\nCommands:\n/kittycast - main window (/cinema still works)\n/kittycast stop - stop capturing immediately\nCtrl+Shift+F12 - emergency stop, works even when the game is not focused",
+    "Changelog": "0.1.0.16 (testing): Cinema is now KittyCast (/kittycast; /cinema still works). New corner screen keeps the broadcast on your game screen while you travel (/kittycast corner). Share screen setups with a screen code. Small window size changes no longer restart the broadcast picture.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/ventechxiv/Cinema",
     "Tags": [ "screen share", "streaming", "cinema", "social", "housing", "watch party" ],
@@ -16,9 +16,9 @@
     "LoadPriority": 0,
     "IsTestingExclusive": false,
     "AcceptsFeedback": true,
-    "LastUpdate": 1796854167,
-    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.15/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.15/latest.zip",
-    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.15/latest.zip"
+    "LastUpdate": 1796871676,
+    "DownloadLinkInstall": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.16/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.16/latest.zip",
+    "DownloadLinkTesting": "https://github.com/ventechxiv/Cinema/releases/download/v0.1.0.16/latest.zip"
   }
 ]

@@ -18,7 +18,7 @@ internal sealed class CaptureIndicatorWindow : Window
     private readonly Action stop;
 
     public CaptureIndicatorWindow(CaptureController controller, LiveController live, Configuration config, Action stop)
-        : base("Cinema capture indicator###CinemaIndicator",
+        : base("KittyCast capture indicator###CinemaIndicator",
             ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoCollapse)
     {
@@ -55,7 +55,7 @@ internal sealed class CaptureIndicatorWindow : Window
         var source = controller.ActiveSource?.Name ?? "a source";
         source = MainWindow.SafeLabel(source);
         if (source.Length > 40) source = source[..40] + "…";
-        ImGui.TextUnformatted($"Cinema is capturing {source} · {Theme.FormatDuration(controller.Duration)}");
+        ImGui.TextUnformatted($"KittyCast is capturing {source} · {Theme.FormatDuration(controller.Duration)}");
         if (controller.MicLive)
         {
             ImGui.SameLine();
@@ -78,6 +78,6 @@ internal sealed class CaptureIndicatorWindow : Window
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
         if (ImGui.SmallButton("Stop##indicator")) stop();
         ImGui.PopStyleColor(2);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stop capturing now (also: /cinema stop, or Ctrl+Shift+F12 anywhere).");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stop capturing now (also: /kittycast stop, or Ctrl+Shift+F12 anywhere).");
     }
 }

@@ -12,7 +12,7 @@
 
 ## Future phases
 
-- Network: TLS/WSS to the Cinema server, DTLS-SRTP via LiveKit; short-lived (≤ 10 min) room-scoped
+- Network: TLS/WSS to the KittyCast server, DTLS-SRTP via LiveKit; short-lived (≤ 10 min) room-scoped
   LiveKit tokens minted server-side; permission checks on the server, never trusted from clients.
 - Character names and FC membership reported by a client are shown as **unverified** unless proven
   by the server (installation identity + host approval).

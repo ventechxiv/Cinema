@@ -1,5 +1,6 @@
 using Cinema.Plugin.UI;
 using Cinema.Shared.Live;
+using Cinema.Shared.Screens;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Gui.ContextMenu;
 using Dalamud.Game.Text;
@@ -56,7 +57,7 @@ internal sealed class InviteService : IDisposable
         if (!main.CanInvite) return; // no server or room set up: nothing to invite to
         args.AddMenuItem(new MenuItem
         {
-            Name = "Invite to Cinema",
+            Name = "Invite to KittyCast",
             UseDefaultPrefix = true,
             OnClicked = _ => Invite(name, world),
         });
@@ -70,17 +71,17 @@ internal sealed class InviteService : IDisposable
         var code = main.CreateInvite(guest, out var problem, out var validUntil);
         if (code is null)
         {
-            chat.PrintError($"[Cinema] Could not make an invite: {problem}");
+            chat.PrintError($"[KittyCast] Could not make an invite: {problem}");
             return;
         }
         var line = $"/tell {name}@{world} {code}";
         if (line.Length > MaxChatLine)
         {
-            chat.PrintError($"[Cinema] The invite is too long for chat ({line.Length} characters). Use a shorter server address or room name.");
+            chat.PrintError($"[KittyCast] The invite is too long for chat ({line.Length} characters). Use a shorter server address or room name.");
             return;
         }
         pendingClipboard = line;
-        chat.Print($"[Cinema] Invite for {name} to room \"{main.InviteRoom}\" copied (valid until {validUntil:g}). Click the chat box, paste (Ctrl+V) and press Enter to send it.");
+        chat.Print($"[KittyCast] Invite for {name} to room \"{main.InviteRoom}\" copied (valid until {validUntil:g}). Click the chat box, paste (Ctrl+V) and press Enter to send it.");
         log.Information($"Invite made by right-click for a player on {world}, room {main.InviteRoom}.");
     }
 
@@ -103,9 +104,23 @@ internal sealed class InviteService : IDisposable
             if (RoomCode.TryParse(roomCode, out var info, out var roomProblem))
             {
                 prompt.OfferRoom(roomCode, string.IsNullOrWhiteSpace(poster) ? "Someone" : poster, info!);
-                log.Information("A Cinema room code arrived in chat; asking the player.");
+                log.Information("A KittyCast room code arrived in chat; asking the player.");
             }
-            else chat.PrintError($"[Cinema] A Cinema room code from {poster} could not be used: {roomProblem}");
+            else chat.PrintError($"[KittyCast] A KittyCast room code from {poster} could not be used: {roomProblem}");
+            return;
+        }
+        // A89: a shared screen layout, from the same group channels.
+        if (RoomChannels.Contains(message.LogKind) && ScreenCode.Find(message.Message.TextValue) is { } screenCode && screenCode != lastOffered)
+        {
+            lastOffered = screenCode;
+            if (main.IsOwnScreenCode(screenCode)) return; // the player posting their own layout
+            var poster = message.Sender.TextValue;
+            if (ScreenCode.TryParse(screenCode, out var layout, out var layoutProblem))
+            {
+                prompt.OfferScreens(screenCode, string.IsNullOrWhiteSpace(poster) ? "Someone" : poster, layout!);
+                log.Information("A KittyCast screen code arrived in chat; asking the player.");
+            }
+            else chat.PrintError($"[KittyCast] A KittyCast screen code from {poster} could not be used: {layoutProblem}");
             return;
         }
         if (message.LogKind != XivChatType.TellIncoming) return;
@@ -116,11 +131,11 @@ internal sealed class InviteService : IDisposable
         if (InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
         {
             prompt.Offer(code, string.IsNullOrWhiteSpace(from) ? "Someone" : from, invite!);
-            log.Information("A Cinema invite arrived by tell; asking the player.");
+            log.Information("A KittyCast invite arrived by tell; asking the player.");
         }
         else
         {
-            chat.PrintError($"[Cinema] A Cinema invite from {from} could not be used: {problem}");
+            chat.PrintError($"[KittyCast] A KittyCast invite from {from} could not be used: {problem}");
         }
     }
 

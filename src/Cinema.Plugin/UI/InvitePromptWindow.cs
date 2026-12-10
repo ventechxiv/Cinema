@@ -1,5 +1,6 @@
 using System.Numerics;
 using Cinema.Shared.Live;
+using Cinema.Shared.Screens;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
@@ -16,9 +17,11 @@ internal sealed class InvitePromptWindow : Window
     private string sender = "";
     private Invite? invite;
     private RoomCodeInfo? room;
+    private ScreenCodeInfo? layout;  // A89: a screen code posted in chat
+    private string? layoutResult;    // what using it did, shown until closed
 
     public InvitePromptWindow(MainWindow main)
-        : base("Cinema invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
+        : base("KittyCast invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
     {
         this.main = main;
         IsOpen = false;
@@ -31,6 +34,7 @@ internal sealed class InvitePromptWindow : Window
         sender = from;
         invite = parsed;
         room = null;
+        layout = null;
         IsOpen = true;
     }
 
@@ -41,11 +45,35 @@ internal sealed class InvitePromptWindow : Window
         sender = from;
         room = parsed;
         invite = null;
+        layout = null;
+        IsOpen = true;
+    }
+
+    /// <summary>A89: a screen code posted in chat. Nothing changes until the player presses Use.</summary>
+    public void OfferScreens(string screenCode, string from, ScreenCodeInfo parsed)
+    {
+        code = screenCode;
+        sender = from;
+        layout = parsed;
+        layoutResult = null;
+        room = null;
+        invite = null;
         IsOpen = true;
     }
 
     public override void Draw()
     {
+        if (layoutResult is not null)
+        {
+            ImGui.TextUnformatted(layoutResult);
+            if (ImGui.Button("Close", new Vector2(140, 28))) { layoutResult = null; IsOpen = false; }
+            return;
+        }
+        if (code is not null && layout is not null)
+        {
+            DrawScreens(layout);
+            return;
+        }
         if (code is not null && room is not null)
         {
             DrawRoom(room);
@@ -76,10 +104,32 @@ internal sealed class InvitePromptWindow : Window
         }
     }
 
+    private void DrawScreens(ScreenCodeInfo info)
+    {
+        var (label, note) = main.DescribeScreenCode(info);
+        ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} shared a KittyCast screen layout.");
+        ImGui.Text(label);
+        ImGui.TextColored(Theme.Muted, note);
+        ImGui.Spacing();
+        if (ImGui.Button("Use these screens", new Vector2(140, 28)))
+        {
+            layoutResult = main.UseScreenCode(info);
+            code = null;
+            layout = null;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        {
+            code = null;
+            layout = null;
+            IsOpen = false;
+        }
+    }
+
     private void DrawRoom(RoomCodeInfo info)
     {
         var host = Uri.TryCreate(info.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
-        ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} posted a Cinema room code.");
+        ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} posted a KittyCast room code.");
         ImGui.Text($"Room \"{MainWindow.SafeLabel(info.Room)}\" on {MainWindow.SafeLabel(host)}");
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");

@@ -35,7 +35,7 @@ internal sealed partial class MainWindow : Window
     public MainWindow(CaptureController controller, LiveController live, CompanionClient companion, Func<SharedTextureReceiver?> receiver,
         Func<SharedTextureReceiver?> watchReceiver, ScreenService screens,
         Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting)
-        : base("Cinema###CinemaMain")
+        : base("KittyCast###CinemaMain")
     {
         this.controller = controller;
         this.live = live;
@@ -76,7 +76,7 @@ internal sealed partial class MainWindow : Window
 
     private void DrawHeader()
     {
-        ImGui.TextColored(Theme.Accent, "Cinema");
+        ImGui.TextColored(Theme.Accent, "KittyCast");
         ImGui.SameLine();
         ImGui.TextColored(Theme.Muted, "· early build (capture, world screens, test streaming)");
         var state = controller.State;
@@ -99,7 +99,7 @@ internal sealed partial class MainWindow : Window
     private void DrawHome()
     {
         ImGui.Spacing();
-        ImGui.TextWrapped("Cinema brings screen sharing, watch parties and virtual screens into FFXIV. This build captures a monitor or window, shows it in game, and can stream it through your own test server.");
+        ImGui.TextWrapped("KittyCast brings screen sharing, watch parties and virtual screens into FFXIV. This build captures a monitor or window, shows it in game, and can stream it through your own test server.");
         ImGui.Spacing();
         if (controller.IsActive)
         {
@@ -166,7 +166,7 @@ internal sealed partial class MainWindow : Window
         }
         ImGui.TextColored(Theme.Muted, "The capture companion (Cinema.Capture) is not running.");
         if (!companion.CompanionInstalled)
-            ImGui.TextColored(Theme.Live, "Its files are missing from the plugin folder (capture\\). Reinstall Cinema.");
+            ImGui.TextColored(Theme.Live, "Its files are missing from the plugin folder (capture\\). Reinstall KittyCast.");
         if (companion.LastError is { } err)
             ImGui.TextWrapped("Last error: " + err);
         if (ImGui.Button("Start companion")) startCompanion();
@@ -384,7 +384,7 @@ internal sealed partial class MainWindow : Window
         if (startMessage is not null) ImGui.TextColored(Theme.Warn, startMessage);
         if (controller.Warning is { } warning) ImGui.TextColored(Theme.Warn, warning);
         else if (!controller.IsActive && controller.LastStopMessage is { } stop) ImGui.TextColored(Theme.Muted, stop);
-        ImGui.TextColored(Theme.Muted, "Emergency stop: Ctrl+Shift+F12 (works anywhere) · /cinema stop");
+        ImGui.TextColored(Theme.Muted, "Emergency stop: Ctrl+Shift+F12 (works anywhere) · /kittycast stop");
     }
 
     private void DrawConsentModal()
@@ -399,7 +399,7 @@ internal sealed partial class MainWindow : Window
         if (!ImGui.BeginPopupModal(ConsentPopup, ref open, ImGuiWindowFlags.NoResize)) return;
 
         var source = controller.Sources.FirstOrDefault(s => s.Id == controller.SelectedSourceId);
-        ImGui.TextWrapped($"Cinema will capture: {(source is null ? "?" : Label(source))}");
+        ImGui.TextWrapped($"KittyCast will capture: {(source is null ? "?" : Label(source))}");
         ImGui.Spacing();
         ImGui.TextWrapped("Starting the capture only shows it to you as a preview: nothing is sent anywhere. Going live is a separate step with its own confirmation.");
         if (controller.Options.Region is { } region) ImGui.TextWrapped($"Only your saved region is shown ({region.Width}×{region.Height} at {region.X}, {region.Y}).");

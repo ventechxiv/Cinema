@@ -12,16 +12,16 @@
 | Region shows the wrong part after the app window was resized | Regions are in pixels from the top-left; open "Adjust on preview…" and redraw. |
 | Preview shows the game inside the game | You picked the game window or the monitor it is on; pick another source. |
 | Capture stopped on its own | The source closed, the graphics device was reset, or the emergency hotkey was pressed; chat says which. |
-| Watching: the picture stutters or the delay keeps growing (far-away viewers) | Their connection can't carry the stream: Cinema sends one quality to everyone. Broadcast at **720p · 30 FPS** for internet viewers. Each viewer also uses one copy of your home upload. |
+| Watching: the picture stutters or the delay keeps growing (far-away viewers) | Their connection can't carry the stream: KittyCast sends one quality to everyone. Broadcast at **720p · 30 FPS** for internet viewers. Each viewer also uses one copy of your home upload. |
 | Watching: sound behind the picture | Update to 0.1.0.4 or later (shorter audio queues A63, lip sync A66). If it remains, send the `Watch … stats` lines from `/xllog`: they show the audio buffers. |
 | Watching yourself: "waiting for a broadcast" forever | Your saved invite is for another room. **Forget this invite**, make a new one for the room you are live in, and paste it. |
 | Black picture, "Could not open the capture texture (0x80070057)" | Update to 0.1.0.6 or later: watching then switches to shared memory by itself (A69–A70). The Broadcast tab preview stays black on such PCs for now. If watching stays black, send `dalamud.log`. |
-| "did not respond in time" on 0.1.0.1 or older, with "Access is denied" in `/xllog` | Fixed in 0.1.0.2 (A62): update Cinema. |
+| "did not respond in time" on 0.1.0.1 or older, with "Access is denied" in `/xllog` | Fixed in 0.1.0.2 (A62): update KittyCast. |
 
 | Problem | What to do |
 |---|---|
-| "Invite to Cinema" is missing from the right-click menu | It appears only on players, and only once your streaming server, keys and room are set (Live and Settings tabs). |
-| A friend says your invite is "not a Cinema invite" | They are on 0.1.0.6 or older: short invites (`cinema2:`) need 0.1.0.7 or later. |
-| Linux (Wine/Proton): "Screen capture does not work under Wine/Proton" | Expected: on Linux Cinema can watch but not broadcast. If watching fails too, send `dalamud.log`. |
+| "Invite to KittyCast" is missing from the right-click menu | It appears only on players, and only once your streaming server, keys and room are set (Live and Settings tabs). |
+| A friend says your invite is "not a KittyCast invite" | They are on 0.1.0.6 or older: short invites (`cinema2:`) need 0.1.0.7 or later. |
+| Linux (Wine/Proton): "Screen capture does not work under Wine/Proton" | Expected: on Linux KittyCast can watch but not broadcast. If watching fails too, send `dalamud.log`. |
 | Capturing a browser: the picture stops (Source FPS 0) while the game is in front | The browser stops drawing windows that are completely covered. **Turning off the browser's hardware acceleration fixed it for a tester** (Firefox: Settings → General → Performance → untick "Use recommended performance settings" and "Use hardware acceleration when available", then restart Firefox; Chrome/Edge: Settings → System → "Use graphics acceleration when available"). Otherwise keep part of the browser window visible or put it on another monitor. Firefox's `about:config` setting `widget.windows.window_occlusion_tracking.enabled` = `false` (then restart Firefox) did not help one tester. |
-| The video area is black (Crunchyroll, Netflix, Disney+ and other paid streaming), the rest of the page shows | Those services protect their video so screen capture sees black. Cinema does not get around that, by design. Your viewers would see black too. |
+| The video area is black (Crunchyroll, Netflix, Disney+ and other paid streaming), the rest of the page shows | Those services protect their video so screen capture sees black. KittyCast does not get around that, by design. Your viewers would see black too. |

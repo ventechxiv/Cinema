@@ -103,12 +103,15 @@ internal sealed unsafe class GpuScaler : IDisposable
     /// <summary>
     /// Scales the <paramref name="crop"/> rectangle of <paramref name="source"/> to the output size and
     /// copies the result to staging slot <paramref name="slot"/>. Caller holds the D3D gate.
+    /// A87: with <paramref name="place"/> the source fills only that rectangle and the rest is black.
     /// </summary>
     public void Scale(ID3D11ShaderResourceView* source, int sourceWidth, int sourceHeight,
-        int cropX, int cropY, int cropWidth, int cropHeight, int outWidth, int outHeight, int slot, bool readBack = true)
+        int cropX, int cropY, int cropWidth, int cropHeight, int outWidth, int outHeight, int slot, bool readBack = true,
+        (int X, int Y, int W, int H)? place = null)
     {
         EnsureTargets(outWidth, outHeight);
         var ctx = d3d.Context;
+        var (px, py, pw, ph) = place ?? (0, 0, outWidth, outHeight);
 
         D3D11_MAPPED_SUBRESOURCE mapped;
         Marshal.ThrowExceptionForHR(ctx->Map((ID3D11Resource*)constants, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped));
@@ -121,14 +124,19 @@ internal sealed unsafe class GpuScaler : IDisposable
             TexelX = 1f / sourceWidth,
             TexelY = 1f / sourceHeight,
             // Spread the 4 taps over one output pixel's footprint only when shrinking by more than 2×.
-            StepX = cropWidth / (float)outWidth > 2f ? cropWidth / (float)outWidth : 0f,
-            StepY = cropHeight / (float)outHeight > 2f ? cropHeight / (float)outHeight : 0f,
+            StepX = cropWidth / (float)pw > 2f ? cropWidth / (float)pw : 0f,
+            StepY = cropHeight / (float)ph > 2f ? cropHeight / (float)ph : 0f,
         };
         ctx->Unmap((ID3D11Resource*)constants, 0);
 
         var view = rtv;
         ctx->OMSetRenderTargets(1, &view, null);
-        var viewport = new D3D11_VIEWPORT(0, 0, outWidth, outHeight, 0, 1);
+        if (pw != outWidth || ph != outHeight)
+        {
+            var black = stackalloc float[4] { 0f, 0f, 0f, 1f };
+            ctx->ClearRenderTargetView(view, black);
+        }
+        var viewport = new D3D11_VIEWPORT(px, py, pw, ph, 0, 1);
         ctx->RSSetViewports(1, &viewport);
         ctx->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->IASetInputLayout(null);

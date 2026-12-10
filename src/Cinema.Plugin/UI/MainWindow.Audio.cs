@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
     private static readonly (AudioChoice Choice, string Label, string Help)[] Choices =
     [
         (AudioChoice.Automatic, "Automatic (match the source)", "A window: that application's audio only. A monitor: everything your PC plays except FFXIV."),
-        (AudioChoice.Desktop, "Everything except FFXIV", "All sound your PC plays, except FFXIV and Cinema themselves (so viewers don't hear an echo)."),
+        (AudioChoice.Desktop, "Everything except FFXIV", "All sound your PC plays, except FFXIV and KittyCast themselves (so viewers don't hear an echo)."),
         (AudioChoice.Application, "One application", "Only the audio of the application you choose."),
         (AudioChoice.Off, "No audio", "Capture the picture only."),
     ];
@@ -220,7 +220,7 @@ internal sealed partial class MainWindow
         var open = true;
         ImGui.SetNextWindowSize(new Vector2(420, 0), ImGuiCond.Always);
         if (!ImGui.BeginPopupModal(MicConsentPopup, ref open, ImGuiWindowFlags.NoResize)) return;
-        ImGui.TextWrapped($"Cinema will capture your microphone: {MicName()}.");
+        ImGui.TextWrapped($"KittyCast will capture your microphone: {MicName()}.");
         ImGui.Spacing();
         ImGui.TextWrapped("In this build it stays on your PC (you see its level meter only). It turns off when the capture stops.");
         ImGui.Spacing();

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0.16 — testing build (2026-12-09)
+
+- **Cinema is now KittyCast.** Only the name changed: your settings, screens and invites carry
+  over. The command is now `/kittycast`; `/cinema` still works (A88).
+- **Corner screen:** a small picture of the broadcast that stays on your game screen while your
+  character travels, so you don't miss anything. Turn it on from the Watch tab, the Screens tab or
+  `/kittycast corner`. Drag it to move it, drag an edge to resize it, and lock it so clicks pass
+  through to the game (A90).
+- **Share your screen setup:** the Screens tab can copy a screen code. Paste it in chat or send it
+  to a friend, and they can use the same screens with one click (A89).
+- **Steadier broadcasts:** small changes to the shared window's size (like a title bar appearing)
+  no longer restart the picture for viewers; the picture gets thin black bars instead. A lasting
+  big change still resizes it after two seconds (A87).
+
 ## 0.1.0.15 — testing build (2026-12-09)
 
 - **Room codes are harder to disrupt:** joining is now limited per person, so one person sending

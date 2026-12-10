@@ -109,12 +109,12 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Accent, "Host from this PC");
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "Lets friends watch your broadcasts without anyone running a server. Your PC becomes the server "
-            + "while you are live: Cinema opens three ports on your router, and closes them when you stop.");
+            + "while you are live: KittyCast opens three ports on your router, and closes them when you stop.");
         ImGui.PopTextWrapPos();
 
         if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
         {
-            ImGui.TextColored(Theme.Muted, "Waiting for Cinema's capture companion (Capture tab)…");
+            ImGui.TextColored(Theme.Muted, "Waiting for KittyCast's capture companion (Capture tab)…");
             return;
         }
 

@@ -126,7 +126,7 @@ public static class InviteCode
             if (fields is null || !fields.TryGetValue("u", out url!) || !fields.TryGetValue("r", out room!) || !fields.TryGetValue("t", out token!))
             { problem = "The invite is incomplete (copy it again in full)."; return false; }
         }
-        else { problem = "That is not a Cinema invite (it should start with \"cinema2:\")."; return false; }
+        else { problem = "That is not a KittyCast invite (it should start with \"cinema2:\")."; return false; }
 
         if (!LiveText.IsServerUrl(url, out var urlProblem)) { problem = "The invite's server address is not valid: " + urlProblem; return false; }
         if (!IsAllowedScheme(url)) { problem = "The invite's server address is not encrypted (ws://) and not on your network; it was refused."; return false; }

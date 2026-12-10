@@ -97,6 +97,12 @@ public sealed class Configuration : IPluginConfiguration
     // Privacy
     public bool IndicatorLocked { get; set; }
 
+    // A90: corner screen (picture-in-picture that stays on screen while you move)
+    public bool CornerScreen { get; set; }
+    /// <summary>Locked: it can't be moved or resized, and clicks pass through it to the game.</summary>
+    public bool CornerScreenLocked { get; set; }
+    public float CornerScreenOpacity { get; set; } = 1f;
+
     /// <summary>Creates the random install id on first use.</summary>
     public string EnsureLiveIdentity()
     {

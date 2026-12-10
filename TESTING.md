@@ -41,6 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-09 (0.1.0.16, AUDIT A87–A90)
+
+- Unit: 317/317 (stable output size, screen codes, corner screen layout). Probe (game closed, video
+  playing): 77/77, 1 skipped (desktop exclusion: other audio was playing). Hosting probe: 16/16.
+- **In game (pending):** resizing the shared window slightly no longer restarts the encoder (A87);
+  the plugin shows as KittyCast and `/kittycast` and `/cinema` both work (A88); a screen code
+  copied on one PC is used on another (A89); the corner screen shows the broadcast while moving,
+  moves, resizes, locks with click-through, and unlocks with `/kittycast corner` (A90).
 ### Last results — 2026-12-09 (0.1.0.15, AUDIT A86)
 
 - Unit: 296/296. Probe (game closed, video playing): 77/77, with a room code going through the

@@ -78,11 +78,11 @@ public static class RoomCode
         problem = null;
         if (string.IsNullOrWhiteSpace(text)) { problem = "The clipboard is empty."; return false; }
         var code = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
-        if (!code.StartsWith(Prefix, StringComparison.Ordinal) || code.Length > 600) { problem = "That is not a Cinema room code."; return false; }
+        if (!code.StartsWith(Prefix, StringComparison.Ordinal) || code.Length > 600) { problem = "That is not a KittyCast room code."; return false; }
         byte[] data;
         try { data = InviteCode.FromBase64Url(code[Prefix.Length..]); }
         catch (FormatException) { problem = "The room code is damaged (copy it again in full)."; return false; }
-        if (data.Length < 1 || data[0] != Version) { problem = "This room code is from a different Cinema version."; return false; }
+        if (data.Length < 1 || data[0] != Version) { problem = "This room code is from a different KittyCast version."; return false; }
         var pos = 1;
         var parts = new string[2];
         for (var i = 0; i < 2; i++)
@@ -125,7 +125,7 @@ public static class RoomCode
         if (!string.Equals(request.Room, openRoom, StringComparison.Ordinal))
             return new(null, "This room code is for a room the host is not using now. Ask the host for the current one.");
         var name = request.Name?.Trim() ?? "";
-        if (!LiveText.IsDisplayName(name)) return new(null, "Set a display name in Cinema's Settings first.");
+        if (!LiveText.IsDisplayName(name)) return new(null, "Set a display name in KittyCast's Settings first.");
         var identity = "room-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         return new(DevToken.Mint(apiKey, apiSecret, openRoom, identity, name, canPublish: false, canSubscribe: true, now, TokenLifetime), null);
     }

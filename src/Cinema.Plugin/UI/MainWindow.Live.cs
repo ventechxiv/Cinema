@@ -11,7 +11,7 @@ namespace Cinema.Plugin.UI;
 internal sealed partial class MainWindow
 {
     private const string GoLivePopup = "Go live?###CinemaGoLive";
-    private const string DefaultDisplayName = "Cinema user";
+    private const string DefaultDisplayName = "KittyCast user";
 
     private bool goLiveChecked;
     private bool openGoLive;
@@ -60,13 +60,13 @@ internal sealed partial class MainWindow
                 var domainFile = Path.Combine(LocalServerFolder, "duckdns-domain.txt");
                 // File.Exists also says "no" when the file is there but can't be opened, so the folder state is reported precisely.
                 if (!Directory.Exists(LocalServerFolder))
-                    localServerProblem = $"No Cinema server is set up on this PC: {LocalServerFolder} was not found (see SELF_HOSTING.md).";
+                    localServerProblem = $"No KittyCast server is set up on this PC: {LocalServerFolder} was not found (see SELF_HOSTING.md).";
                 else if (!File.Exists(keysFile) || !File.Exists(domainFile))
                 {
                     string[] names;
                     try { names = Directory.GetFiles(LocalServerFolder).Select(Path.GetFileName).OfType<string>().ToArray(); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { names = [$"(can't list: {e.GetType().Name})"]; }
-                    localServerProblem = $"{LocalServerFolder} has no {(File.Exists(keysFile) ? "duckdns-domain.txt" : "livekit-keys.yaml")} that Cinema can open. "
+                    localServerProblem = $"{LocalServerFolder} has no {(File.Exists(keysFile) ? "duckdns-domain.txt" : "livekit-keys.yaml")} that KittyCast can open. "
                         + $"It holds: {(names.Length == 0 ? "nothing" : string.Join(", ", names))}.";
                 }
                 else
@@ -119,7 +119,7 @@ internal sealed partial class MainWindow
         {
             var server = ReadLocalServer(fresh, out problem);
             (key, secret) = server is null ? ("", "") : (server.Key, server.Secret);
-            if (server is null) problem ??= "Could not read this PC's Cinema server keys (Settings tab).";
+            if (server is null) problem ??= "Could not read this PC's KittyCast server keys (Settings tab).";
             return server is not null;
         }
         (key, secret) = (config.LiveApiKey, config.LiveApiSecret);
@@ -243,9 +243,9 @@ internal sealed partial class MainWindow
         try
         {
             if (!ServerReady(out problem)) return null;
-            if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name on Cinema's Live tab first."; return null; }
+            if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name on KittyCast's Live tab first."; return null; }
             if (!TryGetKeys(fresh: true, out var key, out var secret, out problem)) return null;
-            if (!LiveText.IsServerUrl(InviteServerUrl, out _)) { problem = "Go live once with hosting so Cinema learns your internet address, then invite."; return null; }
+            if (!LiveText.IsServerUrl(InviteServerUrl, out _)) { problem = "Go live once with hosting so KittyCast learns your internet address, then invite."; return null; }
             var code = InviteCode.Create(key, secret, InviteServerUrl, InviteRoom, guest, lifetime, DateTimeOffset.UtcNow);
             validUntil = DateTimeOffset.Now.Add(lifetime);
             return code;
@@ -309,7 +309,7 @@ internal sealed partial class MainWindow
             {
                 if (Environment.TickCount64 - pendingJoinSince < 30000) return;
                 pendingRoomJoin = null;
-                watchMessage = "Cinema's capture companion did not start, so the room was not joined. Press Join below to try again.";
+                watchMessage = "KittyCast's capture companion did not start, so the room was not joined. Press Join below to try again.";
                 return;
             }
             pendingRoomJoin = null;
@@ -321,7 +321,7 @@ internal sealed partial class MainWindow
         {
             if (Environment.TickCount64 - pendingJoinSince < 30000) return;
             pendingJoin = null;
-            watchMessage = "Cinema's capture companion did not start, so the invite was not joined. Press Join below to try again.";
+            watchMessage = "KittyCast's capture companion did not start, so the invite was not joined. Press Join below to try again.";
             return;
         }
         pendingJoin = null;
@@ -359,7 +359,7 @@ internal sealed partial class MainWindow
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
         else if (!LiveText.IsRoomName(room)) ImGui.TextColored(Theme.Muted, "Enter a room name above first.");
         else if (!LiveText.IsServerUrl(InviteServerUrl, out _) && config.LiveEasyHost)
-            ImGui.TextColored(Theme.Muted, "Go live once so Cinema learns your internet address; then you can invite.");
+            ImGui.TextColored(Theme.Muted, "Go live once so KittyCast learns your internet address; then you can invite.");
 
         if (!ok) ImGui.BeginDisabled();
         if (ImGui.Button("Copy invite to clipboard##inviteCopy"))
@@ -412,7 +412,7 @@ internal sealed partial class MainWindow
         if (controller.MicLive) ImGui.TextColored(Theme.Live, "    including your MICROPHONE");
         ImGui.Spacing();
         ImGui.TextColored(Theme.Warn, "Anything visible in this source is broadcast, including private messages, notifications and passwords.");
-        ImGui.TextWrapped("Cinema does not record. The server only forwards the stream, but anyone watching could record their own screen.");
+        ImGui.TextWrapped("KittyCast does not record. The server only forwards the stream, but anyone watching could record their own screen.");
         if (!config.LiveEasyHost && !LiveText.IsLocal(config.LiveServerUrl) && uri?.Scheme == "ws")
             ImGui.TextColored(Theme.Warn, "This server address is not encrypted (ws://). Use wss:// for servers outside your PC.");
         ImGui.Spacing();
@@ -477,6 +477,7 @@ internal sealed partial class MainWindow
             }
             if (status is { HasAudio: false } && status.Broadcaster is not null) ImGui.TextColored(Theme.Muted, "This broadcast has no sound.");
 
+            DrawCornerScreenOptions(compact: true); // A90
             if (ImGui.Button("Leave", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopWatch();
             ImGui.TextColored(Theme.Muted, "While you watch, your world screens show this broadcast instead of your own preview.");
             return;
@@ -619,7 +620,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.TextColored(Theme.Accent, "Your own server (advanced)");
-        ImGui.TextWrapped("Or point Cinema at a LiveKit server you run yourself (see SELF_HOSTING.md).");
+        ImGui.TextWrapped("Or point KittyCast at a LiveKit server you run yourself (see SELF_HOSTING.md).");
 
         if (config.LiveEasyHost)
             ImGui.TextColored(Theme.Muted, "Not used while you broadcast through this PC (Host from this PC, above).");
@@ -636,7 +637,7 @@ internal sealed partial class MainWindow
             {
                 // Keys come from this PC's server folder each time; nothing to type, nothing stored here.
                 var server = ReadLocalServer(fresh: false, out var serverProblem);
-                if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's Cinema server (key {server.Key}), read from its folder each time.");
+                if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's KittyCast server (key {server.Key}), read from its folder each time.");
                 else ImGui.TextColored(Theme.Warn, serverProblem!);
                 if (ImGui.SmallButton("Enter keys by hand instead##liveManualKeys"))
                 {
@@ -672,7 +673,7 @@ internal sealed partial class MainWindow
             }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses.");
             ImGui.SameLine();
-            if (ImGui.SmallButton("Use this PC's Cinema server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's Cinema server.";
+            if (ImGui.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
             if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
 
@@ -686,7 +687,7 @@ internal sealed partial class MainWindow
             if (!config.LiveUseThisPc)
             {
                 ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
-                ImGui.TextColored(Theme.Muted, "They are stored unencrypted in Cinema's settings file. Later versions will not need them.");
+                ImGui.TextColored(Theme.Muted, "They are stored unencrypted in KittyCast's settings file. Later versions will not need them.");
             }
 
         }
@@ -704,6 +705,6 @@ internal sealed partial class MainWindow
             save();
         }
         ImGui.TextColored(Theme.Muted, "Uses the graphics card's video encoder, which barely affects the game's frame rate. "
-            + "If it can't be used, Cinema encodes on the processor instead. Applies from the next Go live.");
+            + "If it can't be used, KittyCast encodes on the processor instead. Applies from the next Go live.");
     }
 }

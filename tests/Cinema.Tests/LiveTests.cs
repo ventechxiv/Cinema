@@ -422,7 +422,7 @@ public class LiveFailureHintTests
     {
         var text = LiveText.Explain(Refused, watching: false);
         Assert.StartsWith(Refused, text);
-        Assert.Contains("Use this PC's Cinema server", text);
+        Assert.Contains("Use this PC's KittyCast server", text);
     }
 
     [Fact]

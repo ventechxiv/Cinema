@@ -268,7 +268,7 @@ public sealed class CaptureController
         StopReason.EmergencyStop => "Stopped by the emergency hotkey.",
         StopReason.SourceClosed => "Stopped: the captured window or monitor went away.",
         StopReason.DeviceLost => "Stopped: the graphics device was reset. Start again to continue.",
-        StopReason.Shutdown => "Stopped: Cinema is shutting down.",
+        StopReason.Shutdown => "Stopped: KittyCast is shutting down.",
         _ => "Stopped: " + (string.IsNullOrWhiteSpace(detail) ? "an error occurred." : detail),
     };
 }

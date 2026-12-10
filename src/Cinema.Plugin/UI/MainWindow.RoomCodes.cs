@@ -66,7 +66,7 @@ internal sealed partial class MainWindow
         if (!LiveText.IsRoomName(config.LiveRoom)) { problem = "Enter a room name first."; return null; }
         if (!LiveText.IsServerUrl(InviteServerUrl, out _))
         {
-            problem = config.LiveEasyHost ? "Go live once so Cinema learns your internet address; then you can copy the room code." : "Set the address for invites in Settings.";
+            problem = config.LiveEasyHost ? "Go live once so KittyCast learns your internet address; then you can copy the room code." : "Set the address for invites in Settings.";
             return null;
         }
         try { return RoomCode.Create(InviteServerUrl, config.LiveRoom, config.LiveRoomPassword); }
@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
             return (null, (int)response.StatusCode switch
             {
                 404 => "The host's server does not take room codes yet (it needs updating), or the host is not hosting right now.",
-                502 or 503 or 504 => "The host's Cinema is not answering: they may not be in game, or not hosting right now.",
+                502 or 503 or 504 => "The host's KittyCast is not answering: they may not be in game, or not hosting right now.",
                 _ => $"The host's server refused the room code ({(int)response.StatusCode}).",
             });
         }
@@ -158,7 +158,7 @@ internal sealed partial class MainWindow
         {
             // A86: anything else (a strange answer, an oversized reply) must not reach the draw loop.
             DiagnosticLog?.Invoke("Room code join failed: " + IpCertificate.Describe(e));
-            return (null, "The host's server gave an answer Cinema could not use.");
+            return (null, "The host's server gave an answer KittyCast could not use.");
         }
     }
 
@@ -168,7 +168,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.TextColored(Theme.Accent, "Room code (for everyone)");
         ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, "One code for the whole group: post it in FC chat or Discord. Everyone joins under the name from their own Cinema Settings.");
+        ImGui.TextColored(Theme.Muted, "One code for the whole group: post it in FC chat or Discord. Everyone joins under the name from their own KittyCast Settings.");
         ImGui.PopTextWrapPos();
 
         if (!RoomCode.IsPassword(config.LiveRoomPassword))
@@ -207,8 +207,8 @@ internal sealed partial class MainWindow
             ImGui.TextColored(Theme.Good, s.Joined > 0 ? $"Room code works · {s.Joined} joined with it (last: {SafeLabel(s.LastJoiner ?? "?")})" : "Room code works: people can join with it now.");
         else if (roomCodeStatus is { Detail: { } detail }) ImGui.TextColored(Theme.Warn, SafeLabel(detail));
         ImGui.TextColored(Theme.Muted, config.LiveEasyHost
-            ? "Joining works while you are hosting (live), with Cinema open."
-            : "Joining works while Cinema is open on this PC and your server runs.");
+            ? "Joining works while you are hosting (live), with KittyCast open."
+            : "Joining works while KittyCast is open on this PC and your server runs.");
         if (roomCodeMessage is not null) ImGui.TextColored(Theme.Muted, roomCodeMessage);
     }
 

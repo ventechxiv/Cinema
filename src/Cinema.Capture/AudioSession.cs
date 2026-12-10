@@ -44,7 +44,7 @@ internal sealed class AudioSession : IAsyncDisposable
         this.sessionId = sessionId;
         this.gameProcessId = gameProcessId;
         this.sourceId = sourceId;
-        mixThread = new Thread(MixLoop) { IsBackground = true, Name = "Cinema audio mixer", Priority = ThreadPriority.AboveNormal };
+        mixThread = new Thread(MixLoop) { IsBackground = true, Name = "KittyCast audio mixer", Priority = ThreadPriority.AboveNormal };
         mixThread.Start();
     }
 

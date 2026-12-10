@@ -11,6 +11,9 @@ internal sealed partial class MainWindow
     private Guid selectedScreen;
     private int presetIndex = 1; // "Wall screen"
     private bool editInProgress;  // an undo step is still owed for the drag/typing that just started
+    private ScreenCodeInfo? pendingScreens; // A89: a pasted screen code waiting for "Use these screens"
+    private string screenShareNote = "";
+    private string lastScreenCode = "";     // the code this player copied last (their own, when it comes back in chat)
 
     private void DrawScreens()
     {
@@ -21,6 +24,8 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Muted, "· only you can see these screens; nothing is changed in your house or sent to anyone.");
         ImGui.TextWrapped("Screens show what you capture or watch. With nothing playing they are hidden, except while this tab is open, when they show as dark panels so you can arrange them.");
         ImGui.Spacing();
+        DrawCornerScreenOptions(compact: false); // A90: works anywhere, not tied to this place
+        ImGui.Separator();
         ImGui.TextColored(Theme.Accent, "Here:");
         ImGui.SameLine();
         ImGui.TextUnformatted(screens.LocationLabel);
@@ -35,6 +40,8 @@ internal sealed partial class MainWindow
         DrawAddScreen(layout);
         ImGui.Separator();
         DrawScreenList(layout);
+        ImGui.Separator();
+        DrawScreenSharing(layout);
         if (layout.Screens.FirstOrDefault(s => s.Id == selectedScreen) is { } screen)
         {
             ImGui.Separator();
@@ -78,6 +85,76 @@ internal sealed partial class MainWindow
         if (ImGui.Button("Redo")) { layout.Redo(); editInProgress = false; }
         if (!layout.CanRedo) ImGui.EndDisabled();
     }
+
+    /// <summary>A89: copy this place's screens as a code, or paste a friend's.</summary>
+    private void DrawScreenSharing(ScreenLayout layout)
+    {
+        ImGui.TextColored(Theme.Accent, "Share screens");
+        ImGui.SameLine();
+        ImGui.TextColored(Theme.Muted, "· a code with where your screens are here, so friends get the same ones");
+        ImGui.BeginDisabled(layout.Screens.Count == 0 || screens.Location is null);
+        if (ImGui.Button("Copy screen code") && screens.Location is { } here)
+        {
+            try
+            {
+                var code = ScreenCode.Create(here, layout.Screens);
+                ImGui.SetClipboardText(code);
+                lastScreenCode = code;
+                screenShareNote = ScreenCode.FitsInChat(code)
+                    ? "Copied. Paste it in FC chat, party, a linkshell, a tell or Discord: friends with KittyCast are asked if they want these screens."
+                    : $"Copied, but it is too long for game chat ({code.Length} characters): share it on Discord, where friends use Paste screen code.";
+            }
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                screenShareNote = "These screens could not be made into a code: " + e.Message;
+            }
+        }
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Paste screen code"))
+        {
+            if (ScreenCode.TryParse(ImGui.GetClipboardText(), out var info, out var problem))
+            {
+                pendingScreens = info;
+                screenShareNote = "";
+            }
+            else
+            {
+                pendingScreens = null;
+                screenShareNote = problem ?? "That is not a KittyCast screen code.";
+            }
+        }
+        if (pendingScreens is { } pending)
+        {
+            var (label, note) = DescribeScreenCode(pending);
+            ImGui.TextColored(Theme.Good, label);
+            ImGui.TextColored(Theme.Muted, note);
+            if (ImGui.Button("Use these screens"))
+            {
+                screenShareNote = UseScreenCode(pending);
+                pendingScreens = null;
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel##screencode")) pendingScreens = null;
+        }
+        if (screenShareNote.Length > 0) ImGui.TextWrapped(screenShareNote);
+    }
+
+    /// <summary>A89: what a shared layout is and what using it would replace (also for the chat prompt).</summary>
+    internal (string Label, string Note) DescribeScreenCode(ScreenCodeInfo info)
+    {
+        var n = info.Screens.Count;
+        var label = $"{(n == 1 ? "1 screen" : $"{n} screens")} for {screens.Describe(info.Location)}";
+        var have = screens.SavedScreensAt(info.Location);
+        var note = screens.IsHere(info.Location)
+            ? have > 0 ? $"You are here: they replace your {have} screen(s) here (Undo brings them back)." : "You are here: they appear right away."
+            : have > 0 ? $"They replace the {have} screen(s) you saved there, and appear when you go there." : "They appear when you go there.";
+        return (label, note + " Only you see your screens.");
+    }
+
+    internal string UseScreenCode(ScreenCodeInfo info) => screenShareNote = screens.UseShared(info);
+
+    internal bool IsOwnScreenCode(string code) => code == lastScreenCode;
 
     private void DrawScreenList(ScreenLayout layout)
     {

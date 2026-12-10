@@ -78,6 +78,6 @@ public static class LiveText
         if (!refused) return detail;
         return detail + (watching
             ? " (The server refused the pass: if you joined with an invite, ask for a new one; for your own server, check its keys in Settings.)"
-            : " (The server refused your keys: in Settings, press \"Use this PC's Cinema server\", or enter that server's own key and secret.)");
+            : " (The server refused your keys: in Settings, press \"Use this PC's KittyCast server\", or enter that server's own key and secret.)");
     }
 }

@@ -20,7 +20,7 @@ for (var i = 0; i + 1 < args.Length; i += 2)
 if (pipe is null || !pipe.StartsWith("Cinema_", StringComparison.Ordinal) || pipe.Length > 96
     || token is null || !IpcValidator.IsToken(token) || parent <= 0)
 {
-    Console.Error.WriteLine("Cinema.Capture is started by the Cinema plugin and cannot be run on its own.");
+    Console.Error.WriteLine("Cinema.Capture is started by the KittyCast plugin and cannot be run on its own.");
     return 2;
 }
 

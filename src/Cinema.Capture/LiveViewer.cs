@@ -112,9 +112,9 @@ internal sealed class LiveViewer : IAsyncDisposable
             await room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = true }, timeout.Token);
             SetState(LiveState.Live, "Waiting for a broadcast…");
             statusWorker = Task.Run(StatusLoopAsync);
-            presenter = new Thread(PresentLoop) { IsBackground = true, Name = "Cinema watch presenter" };
+            presenter = new Thread(PresentLoop) { IsBackground = true, Name = "KittyCast watch presenter" };
             presenter.Start();
-            releaser = new Thread(ReleaseLoop) { IsBackground = true, Name = "Cinema watch lip sync" };
+            releaser = new Thread(ReleaseLoop) { IsBackground = true, Name = "KittyCast watch lip sync" };
             releaser.Start();
             Log.Info($"Watch {start.WatchId}: joined.");
         }

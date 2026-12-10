@@ -49,6 +49,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private readonly object stateGate = new();
 
     private GpuScaler? scaler;           // used under d3d.Gate
+    private readonly StableOutputSize outputSize = new(); // A87, capture thread only
     private int nextSlot;
     private readonly FramePacer pacer = new(Stopwatch.Frequency); // capture thread only
     private long framesPaced;      // left out to keep the average at the broadcast FPS (normal for a faster source)
@@ -155,7 +156,10 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         }
 
         var preset = new QualityPreset("live", "", start.Video.MaxWidth, start.Video.MaxHeight, start.Video.Fps, start.Video.BitrateKbps);
-        var (outW, outH) = QualityPresets.FitWithin(preset, crop.Width, crop.Height);
+        var (fitW, fitH) = QualityPresets.FitWithin(preset, crop.Width, crop.Height);
+        // A87: a slightly resized window keeps the picture size (thin black bars) instead of restarting the encoder.
+        var layout = outputSize.Next(fitW, fitH, now * 1000 / Stopwatch.Frequency);
+        var (outW, outH) = (layout.Width, layout.Height);
 
         var slot = nextSlot;
         var timestampUs = now * 1_000_000 / Stopwatch.Frequency;
@@ -167,7 +171,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             {
                 if (Volatile.Read(ref disposed) != 0) return; // DisposeAsync already released the scaler
                 scaler ??= new GpuScaler(d3d);
-                scaler.Scale(source, width, height, crop.X, crop.Y, crop.Width, crop.Height, outW, outH, slot, readBack: !hardware);
+                scaler.Scale(source, width, height, crop.X, crop.Y, crop.Width, crop.Height, outW, outH, slot, readBack: !hardware,
+                    place: layout.Full ? null : (layout.X, layout.Y, layout.PictureWidth, layout.PictureHeight));
                 pending = hardware
                     ? ConvertForEncoder(outW, outH, timestampUs)
                     : new PendingFrame(slot, outW, outH, timestampUs, false, null);

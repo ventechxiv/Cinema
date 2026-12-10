@@ -14,7 +14,8 @@ namespace Cinema.Plugin;
 
 public sealed class Plugin : IDalamudPlugin
 {
-    private const string Command = "/cinema";
+    private const string Command = "/kittycast";
+    private const string OldCommand = "/cinema"; // the name before the rename to KittyCast; still works
 
     private readonly IDalamudPluginInterface pi;
     private readonly ICommandManager commands;
@@ -74,12 +75,14 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
         windows.AddWindow(invitePrompt);
-        // A85: "What's new" opens once after an update; /cinema changelog shows every version.
+        // A85: "What's new" opens once after an update; /kittycast changelog shows every version.
         whatsNew = new WhatsNewWindow(config, Save);
         windows.AddWindow(whatsNew);
         whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
         invites = new InviteService(contextMenu, chat, log, main, invitePrompt);
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
+        // A90: the corner screen hides with the game's UI, like Cinema's other windows.
+        windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));
 
         // World screens are part of the scene, so keep drawing when the player hides the UI or enters
         // group pose; Cinema's own window is then skipped by hand in OnDraw.
@@ -88,10 +91,29 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw += OnDraw;
         pi.UiBuilder.OpenMainUi += ToggleMain;
         pi.UiBuilder.OpenConfigUi += ToggleMain;
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open Cinema. /cinema stop — stop capturing immediately. /cinema changelog — what changed in each version." });
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open KittyCast. /kittycast stop — stop capturing immediately. /kittycast corner — corner screen on, unlock, off. /kittycast changelog — what changed in each version." });
+        commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
     }
 
     private void Save() => pi.SavePluginConfig(config);
+
+    /// <summary>A90: the corner screen shows what the world screens show: a watched broadcast, else your own capture.</summary>
+    private SharedTextureReceiver? CornerSource() =>
+        live.IsWatching && watchSurfaceAsCapture is not null ? watchReceiver : controller.IsActive ? receiver : null;
+
+    private string? CornerWaiting() =>
+        live.IsWatching ? (live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…" : "Waiting for the picture…")
+        : controller.IsActive ? "Waiting for the first frame…" : null;
+
+    private void ToggleCorner()
+    {
+        string said;
+        if (!config.CornerScreen) { config.CornerScreen = true; said = "Corner screen on. It shows the broadcast you watch (or your own capture) while you move around."; }
+        else if (config.CornerScreenLocked) { config.CornerScreenLocked = false; said = "Corner screen unlocked: drag it to move it, drag an edge to resize it."; }
+        else { config.CornerScreen = false; said = "Corner screen off."; }
+        Save();
+        chat.Print("[KittyCast] " + said);
+    }
 
     private void ToggleMain() => main.Toggle();
 
@@ -162,7 +184,7 @@ public sealed class Plugin : IDalamudPlugin
         if (message is IpcError error)
         {
             log.Warning("Capture companion: {Code}: {Message}", error.Code, error.Message);
-            if (error.Code == "hotkeyUnavailable") chat.PrintError("[Cinema] " + error.Message);
+            if (error.Code == "hotkeyUnavailable") chat.PrintError("[KittyCast] " + error.Message);
             return;
         }
         if (live.Handle(message)) return;
@@ -172,7 +194,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     // Messages come from the companion's reader thread; chat is safe to print from there.
-    private void OnLiveNotice(string notice) => chat.Print("[Cinema] " + notice);
+    private void OnLiveNotice(string notice) => chat.Print("[KittyCast] " + notice);
 
     /// <summary>
     /// Once per frame: a broadcast ends whenever its capture is no longer running (stop button, hotkey,
@@ -205,7 +227,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OnCaptureStopped(StopReason reason, string? detail)
     {
         // User-initiated stops from the UI don't come through here; everything else is worth a line in chat.
-        chat.Print("[Cinema] " + CaptureController.Describe(reason, detail));
+        chat.Print("[KittyCast] " + CaptureController.Describe(reason, detail));
     }
 
     /// <summary>A69: a texture the game cannot open is logged with what the game draws through.</summary>
@@ -276,12 +298,16 @@ public sealed class Plugin : IDalamudPlugin
                 if (controller.IsActive)
                 {
                     controller.RequestStop();
-                    chat.Print("[Cinema] Capture stopped.");
+                    chat.Print("[KittyCast] Capture stopped.");
                 }
                 else
                 {
-                    chat.Print("[Cinema] Nothing is being captured.");
+                    chat.Print("[KittyCast] Nothing is being captured.");
                 }
+                break;
+            case "corner":
+            case "pip":
+                ToggleCorner();
                 break;
             case "changelog":
             case "whatsnew":
@@ -297,6 +323,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         MainWindow.DiagnosticLog = null; // A83
         commands.RemoveHandler(Command);
+        commands.RemoveHandler(OldCommand);
         invites.Dispose();
         pi.UiBuilder.Draw -= OnDraw;
         pi.UiBuilder.OpenMainUi -= ToggleMain;

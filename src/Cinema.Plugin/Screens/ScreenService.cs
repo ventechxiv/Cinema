@@ -6,6 +6,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using TerritoryType = Lumina.Excel.Sheets.TerritoryType;
+using World = Lumina.Excel.Sheets.World;
 
 namespace Cinema.Plugin.Screens;
 
@@ -127,18 +128,44 @@ internal sealed class ScreenService : IDisposable
         LocationLabel = Describe(now);
     }
 
-    private string Describe(GameLocation l)
+    public string Describe(GameLocation l)
     {
         var zone = data.GetExcelSheet<TerritoryType>().GetRowOrDefault(l.Territory) is { } t
             ? t.PlaceName.ValueNullable?.Name.ExtractText()
             : null;
         if (string.IsNullOrEmpty(zone)) zone = $"Zone {l.Territory}";
         if (!l.IsHousing) return zone;
-        var world = playerState.CurrentWorld.ValueNullable?.Name.ExtractText() ?? $"World {l.World}";
+        var world = data.GetExcelSheet<World>().GetRowOrDefault(l.World)?.Name.ExtractText() is { Length: > 0 } w ? w : $"World {l.World}";
         var place = l.Plot >= 0 ? $"plot {l.Plot + 1}" : "ward";
         var room = l.Room > 0 ? $", room {l.Room}" : "";
 
         return $"{zone}, {world}, ward {l.Ward + 1}, {place}{room}";
+    }
+
+    /// <summary>A89: true when a shared layout is for the place the player is standing in.</summary>
+    public bool IsHere(GameLocation l) => Location is { } here && here.Key == l.Key;
+
+    /// <summary>A89: how many screens are saved for a place (to say what a shared layout would replace).</summary>
+    public int SavedScreensAt(GameLocation l) =>
+        IsHere(l) && Layout is { } layout ? layout.Screens.Count : ScreenStore.Load(config.Screens, l.Key).Count;
+
+    /// <summary>
+    /// A89: uses a shared layout. Here it replaces the current screens as one undo step; for another place it
+    /// is saved for that place and shows up when the player goes there. Returns what happened, for the UI.
+    /// </summary>
+    public string UseShared(ScreenCodeInfo info)
+    {
+        var n = info.Screens.Count;
+        var what = n == 1 ? "1 screen" : $"{n} screens";
+        if (IsHere(info.Location) && Layout is { } layout)
+        {
+            layout.ReplaceAll(info.Screens);
+            return $"Placed {what} here. Undo (Screens tab) brings yours back.";
+        }
+        if (!ScreenStore.Save(config.Screens, info.Location.Key, info.Screens))
+            return $"Screens are saved for {ScreenLimits.MaxLocations} places already. Remove the screens of a place you no longer use, then try again.";
+        save();
+        return $"Saved {what} for {Describe(info.Location)}. They appear when you go there.";
     }
 
     private void OnLayoutChanged() => dirty = true;

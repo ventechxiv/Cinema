@@ -1,6 +1,6 @@
 # Self-hosting
 
-Cinema has no built-in server: every user enters the address of a server they (or their group) run.
+KittyCast has no built-in server: every user enters the address of a server they (or their group) run.
 
 ## Phase 4: a local test server
 
@@ -16,7 +16,7 @@ For trying streaming on one PC, or on a home network, run LiveKit's own server b
 
    `--dev` uses the well-known keys `devkey` / `secret`; `--bind 127.0.0.1` keeps it reachable from
    this PC only.
-3. In Cinema → **Settings → Streaming server**, press **Use local dev-server keys** (fills in
+3. In KittyCast → **Settings → Streaming server**, press **Use local dev-server keys** (fills in
    `ws://127.0.0.1:7880`, `devkey`, `secret`).
 4. Broadcast → start a capture → enter a room → **Go live…**. Watch → the same room → **Join**.
 
@@ -51,14 +51,14 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 4. Each time you host: `tools\hosting\Start-CinemaServer.ps1`. It updates DuckDNS, asks the router to
    forward TCP 443, TCP 7881 and UDP 7882 to this PC **only while it runs**, and starts LiveKit and
    Caddy. Ctrl+C stops both and removes the forwards.
-5. In Cinema → Settings → Streaming server: **Use this PC's Cinema server** (your game connects to
+5. In KittyCast → Settings → Streaming server: **Use this PC's KittyCast server** (your game connects to
    `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
 
 ## Room codes (A81)
 
 A room code is one reusable code for a whole group: post it in FC chat or Discord and everyone
-joins under the display name from their own Cinema Settings. The host's Cinema answers the joins:
-Caddy passes `https://<server>/cinema/join` to Cinema's companion on `127.0.0.1:7884`, which checks
+joins under the display name from their own KittyCast Settings. The host's KittyCast answers the joins:
+Caddy passes `https://<server>/cinema/join` to KittyCast's companion on `127.0.0.1:7884`, which checks
 the room's password and hands out a watch-only pass (a fresh identity for every joiner).
 
 - **Host from this PC** (Settings) sets this up by itself.
@@ -76,7 +76,7 @@ the room's password and hands out a watch-only pass (a fresh identity for every 
   (replacing the single `reverse_proxy 127.0.0.1:7880` line).
 - **From 0.1.0.15 the companion answers on port 7884** (it was 7890, which the Clash proxy also uses).
   If you added the route for 0.1.0.10–0.1.0.14, change `7890` to `7884` in it and restart the server.
-- Joins only work while the host has Cinema open on the server PC. "New room code" changes the
+- Joins only work while the host has KittyCast open on the server PC. "New room code" changes the
   password; the old code stops working, people already watching stay.
 
 ## Later (Phase 5 onwards)

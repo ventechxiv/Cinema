@@ -1,4 +1,4 @@
-# Cinema
+# KittyCast
 
 Screen sharing, watch parties and virtual screens inside Final Fantasy XIV — a Dalamud plugin plus a
 small companion process. Independent of any Free Company, venue or community.
@@ -12,13 +12,13 @@ small companion process. Independent of any Free Company, venue or community.
 In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, add
 `https://raw.githubusercontent.com/ventechxiv/Cinema/main/repo.json` (or the combined
 `https://raw.githubusercontent.com/ventechxiv/DalamudPlugins/main/repo.json`), save, then install
-**Cinema** from the plugin installer.
+**KittyCast** from the plugin installer.
 
 ## Watching a friend's broadcast
 
 1. Ask them for an invite (they make it on their Broadcast tab → **Invite a viewer**). One code per
    person; it expires after the time they chose.
-2. Copy the whole code, then in Cinema's **Watch** tab press **Paste invite**, then **Join**.
+2. Copy the whole code, then in KittyCast's **Watch** tab press **Paste invite**, then **Join**.
 
 Watching only receives: nothing is sent from your PC, and others see the name in the invite, never
 your character name. Their stream also shows on your world screens while you watch.
@@ -43,7 +43,7 @@ see [SELF_HOSTING.md](SELF_HOSTING.md).
 ## How it works
 
 ```
-FFXIV + Cinema plugin  ⇄ (authenticated named pipe) ⇄  Cinema.Capture.exe
+FFXIV + KittyCast plugin  ⇄ (authenticated named pipe) ⇄  Cinema.Capture.exe
         ▲                                                │ Windows Graphics Capture
         └──────── GPU shared texture (no CPU copy) ◄─────┘
 ```
@@ -76,5 +76,5 @@ MIT — see [LICENSE](LICENSE).
 ## Third-party plugin notice
 
 Dalamud plugins are third-party tools and are against Square Enix's terms of service; using them is
-at your own risk. Cinema does not automate gameplay, does not change anything on game servers, does
+at your own risk. KittyCast does not automate gameplay, does not change anything on game servers, does
 not send media through game servers or chat, and does not hide itself.

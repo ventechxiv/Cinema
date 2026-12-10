@@ -14,7 +14,7 @@ Privacy is a requirement, not an option.
 - While you draw a capture region, the preview shows the whole source so you can see what you are
   selecting — on your screen only.
 - Nothing is recorded or saved to disk. Window titles are listed only inside your own game client.
-- Cinema warns that whole-monitor capture can show private messages, notifications and passwords,
+- KittyCast warns that whole-monitor capture can show private messages, notifications and passwords,
   and lists applications first because single-app capture is safer.
 
 ## Phase 2 behaviour (audio)
@@ -28,14 +28,14 @@ Privacy is a requirement, not an option.
   never saved: it is off again after every stop. While it is on, the capture indicator shows
   **MIC ON**. Every stop path (Stop, `/cinema stop`, Ctrl+Shift+F12, source closed, unload) closes
   the microphone before the stop is reported.
-- "Everything except FFXIV" excludes the game and Cinema itself, so viewers will not hear your game
+- "Everything except FFXIV" excludes the game and KittyCast itself, so viewers will not hear your game
   or an echo of the stream.
 
 ## Phase 3 behaviour (world screens)
 
 - Screens exist only in your own game client: nothing is written to housing data, the game
   server, or any other player. Other players see nothing.
-- Screen positions are saved in Cinema's plugin config, keyed by zone or by world/ward/plot/room.
+- Screen positions are saved in KittyCast's plugin config, keyed by zone or by world/ward/plot/room.
 - Screens show video only while you are capturing (with the usual consent and indicator); they
   never start a capture by themselves.
 
@@ -48,18 +48,18 @@ Privacy is a requirement, not an option.
   Ctrl+Shift+F12, the source closing, the game or plugin closing).
 - While you edit the capture region, viewers keep the region you last applied; the uncropped source
   is never broadcast.
-- There is no built-in server. You enter your own server's address; Cinema connects to nothing else.
-- Others in the room see the display name you set (default "Cinema user") and a random id made for
+- There is no built-in server. You enter your own server's address; KittyCast connects to nothing else.
+- Others in the room see the display name you set (default "KittyCast user") and a random id made for
   this install. Your character name, world and account are never sent.
 - Watching only receives: nothing from your PC is sent to the room.
-- Test-server keys you enter are stored **unencrypted** in Cinema's settings file, and anyone with
+- Test-server keys you enter are stored **unencrypted** in KittyCast's settings file, and anyone with
   them can control that server. Only use keys of a test server you run yourself. Phase 5 removes the
   need for them.
 - Invites (M3) contain a watch-only pass for one room and the server's address, never the server keys.
   Treat an invite like a ticket: whoever has it can watch until it expires. Joining with an invite
   connects you to the server named in it, whose operator (the host) sees your IP address; only join
   invites from people you trust. Hosting at home means guests connect to your home IP address.
-- Media goes through the server (SFU), so other participants don't get your IP address from Cinema;
+- Media goes through the server (SFU), so other participants don't get your IP address from KittyCast;
   the server operator does. Cinema does not record; viewers could still record their own screen.
 
 ## Later phases (commitments)

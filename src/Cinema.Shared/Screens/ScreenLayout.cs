@@ -49,6 +49,10 @@ public sealed class ScreenLayout
 
     public void Remove(Guid id) => Commit(Screens.Where(s => s.Id != id).ToList());
 
+    /// <summary>A89: replaces every screen with a shared layout (one undo step brings the old ones back).</summary>
+    public void ReplaceAll(IEnumerable<ScreenPlacement> screens) =>
+        Commit(screens.Select(ScreenMath.Sanitize).Take(ScreenLimits.MaxScreensPerLocation).ToList());
+
     /// <summary>Replaces one screen (one undo step).</summary>
     public void Update(ScreenPlacement screen) => Commit(Replace(screen));
 

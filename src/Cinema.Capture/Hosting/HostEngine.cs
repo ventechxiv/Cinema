@@ -359,7 +359,7 @@ internal sealed class HostEngine : IAsyncDisposable
         _ = Task.Run(async () =>
         {
             await gate.WaitAsync();
-            try { await StopCoreAsync(); Set(HostState.Failed, "The server stopped unexpectedly (see the logs in Cinema's Host folder)."); }
+            try { await StopCoreAsync(); Set(HostState.Failed, "The server stopped unexpectedly (see the logs in KittyCast's Host folder)."); }
             finally { gate.Release(); }
         });
         return false;

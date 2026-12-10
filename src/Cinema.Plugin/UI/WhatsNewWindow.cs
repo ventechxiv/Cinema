@@ -7,7 +7,7 @@ namespace Cinema.Plugin.UI;
 
 /// <summary>
 /// A85 "What's new in Cinema": the changelog shipped with the plugin (Wardrobe's design). Opens by itself once
-/// after an update (only the versions the player has not seen yet) and on demand with <c>/cinema changelog</c>,
+/// after an update (only the versions the player has not seen yet) and on demand with <c>/kittycast changelog</c>,
 /// which shows every version.
 /// </summary>
 internal sealed class WhatsNewWindow : Window
@@ -19,7 +19,7 @@ internal sealed class WhatsNewWindow : Window
     private bool onlyNew;
 
     public WhatsNewWindow(Configuration config, Action save)
-        : base("What's new in Cinema###CinemaWhatsNew")
+        : base("What's new in KittyCast###CinemaWhatsNew")
     {
         this.config = config;
         this.save = save;
@@ -62,7 +62,7 @@ internal sealed class WhatsNewWindow : Window
     public override void Draw()
     {
         if (onlyNew)
-            ImGui.TextColored(Theme.Muted, "Cinema was updated. Here is what changed since you last used it.");
+            ImGui.TextColored(Theme.Muted, "KittyCast was updated. Here is what changed since you last used it.");
         if (shown.Count == 0)
         {
             ImGui.TextColored(Theme.Muted, "No release notes were found in this build.");
@@ -93,7 +93,7 @@ internal sealed class WhatsNewWindow : Window
         if (ImGui.Button("Close"))
             IsOpen = false;
         ImGui.SameLine();
-        ImGui.TextColored(Theme.Muted, "Open this again any time with /cinema changelog");
+        ImGui.TextColored(Theme.Muted, "Open this again any time with /kittycast changelog");
     }
 
     private static void DrawLine(string line)

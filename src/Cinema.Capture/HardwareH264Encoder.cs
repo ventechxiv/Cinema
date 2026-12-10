@@ -86,7 +86,7 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
             Release();
             throw;
         }
-        eventThread = new Thread(EventLoop) { IsBackground = true, Name = "Cinema H.264 encoder" };
+        eventThread = new Thread(EventLoop) { IsBackground = true, Name = "KittyCast H.264 encoder" };
         eventThread.Start();
     }
 
