@@ -35,25 +35,34 @@ internal sealed partial class MainWindow
     /// <summary>
     /// "Watching (3)" and the names, enlarged and coloured, wrapped to the window.
     /// <paramref name="total"/> may exceed the names listed (only the first 50 are sent).
+    /// A91: <paramref name="host"/>, the one broadcasting, comes first with a star; the companion lists only
+    /// the others, so the host is added here and counted.
     /// </summary>
-    private static void DrawPeople(string heading, IReadOnlyList<string> names, int total)
+    private static void DrawPeople(string heading, IReadOnlyList<string> names, int total, string? host = null, bool hostIsYou = false)
     {
-        if (names.Count == 0) return;
+        if (names.Count == 0 && host is null) return;
         ImGui.Spacing();
-        ImGui.TextColored(Theme.Accent, $"{heading} ({Math.Max(total, names.Count)})");
+        ImGui.TextColored(Theme.Accent, $"{heading} ({Math.Max(total, names.Count) + (host is null ? 0 : 1)})");
         ImGui.SetWindowFontScale(PeopleScale);
         var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         var gap = ImGui.GetStyle().ItemSpacing.X * 2;
-        for (var i = 0; i < names.Count; i++)
+        var first = true;
+        void Name(string text, Vector4 colour)
         {
-            var text = "● " + SafeLabel(names[i]);
-            if (i > 0)
+            if (!first)
             {
                 ImGui.SameLine(0, gap);
                 if (ImGui.GetCursorScreenPos().X + ImGui.CalcTextSize(text).X > right) ImGui.NewLine();
             }
-            ImGui.TextColored(NameColour(names[i]), text);
+            first = false;
+            ImGui.TextColored(colour, text);
         }
+        if (host is not null)
+        {
+            Name("★ " + SafeLabel(host) + (hostIsYou ? " (host, you)" : " (host)"), NameColour(host));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(hostIsYou ? "You are broadcasting to this room." : "Broadcasting to this room.");
+        }
+        foreach (var name in names) Name("● " + SafeLabel(name), NameColour(name));
         var more = total - names.Count;
         if (more > 0)
         {

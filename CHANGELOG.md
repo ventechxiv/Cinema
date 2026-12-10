@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.17 — testing build (2026-12-09)
+
+- **The host is on the guest list:** the "Watching" and "In the room" lists now show the person
+  broadcasting first, with a star, and count them. Hosts see themselves as "(host, you)" (A91).
+- The Broadcast tab now says how many are watching, to match the list.
+
 ## 0.1.0.16 — testing build (2026-12-09)
 
 - **Cinema is now KittyCast.** Only the name changed: your settings, screens and invites carry

@@ -111,10 +111,11 @@ internal sealed partial class MainWindow : Window
             ImGui.TextColored(Theme.Muted, "Nothing is being captured.");
         }
         // A80: who is here, front and centre.
-        if (live.IsLive && live.BroadcastStatus is { ViewerNames: { Count: > 0 } watching } liveStatus)
-            DrawPeople($"Watching your broadcast in \"{SafeLabel(live.BroadcastRoom ?? "")}\"", watching, liveStatus.Viewers);
-        if (live.IsWatching && live.WatchStatus is { ViewerNames: { Count: > 0 } here } watchStatus)
-            DrawPeople(watchStatus.Broadcaster is { } host ? $"Watching {SafeLabel(host)} with you" : "In the room", here, here.Count);
+        // A91: the host is listed too, first.
+        if (live.IsLive && live.BroadcastStatus is { State: LiveState.Live } liveStatus)
+            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", liveStatus.ViewerNames ?? [], liveStatus.Viewers, DisplayName, hostIsYou: true);
+        if (live.IsWatching && live.WatchStatus is { } watchStatus && (watchStatus.ViewerNames is { Count: > 0 } || watchStatus.Broadcaster is not null))
+            DrawPeople(watchStatus.Broadcaster is { } host ? $"Watching {SafeLabel(host)} with you" : "In the room", watchStatus.ViewerNames ?? [], watchStatus.ViewerNames?.Count ?? 0, watchStatus.Broadcaster);
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.TextColored(Theme.Muted, "Room lists, invitations and events arrive with Phase 5. For now: Broadcast → Go live, and the Watch tab.");

@@ -177,7 +177,7 @@ internal sealed partial class MainWindow
             if (status is not null && live.BroadcastState == LiveState.Live)
             {
                 var size = status.Width > 0 ? $"{status.Width}×{status.Height}" : "starting";
-                ImGui.TextColored(Theme.Muted, $"{status.Viewers} in the room · {size} · {status.SentFps:0} FPS sent");
+                ImGui.TextColored(Theme.Muted, $"{status.Viewers} watching · {size} · {status.SentFps:0} FPS sent");
                 DrawViewerNames(status);
             }
             if (status?.Detail is { } detail) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
@@ -223,10 +223,8 @@ internal sealed partial class MainWindow
 
     /// <summary>Makes a watch-only invite code for one guest and copies it (M3: friends watch without the server keys).</summary>
     /// <summary>Who is watching, by the names they chose (invite or Settings), never character names.</summary>
-    private static void DrawViewerNames(Cinema.Shared.Ipc.LiveStatus status)
-    {
-        if (status.ViewerNames is { Count: > 0 } names) DrawPeople("Watching", names, status.Viewers); // A80
-    }
+    private void DrawViewerNames(Cinema.Shared.Ipc.LiveStatus status) =>
+        DrawPeople("Watching", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true); // A80, A91: you first, as host
 
     /// <summary>The room a right-click invite is for: the one you are live in, else your saved room (A74).</summary>
     public string InviteRoom => live.BroadcastRoom ?? config.LiveRoom;
@@ -465,7 +463,8 @@ internal sealed partial class MainWindow
             };
             ImGui.TextColored(live.WatchState == LiveState.Live ? Theme.Good : Theme.Warn, text);
             if (status?.Detail is { } detail && status.Broadcaster is not null) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
-            if (status?.ViewerNames is { Count: > 0 } people) DrawPeople("In the room", people, people.Count); // A80
+            if (status is not null && (status.ViewerNames is { Count: > 0 } || status.Broadcaster is not null)) // A80, A91: the host first
+                DrawPeople("In the room", status.ViewerNames ?? [], status.ViewerNames?.Count ?? 0, status.Broadcaster);
 
             var volume = config.WatchVolume;
             var muted = config.WatchMuted;
