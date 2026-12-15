@@ -103,6 +103,29 @@ internal sealed partial class MainWindow
         return null;
     }
 
+    /// <summary>A92: own-server settings are stored (address, keys, invite address or "this PC's server").</summary>
+    private bool HasOwnServerSettings => config.LiveServerUrl.Length > 0 || config.LiveApiKey.Length > 0
+        || config.LiveApiSecret.Length > 0 || config.LiveInviteUrl.Length > 0 || config.LiveUseThisPc;
+
+    /// <summary>A92: clears everything entered for your own server in one go (Host from this PC is untouched).</summary>
+    private void DrawForgetOwnServer()
+    {
+        if (!HasOwnServerSettings) return;
+        if (ImGui.SmallButton("Forget my own server##liveForget"))
+        {
+            config.LiveServerUrl = "";
+            config.LiveApiKey = "";
+            config.LiveApiSecret = "";
+            config.LiveInviteUrl = "";
+            config.LiveUseThisPc = false;
+            save();
+            serverMessage = "Your own server's address and keys are cleared.";
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Clears the server address, keys and invite address entered here. Host from this PC is not affected.");
+        if (config.LiveEasyHost && serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
+    }
+
     /// <summary>The keys to sign with: this PC's server's (read from its folder) or the ones entered in Settings.</summary>
     private bool TryGetKeys(bool fresh, out string key, out string secret, out string? problem)
     {
@@ -622,7 +645,10 @@ internal sealed partial class MainWindow
         ImGui.TextWrapped("Or point KittyCast at a LiveKit server you run yourself (see SELF_HOSTING.md).");
 
         if (config.LiveEasyHost)
+        {
             ImGui.TextColored(Theme.Muted, "Not used while you broadcast through this PC (Host from this PC, above).");
+            DrawForgetOwnServer(); // A92: clear old settings without unticking hosting
+        }
         else
         {
             var url = config.LiveServerUrl;
@@ -660,20 +686,13 @@ internal sealed partial class MainWindow
                 ImGui.Checkbox("Show##showSecret", ref showSecret);
             }
 
-            if (ImGui.SmallButton("Use local dev-server keys"))
-            {
-                // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
-                config.LiveUseThisPc = false;
-                config.LiveApiKey = "devkey";
-                config.LiveApiSecret = "secret";
-                config.LiveInviteUrl = "";
-                if (config.LiveServerUrl.Length == 0) config.LiveServerUrl = "ws://127.0.0.1:7880";
-                save();
-            }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses.");
-            ImGui.SameLine();
             if (ImGui.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
+            if (HasOwnServerSettings)
+            {
+                ImGui.SameLine();
+                DrawForgetOwnServer();
+            }
             if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
 
             var inviteUrl = config.LiveInviteUrl;
@@ -687,6 +706,23 @@ internal sealed partial class MainWindow
             {
                 ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
                 ImGui.TextColored(Theme.Muted, "They are stored unencrypted in KittyCast's settings file. Later versions will not need them.");
+            }
+
+            // A92: a developer shortcut, folded away so players don't pick it by accident.
+            if (ImGui.TreeNode("Developer tools##liveDev"))
+            {
+                if (ImGui.SmallButton("Use local dev-server keys"))
+                {
+                    // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
+                    config.LiveUseThisPc = false;
+                    config.LiveApiKey = "devkey";
+                    config.LiveApiSecret = "secret";
+                    config.LiveInviteUrl = "";
+                    if (config.LiveServerUrl.Length == 0) config.LiveServerUrl = "ws://127.0.0.1:7880";
+                    save();
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses. Only for testing KittyCast itself.");
+                ImGui.TreePop();
             }
 
         }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.18 — testing build (2026-12-15)
+
+- **Forget my own server:** a new button in Settings clears an old server address and keys in one
+  press. Host from this PC never used them, but now they're easy to remove (A92).
+- The "Use local dev-server keys" button is tucked away under Developer tools, since it's only for
+  testing KittyCast itself.
+
 ## 0.1.0.17 — testing build (2026-12-09)
 
 - **The host is on the guest list:** the "Watching" and "In the room" lists now show the person

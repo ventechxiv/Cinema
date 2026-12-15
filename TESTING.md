@@ -41,6 +41,12 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-15 (0.1.0.18, AUDIT A92)
+
+- Plugin-only change (Settings buttons); the companion is unchanged since 0.1.0.16, so its probe
+  results still apply. Unit: 317/317.
+- **In game (pending):** Forget my own server clears the address and keys; Developer tools holds
+  the dev-key button.
 ### Last results — 2026-12-09 (0.1.0.17, AUDIT A91)
 
 - Plugin-only change (people lists); the companion is unchanged since 0.1.0.16, so its probe
