@@ -1,6 +1,5 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.0.18</Version>
     <AssemblyName>Cinema</AssemblyName>
     <RootNamespace>Cinema.Plugin</RootNamespace>
     <Description>Screen sharing, synchronized media and virtual screens inside FFXIV.</Description>

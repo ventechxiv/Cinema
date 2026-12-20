@@ -24,6 +24,10 @@ if (pipe is null || !pipe.StartsWith("Cinema_", StringComparison.Ordinal) || pip
     return 2;
 }
 
+// A99: the companion's version (shared with the plugin through Directory.Build.props), for logs from testers.
+var version = typeof(CompanionHost).Assembly.GetName().Version?.ToString() ?? "unknown";
+Log.Info($"Cinema.Capture {version} starting.");
+
 try
 {
     int code;

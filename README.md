@@ -3,9 +3,9 @@
 Screen sharing, watch parties and virtual screens inside Final Fantasy XIV — a Dalamud plugin plus a
 small companion process. Independent of any Free Company, venue or community.
 
-> **Status: testing build (Phase 4).** Capture with sound, in-world screens, and broadcasting to
-> friends who watch in their own game, over a streaming server you run yourself. See
-> [ROADMAP.md](ROADMAP.md) for exactly what is done and tested.
+> **Status: testing build.** Capture with sound, in-world screens, broadcasting to friends who watch
+> in their own game (invites, room codes, a corner screen), hosting from your own PC in three steps,
+> and shared screen setups. See [ROADMAP.md](ROADMAP.md) for exactly what is done and tested in game.
 
 ## Install (testing)
 
@@ -27,14 +27,18 @@ server and the room see. Your full character name and world are never sent. Thei
 
 ## Broadcasting
 
-Needs your own streaming server (LiveKit). To host one on your own PC for friends over the internet,
-see [SELF_HOSTING.md](SELF_HOSTING.md).
+Broadcasting works two ways:
+
+- **Host from this PC** (Settings): KittyCast downloads and runs a small streaming server on your PC
+  and opens the router ports for you. Three steps, no server knowledge needed; your router needs UPnP.
+- **Your own LiveKit server:** enter its address and keys in Settings. To set one up yourself, see
+  [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## What works today
 
-- `/cinema` opens the window. **Broadcast** tab: pick a monitor or application, confirm, and see a
+- `/kittycast` opens the window (`/cinema` still works). **Broadcast** tab: pick a monitor or application, confirm, and see a
   live preview. Cursor on/off, FPS cap, crop to a region (applied live).
-- A capture indicator stays on screen while capturing. Stop with the button, `/cinema stop`, or
+- A capture indicator stays on screen while capturing. Stop with the button, `/kittycast stop`, or
   **Ctrl+Shift+F12** from anywhere (even with the game unfocused).
 - Capture stops by itself if the window/monitor goes away, and the companion exits with the game.
 - Audio: the captured window's app, one app you choose, or everything except FFXIV; optional
