@@ -71,6 +71,14 @@ Privacy is a requirement, not an option.
 - Media goes through the server (SFU), so other participants don't get your IP address from KittyCast;
   the server operator does. Cinema does not record; viewers could still record their own screen.
 
+## Community tab: saved rooms (A102–A104)
+
+- **What is saved, on your PC only:** each room you joined with a room code (the code itself, the room
+  name, the host's display name as last seen, when you last joined, and whether you asked to be
+  notified). At most 20 rooms, in KittyCast's settings file. Nothing about saved rooms is sent anywhere.
+- **Hosts:** your companion answers these questions only while KittyCast runs, only with the room's
+  password, and never with who is watching.
+
 ## Later phases (commitments)
 
 - Viewers never see your IP address: media goes through the SFU.

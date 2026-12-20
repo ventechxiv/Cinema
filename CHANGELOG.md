@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- A **Community** tab replaces the placeholder; its room lists follow (A101).
+- **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20), with
+  Rejoin and Forget buttons (A101, A102).
+- If a host made a new room code, the join error now offers **Remove this room**.
 - The Radio placeholder tab is gone; the Home tab says what's coming instead.
 - **Router ports close themselves:** when you host from your PC, the router ports now expire after an
   hour unless KittyCast renews them, so a crash or power cut can't leave them open. Ports left over

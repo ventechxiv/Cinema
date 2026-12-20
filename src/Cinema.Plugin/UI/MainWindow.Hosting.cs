@@ -63,6 +63,7 @@ internal sealed partial class MainWindow
     {
         TryPendingJoin(); // A78
         UpdateRoomCodes(); // A81
+        UpdateCommunity(); // A102, A104
         UpdateHosting();
     }
 

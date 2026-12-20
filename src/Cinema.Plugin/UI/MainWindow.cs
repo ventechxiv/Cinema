@@ -118,6 +118,7 @@ internal sealed partial class MainWindow : Window
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "Rooms you join with a room code are kept on the Community tab.");
         // A101: what is planned (see the roadmap).
         ImGui.TextColored(Theme.Muted, "Coming later: Radio (audio-only broadcasts for music and DJ sets). See ROADMAP.md on the plugin's page.");
         ImGui.PopTextWrapPos();

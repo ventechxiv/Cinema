@@ -593,7 +593,15 @@ internal sealed partial class MainWindow
     private void DrawWatchFooter(bool invited)
     {
         if (watchMessage is not null) ImGui.TextColored(Theme.Warn, watchMessage);
-        else if (live.WatchStatus is { State: LiveState.Failed or LiveState.Off, Detail: { } why }) ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
+        if (watchMessage is not null && staleRoomCode is { } stale && ImGui.SmallButton("Remove this room##staleRoom"))
+        {
+            // A102: the host made a new room code, so this saved room can't be joined any more.
+            Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, stale);
+            save();
+            staleRoomCode = null;
+            watchMessage = "Removed from My rooms. Ask the host for the new room code.";
+        }
+        if (watchMessage is null && live.WatchStatus is { State: LiveState.Failed or LiveState.Off, Detail: { } why }) ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
         ImGui.Spacing();
         ImGui.TextWrapped("Joining sends nothing from your PC: watching only receives. Others in the room see "
             + (invited ? "the name in the invite" : $"your display name (\"{DisplayName}\", set in Settings)") + ", never your character name.");

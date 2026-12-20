@@ -144,7 +144,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 
 | Item | Status |
 |---|---|
-| Community tab replaces the placeholder (A101) | Built. In game: pending |
+| Community tab with My rooms: up to 20 saved room codes, host's name, Rejoin / Forget, "Remove this room" when a code stopped working (A101, A102) | Tested (unit). In game: pending |
 ## Phase 9 — Optimisation and reliability · *Not started*
 
 Carried over: D3D debug-layer run with 50 zone changes and screens placed (Phase 3); uncapped frame-time measurements (Phases 1–3).

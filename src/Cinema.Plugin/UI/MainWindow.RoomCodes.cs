@@ -4,6 +4,7 @@ using Cinema.Shared.Audio;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Ipc;
 using Cinema.Shared.Live;
+using Cinema.Shared.Community;
 using Dalamud.Bindings.ImGui;
 
 namespace Cinema.Plugin.UI;
@@ -39,7 +40,7 @@ internal sealed partial class MainWindow
     private string? roomCodeMessage;
 
     private RoomCodeInfo? pendingRoomJoin; // accepted from a prompt; joined once the companion is ready
-    private Task<(string? Token, string? Error)>? roomJoinTask;
+    private Task<(string? Token, string? Error, bool Refused)>? roomJoinTask;
     private RoomCodeInfo? roomJoinFor;
 
     /// <summary>The name room-code joins use (Settings display name, or the generic one).</summary>
@@ -108,7 +109,17 @@ internal sealed partial class MainWindow
         {
             roomJoinTask = null;
             roomJoinFor = null;
-            var (token, error) = done.Result;
+            var (token, error, refused) = done.Result;
+            var joinedCode = RoomCode.Create(info.ServerUrl, info.Room, info.Password);
+            if (token is not null)
+            {
+                // A102: the host let us in with this code: save (or refresh) the room on the Community tab.
+                SavedRooms.Remember(config.SavedRooms, joinedCode, DateTime.UtcNow);
+                save();
+                watchingRoomCode = joinedCode;
+                staleRoomCode = null;
+            }
+            else staleRoomCode = refused && SavedRooms.Find(config.SavedRooms, joinedCode) is not null ? joinedCode : null;
             watchMessage = token is null
                 ? error
                 : Describe(live.RequestWatch(info.ServerUrl, token, info.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
@@ -126,7 +137,7 @@ internal sealed partial class MainWindow
         roomJoinTask = RequestRoomPassAsync(info, DisplayName);
     }
 
-    private static async Task<(string? Token, string? Error)> RequestRoomPassAsync(RoomCodeInfo info, string name)
+    private static async Task<(string? Token, string? Error, bool Refused)> RequestRoomPassAsync(RoomCodeInfo info, string name)
     {
         try
         {
@@ -137,28 +148,30 @@ internal sealed partial class MainWindow
             RoomJoinReply? reply = null;
             try { reply = await response.Content.ReadFromJsonAsync<RoomJoinReply>(); }
             catch (Exception) { /* not Cinema's answer */ }
-            if (response.IsSuccessStatusCode && DevToken.LooksLikeToken(reply?.Token)) return (reply!.Token, null);
-            if (reply?.Error is { Length: > 0 and <= 200 } error) return (null, SafeLabel(error));
+            if (response.IsSuccessStatusCode && DevToken.LooksLikeToken(reply?.Token)) return (reply!.Token, null, false);
+            var refused = (int)response.StatusCode == 403; // A102: wrong password = the host made a new code
+            if (reply?.Error is { Length: > 0 and <= 200 } error) return (null, SafeLabel(error), refused);
             return (null, (int)response.StatusCode switch
             {
+                403 => "This room code no longer works. Ask the host for the current one.",
                 404 => "The host's server does not take room codes yet (it needs updating), or the host is not hosting right now.",
                 502 or 503 or 504 => "The host's KittyCast is not answering: they may not be in game, or not hosting right now.",
                 _ => $"The host's server refused the room code ({(int)response.StatusCode}).",
-            });
+            }, refused);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
             // A83: say why in the log; a certificate problem is not "not hosting".
             DiagnosticLog?.Invoke("Room code join failed: " + IpCertificate.Describe(e));
             if (e is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError })
-                return (null, "The host's server was reached, but this PC refused its secure connection. Please send your dalamud.log to the plugin author.");
-            return (null, "Could not reach the host's server. They may not be hosting right now.");
+                return (null, "The host's server was reached, but this PC refused its secure connection. Please send your dalamud.log to the plugin author.", false);
+            return (null, "Could not reach the host's server. They may not be hosting right now.", false);
         }
         catch (Exception e)
         {
             // A86: anything else (a strange answer, an oversized reply) must not reach the draw loop.
             DiagnosticLog?.Invoke("Room code join failed: " + IpCertificate.Describe(e));
-            return (null, "The host's server gave an answer KittyCast could not use.");
+            return (null, "The host's server gave an answer KittyCast could not use.", false);
         }
     }
 
