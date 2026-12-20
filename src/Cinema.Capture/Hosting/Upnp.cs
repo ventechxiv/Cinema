@@ -5,6 +5,7 @@ using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Cinema.Shared.Hosting;
 
 namespace Cinema.Capture.Hosting;
 
@@ -106,7 +107,8 @@ internal sealed class Upnp
         if (!response.IsSuccessStatusCode)
         {
             var code = Regex.Match(text, "<errorDescription>([^<]{1,120})<").Groups[1].Value;
-            throw new IOException($"The router refused {action} ({(int)response.StatusCode}{(code.Length > 0 ? ": " + code : "")}).");
+            throw new UpnpException(RouterForwards.ParseErrorCode(text),
+                $"The router refused {action} ({(int)response.StatusCode}{(code.Length > 0 ? ": " + code : "")}).");
         }
         return text;
     }
@@ -118,11 +120,27 @@ internal sealed class Upnp
         return m.Success && IPAddress.TryParse(m.Groups[1].Value.Trim(), out var ip) ? ip : null;
     }
 
-    public Task AddForwardAsync(int port, ProtocolType protocol, string description, CancellationToken ct) =>
+    /// <summary>A93: forwards with a lease (seconds; 0 = permanent) so they cannot outlive a crash for good.</summary>
+    public Task AddForwardAsync(int port, ProtocolType protocol, string description, int leaseSeconds, CancellationToken ct) =>
         InvokeAsync("AddPortMapping",
             $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>"
             + $"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{LocalIp}</NewInternalClient><NewEnabled>1</NewEnabled>"
-            + $"<NewPortMappingDescription>{SecurityElement.Escape(description)}</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>", ct);
+            + $"<NewPortMappingDescription>{SecurityElement.Escape(description)}</NewPortMappingDescription><NewLeaseDuration>{leaseSeconds}</NewLeaseDuration>", ct);
+
+    /// <summary>A93: what the router forwards for this port, or null when nothing does (error 714).</summary>
+    public async Task<RouterForward?> GetForwardAsync(int port, ProtocolType protocol, CancellationToken ct)
+    {
+        try
+        {
+            var text = await InvokeAsync("GetSpecificPortMappingEntry",
+                $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>", ct);
+            return RouterForwards.ParseEntry(text);
+        }
+        catch (UpnpException ex) when (ex.Code == RouterForwards.NoSuchEntry)
+        {
+            return null;
+        }
+    }
 
     /// <summary>A79: what the router says it forwards for this port ("TCP 7881 -> 192.168.1.5:7881, on"), or why it cannot say.</summary>
     public async Task<string> DescribeForwardAsync(int port, ProtocolType protocol, CancellationToken ct)
@@ -147,4 +165,10 @@ internal sealed class Upnp
             $"<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>{Proto(protocol)}</NewProtocol>", ct);
 
     private static string Proto(ProtocolType p) => p == ProtocolType.Udp ? "UDP" : "TCP";
+}
+
+/// <summary>A UPnP SOAP fault, with its error code (0 when the router gave none).</summary>
+internal sealed class UpnpException(int code, string message) : IOException(message)
+{
+    public int Code { get; } = code;
 }

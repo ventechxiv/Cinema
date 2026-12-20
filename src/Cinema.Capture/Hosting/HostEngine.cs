@@ -274,11 +274,25 @@ internal sealed class HostEngine : IAsyncDisposable
             Log.Info($"Hosting: router {router.Router}; public address found; this PC {router.LocalIp}.");
 
             Set(HostState.Starting, "Opening the router ports…");
+            leaseSeconds = RouterForwards.LeaseSeconds;
+            var thisPc = router.LocalIp.ToString();
             foreach (var (port, protocol) in HostPlan.Forwards)
             {
-                await router.AddForwardAsync(port, protocol, "Cinema host", ct);
+                // A93: clear our own leftovers from an earlier session.
+                RouterForward? existing = null;
+                try { existing = await router.GetForwardAsync(port, protocol, ct); }
+                catch (UpnpException ex) { Log.Warn($"Hosting: the router could not say what {RouterForwards.Proto(protocol)} {port} forwards to ({ex.Message}); adding ours."); }
+                switch (RouterForwards.Decide(existing, thisPc))
+                {
+                    case ForwardAction.RemoveLeftoverThenAdd:
+                        Log.Info($"Hosting: removing a leftover {RouterForwards.Proto(protocol)} {port} forward from an earlier session.");
+                        await router.RemoveForwardAsync(port, protocol, ct);
+                        break;
+                }
+                await AddForwardAsync(port, protocol, ct);
                 opened.Add((port, protocol));
             }
+            lastRenewUtc = DateTime.UtcNow;
             var listed = new List<string>();
             foreach (var (port, protocol) in HostPlan.Forwards) listed.Add(await router.DescribeForwardAsync(port, protocol, ct));
             Log.Info("Hosting: the router reports " + string.Join("; ", listed) + ".");
@@ -329,6 +343,52 @@ internal sealed class HostEngine : IAsyncDisposable
         }
     }
 
+    private int leaseSeconds = RouterForwards.LeaseSeconds;
+    private DateTime lastRenewUtc;
+    private int renewing;
+
+    /// <summary>A93: adds a forward with the current lease; routers that only take permanent forwards get lease 0.</summary>
+    private async Task AddForwardAsync(int port, ProtocolType protocol, CancellationToken ct)
+    {
+        try
+        {
+            await router!.AddForwardAsync(port, protocol, RouterForwards.Description, leaseSeconds, ct);
+        }
+        catch (UpnpException ex) when (ex.Code == RouterForwards.OnlyPermanentLeasesSupported && leaseSeconds != 0)
+        {
+            Log.Warn("Hosting: the router only accepts permanent forwards (UPnP 725); using them. They are removed when hosting stops.");
+            leaseSeconds = 0;
+            await router!.AddForwardAsync(port, protocol, RouterForwards.Description, 0, ct);
+        }
+    }
+
+    /// <summary>A93: renews the forwards' leases while running (called from the companion's 1 s loop).</summary>
+    private void RenewIfDue()
+    {
+        if (state != HostState.Running || leaseSeconds == 0 || !RouterForwards.RenewDue(lastRenewUtc, DateTime.UtcNow)) return;
+        if (Interlocked.Exchange(ref renewing, 1) == 1) return;
+        lastRenewUtc = DateTime.UtcNow;
+        _ = Task.Run(async () =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                if (state != HostState.Running || router is null) return;
+                foreach (var (port, protocol) in opened)
+                {
+                    try { await AddForwardAsync(port, protocol, CancellationToken.None); }
+                    catch (Exception ex) { Log.Warn($"Hosting: could not renew router port {RouterForwards.Proto(protocol)} {port} ({ex.Message})."); }
+                }
+                Log.Info($"Hosting: renewed the router ports for {(leaseSeconds == 0 ? "good" : leaseSeconds / 60 + " minutes")}.");
+            }
+            finally
+            {
+                gate.Release();
+                Volatile.Write(ref renewing, 0);
+            }
+        });
+    }
+
     private async Task StopCoreAsync()
     {
         foreach (var p in new[] { caddy, liveKit })
@@ -354,6 +414,7 @@ internal sealed class HostEngine : IAsyncDisposable
     public bool CheckAlive()
     {
         if (state != HostState.Running) return true;
+        RenewIfDue();
         if (liveKit is { HasExited: false } && caddy is { HasExited: false }) return true;
         Log.Warn("Hosting: a server program stopped by itself.");
         _ = Task.Run(async () =>

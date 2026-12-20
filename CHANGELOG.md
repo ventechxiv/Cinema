@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Router ports close themselves:** when you host from your PC, the router ports now expire after an
+  hour unless KittyCast renews them, so a crash or power cut can't leave them open. Ports left over
+  from an earlier session are cleaned up when you start (A93).
+
 ## 0.1.0.18 — testing build (2026-12-15)
 
 - **Forget my own server:** a new button in Settings clears an old server address and keys in one
