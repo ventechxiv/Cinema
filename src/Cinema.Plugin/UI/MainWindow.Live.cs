@@ -733,6 +733,18 @@ internal sealed partial class MainWindow
         if (ImGui.IsItemDeactivatedAfterEdit()) save();
         ImGui.TextColored(Theme.Muted, "Shown to others in the room. Your character name is never sent.");
 
+        var firstName = config.InviteUsesFirstName;
+        if (ImGui.Checkbox("Use the player's first name in right-click invites##inviteFirstName", ref firstName))
+        {
+            config.InviteUsesFirstName = firstName;
+            save();
+        }
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, firstName
+            ? "Right-click invites show the guest by their character's first name. That name is then sent to the server inside the invite."
+            : "Right-click invites show the guest as \"Guest\". No character name is sent.");
+        ImGui.PopTextWrapPos();
+
         var hardware = config.LiveHardwareEncoder;
         if (ImGui.Checkbox("Encode on the graphics card (recommended)##liveHw", ref hardware))
         {

@@ -160,3 +160,19 @@ public class InviteTests
         return b.PadRight(b.Length + (4 - b.Length % 4) % 4, '=');
     }
 }
+
+/// <summary>A97: right-click invites send no character name unless the host opts in.</summary>
+public class RightClickGuestNameTests
+{
+    [Fact]
+    public void Default_is_guest() =>
+        Assert.Equal("Guest", Cinema.Shared.Live.LiveText.RightClickGuestName("Mira Starfall", useFirstName: false));
+
+    [Fact]
+    public void Opt_in_uses_the_first_name() =>
+        Assert.Equal("Mira", Cinema.Shared.Live.LiveText.RightClickGuestName("Mira Starfall", useFirstName: true));
+
+    [Fact]
+    public void Unusable_first_names_fall_back_to_guest() =>
+        Assert.Equal("Guest", Cinema.Shared.Live.LiveText.RightClickGuestName("  ", useFirstName: true));
+}

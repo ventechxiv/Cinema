@@ -26,11 +26,13 @@ internal sealed class InviteService : IDisposable
     private readonly IPluginLog log;
     private readonly MainWindow main;
     private readonly InvitePromptWindow prompt;
+    private readonly Configuration config;
     private string? pendingClipboard;
     private string? lastOffered;
 
-    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt)
+    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt, Configuration config)
     {
+        this.config = config;
         this.contextMenu = contextMenu;
         this.chat = chat;
         this.log = log;
@@ -65,9 +67,8 @@ internal sealed class InviteService : IDisposable
 
     private void Invite(string name, string world)
     {
-        // The guest is shown in the room by first name; the code goes only to them.
-        var first = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
-        var guest = LiveText.IsDisplayName(first) ? first : "Guest";
+        // A97: "Guest" unless the player opted in to the first name (then it goes to the server in the pass).
+        var guest = LiveText.RightClickGuestName(name, config.InviteUsesFirstName);
         var code = main.CreateInvite(guest, out var problem, out var validUntil);
         if (code is null)
         {

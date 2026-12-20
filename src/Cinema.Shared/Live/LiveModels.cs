@@ -62,6 +62,17 @@ public static class LiveText
         return clean.Length <= 200 ? clean : clean[..199] + "…";
     }
 
+    /// <summary>
+    /// A97: the name a right-click invite gives the guest. "Guest" unless the host opted in to the player's
+    /// first name (which is then sent to the server inside the invite's pass).
+    /// </summary>
+    public static string RightClickGuestName(string characterName, bool useFirstName)
+    {
+        if (!useFirstName) return "Guest";
+        var first = characterName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? characterName;
+        return IsDisplayName(first) ? first : "Guest";
+    }
+
     /// <summary>Display names shown to others: printable, 1–32 characters.</summary>
     public static bool IsDisplayName(string? name) =>
         name is { Length: > 0 and <= LiveLimits.MaxNameLength } && name == name.Trim() && !name.Any(char.IsControl);

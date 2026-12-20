@@ -11,6 +11,8 @@
   finish (A95).
 - The server programs are checked again before every start. After this update, press **Set up**
   once more so they're downloaded and checked again (A96).
+- **Right-click invites say "Guest":** no character name is sent unless you turn on "Use the player's
+  first name in right-click invites" in Settings (A97).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 

@@ -91,6 +91,8 @@ public sealed class Configuration : IPluginConfiguration
     public string LiveRoomPassword { get; set; } = "";
     /// <summary>A85: the last version whose What's new notes were shown on this install.</summary>
     public string LastSeenChangelog { get; set; } = "";
+    /// <summary>A97: right-click invites name the guest by the player's first name (sent to the server). Off = "Guest".</summary>
+    public bool InviteUsesFirstName { get; set; }
     /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
     public int InviteLifetimeIndex { get; set; }
 

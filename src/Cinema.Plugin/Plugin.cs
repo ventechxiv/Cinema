@@ -79,7 +79,7 @@ public sealed class Plugin : IDalamudPlugin
         whatsNew = new WhatsNewWindow(config, Save);
         windows.AddWindow(whatsNew);
         whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
-        invites = new InviteService(contextMenu, chat, log, main, invitePrompt);
+        invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config);
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
         // A90: the corner screen hides with the game's UI, like Cinema's other windows.
         windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));

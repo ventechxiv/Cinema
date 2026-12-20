@@ -51,6 +51,12 @@ Privacy is a requirement, not an option.
 - There is no built-in server. You enter your own server's address; KittyCast connects to nothing else.
 - Others in the room see the display name you set (default "KittyCast user") and a random id made for
   this install. Your character name, world and account are never sent.
+- Right-click **Invite to KittyCast** (A97): by default the guest appears in the room as "Guest", and
+  no character name is sent. If the host ticks **Use the player's first name in right-click invites**
+  (Settings, off by default), the invited player's character first name is put in the invite's signed
+  pass. It then reaches the host's server when the guest joins, and everyone in the room sees it in
+  the viewer list. The world name is only used for the `/tell` line on the host's clipboard and is
+  never sent.
 - Watching only receives: nothing from your PC is sent to the room.
 - Test-server keys you enter are stored **unencrypted** in KittyCast's settings file, and anyone with
   them can control that server. Only use keys of a test server you run yourself. Phase 5 removes the

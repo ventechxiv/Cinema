@@ -20,8 +20,10 @@ In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, 
    person; it expires after the time they chose.
 2. Copy the whole code, then in KittyCast's **Watch** tab press **Paste invite**, then **Join**.
 
-Watching only receives: nothing is sent from your PC, and others see the name in the invite, never
-your character name. Their stream also shows on your world screens while you watch.
+Watching only receives: nothing is sent from your PC, and others see the name in the invite. Invites
+made by right-clicking a player say "Guest", unless the host turned on **Use the player's first name in
+right-click invites** in Settings: then the invite carries your character's first name, which the host's
+server and the room see. Your full character name and world are never sent. Their stream also shows on your world screens while you watch.
 
 ## Broadcasting
 
