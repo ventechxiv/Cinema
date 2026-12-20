@@ -17,8 +17,9 @@
   another device or program, hosting stops and tells you which, instead of taking it over (A94).
 - **Stop works straight away:** stopping while hosting is still starting no longer waits for it to
   finish (A95).
-- The server programs are checked again before every start. After this update, press **Set up**
-  once more so they're downloaded and checked again (A96).
+- The server programs are checked again before every start. The first time you host after this
+  update, KittyCast downloads and checks them once more by itself ("Updating the server programs
+  (one time)…"); no need to press Set up (A96, A106).
 - **Right-click invites say "Guest":** no character name is sent unless you turn on "Use the player's
   first name in right-click invites" in Settings (A97).
 - Your own server's keys are now stored encrypted for your Windows account (A98).

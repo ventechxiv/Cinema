@@ -194,6 +194,13 @@ public static class HostPlan
         return exe.Length == 64 && exe.All(Uri.IsHexDigit) ? exe.ToLowerInvariant() : null;
     }
 
+    /// <summary>
+    /// A106: an install marker from before A96 (only the download's hash). Such programs are updated once,
+    /// automatically, on the next start (downloaded and checked again) instead of asking the player to set up again.
+    /// </summary>
+    public static bool IsOldInstallMarker(HostProgram p, string? text) =>
+        text is not null && string.Equals(text.Trim(), p.Sha256, StringComparison.OrdinalIgnoreCase);
+
     public static bool MatchesSha256(Stream data, string expectedHex) =>
         Convert.ToHexStringLower(SHA256.HashData(data)) == expectedHex.ToLowerInvariant();
 }

@@ -52,7 +52,21 @@ internal sealed class HostEngine : IAsyncDisposable
     private string KeysPath => Path.Combine(baseDir, HostPlan.KeysFileName);
     private string LogDir => Path.Combine(baseDir, "logs");
 
-    public bool IsPrepared => HostPlan.Programs.All(IsInstalled) && ReadKeys() is not null;
+    /// <summary>Set up: every program installed (or, A106, installed before A96 and updated on the next start) and keys made.</summary>
+    public bool IsPrepared => HostPlan.Programs.All(p => IsInstalled(p) || NeedsOneTimeUpdate(p)) && ReadKeys() is not null;
+
+    /// <summary>A106: installed before A96 (old marker): the next start downloads and checks it again, once.</summary>
+    private bool NeedsOneTimeUpdate(HostProgram p)
+    {
+        try
+        {
+            return File.Exists(ExePath(p)) && File.Exists(MarkerPath(p)) && HostPlan.IsOldInstallMarker(p, File.ReadAllText(MarkerPath(p)));
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
 
     private bool IsInstalled(HostProgram p) => File.Exists(ExePath(p)) && RecordedExeHash(p) is not null;
 
@@ -301,6 +315,14 @@ internal sealed class HostEngine : IAsyncDisposable
         {
             if (state is HostState.Running) { Report(); return; }
             if (!IsPrepared) { Set(HostState.Failed, "Set up hosting first."); return; }
+            var outdated = HostPlan.Programs.Where(NeedsOneTimeUpdate).ToList();
+            if (outdated.Count > 0)
+            {
+                // A106: programs installed before A96 have no recorded program hash: download and check them again, once.
+                Set(HostState.Starting, "Updating the server programs (one time)…");
+                Log.Info("Hosting: updating " + string.Join(", ", outdated.Select(p => p.Name)) + " installed by an older version (one time).");
+                foreach (var p in outdated) await InstallAsync(p, _ => { }, ct);
+            }
             if (!HostPlan.Programs.All(ExeUnchanged))
             {
                 firewallKnown = null;

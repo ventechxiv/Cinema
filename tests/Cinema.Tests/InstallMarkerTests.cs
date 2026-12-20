@@ -29,4 +29,14 @@ public class InstallMarkerTests
     [Fact]
     public void Windows_line_endings_are_accepted() =>
         Assert.Equal(ExeHash, HostPlan.ParseInstallMarker(HostPlan.Caddy, HostPlan.InstallMarker(HostPlan.Caddy, ExeHash).Replace("\n", "\r\n")));
+
+    [Fact]
+    public void Old_markers_are_recognised_for_the_one_time_update()
+    {
+        Assert.True(HostPlan.IsOldInstallMarker(HostPlan.Caddy, HostPlan.Caddy.Sha256 + "\r\n"));
+        Assert.True(HostPlan.IsOldInstallMarker(HostPlan.Caddy, HostPlan.Caddy.Sha256.ToUpperInvariant()));
+        Assert.False(HostPlan.IsOldInstallMarker(HostPlan.Caddy, HostPlan.InstallMarker(HostPlan.Caddy, new string('a', 64))));
+        Assert.False(HostPlan.IsOldInstallMarker(HostPlan.LiveKit, HostPlan.Caddy.Sha256));
+        Assert.False(HostPlan.IsOldInstallMarker(HostPlan.Caddy, null));
+    }
 }

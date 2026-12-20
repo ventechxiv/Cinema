@@ -101,8 +101,17 @@ unsafe
         var interrupted = ReadUntil(m => m is HostStatus { State: HostState.Ready or HostState.Failed or HostState.Running }, 20000) as HostStatus;
         Check(interrupted?.State == HostState.Ready && stopWatch.ElapsedMilliseconds < 15000,
             $"Stop during Start ends in Ready within {stopWatch.ElapsedMilliseconds} ms ({interrupted?.State})");
+        // A106: programs installed before A96 (old markers) are updated once by the next start, with no Set up.
+        var programDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Cinema", "Host", "programs");
+        foreach (var p in Cinema.Shared.Hosting.HostPlan.Programs) File.WriteAllText(Path.Combine(programDir, p.ExeName + ".sha256"), p.Sha256);
         Write(new HostStart());
-        var running = ReadUntil(m => m is HostStatus { State: HostState.Running or HostState.Failed }, 180000) as HostStatus;
+        var updating = ReadUntil(m => m is HostStatus { Detail: "Updating the server programs (one time)…" } or HostStatus { State: HostState.Running or HostState.Failed }, 60000) as HostStatus;
+        Check(updating?.Detail == "Updating the server programs (one time)…" && updating.Prepared,
+            $"with old install records (still counted as set up) the next start updates the server programs once ({updating?.Detail})");
+        var running = updating?.State is HostState.Running or HostState.Failed ? updating
+            : ReadUntil(m => m is HostStatus { State: HostState.Running or HostState.Failed }, 300000) as HostStatus;
+        Check(Cinema.Shared.Hosting.HostPlan.Programs.All(p => Cinema.Shared.Hosting.HostPlan.ParseInstallMarker(p, File.ReadAllText(Path.Combine(programDir, p.ExeName + ".sha256"))) is not null),
+            "after the update the install records carry the program hash");
         Check(running?.State == HostState.Running, $"hosting runs: router ports open, certificate valid for the public address ({running?.Detail})");
         if (running?.PublicUrl is { } publicUrl)
         {
