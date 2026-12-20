@@ -138,6 +138,15 @@ unsafe
             var joinUri = Cinema.Shared.Live.RoomCode.JoinUri(roomInfo!.ServerUrl);
             var wrongReply = http.PostAsync(joinUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomJoinRequest("Probe room", Cinema.Shared.Live.RoomCode.NewPassword(), "Probe friend"))).GetAwaiter().GetResult();
             Check((int)wrongReply.StatusCode == 403, $"a wrong room password is refused over the internet path ({(int)wrongReply.StatusCode})");
+            // A103: live status through Caddy's /cinema/status route.
+            var hostStatusUri = Cinema.Shared.Live.RoomCode.StatusUri(roomInfo.ServerUrl);
+            using (var st = http.PostAsync(hostStatusUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomStatusRequest(roomInfo.Room, roomInfo.Password))).GetAwaiter().GetResult())
+            {
+                var body = st.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                Check((int)st.StatusCode == 200 && body == "{\"live\":false,\"viewers\":0}", $"status answers through https://<public IP>{Cinema.Shared.Live.RoomCode.StatusPath} ({(int)st.StatusCode} {body})");
+            }
+            using (var st = http.PostAsync(hostStatusUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomStatusRequest(roomInfo.Room, Cinema.Shared.Live.RoomCode.NewPassword()))).GetAwaiter().GetResult())
+                Check((int)st.StatusCode == 403, $"status with a wrong password is refused over the internet path ({(int)st.StatusCode})");
             var okReply = http.PostAsync(joinUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomJoinRequest(roomInfo.Room, roomInfo.Password, "Probe friend"))).GetAwaiter().GetResult();
             var pass = okReply.IsSuccessStatusCode ? System.Text.Json.JsonSerializer.Deserialize<Cinema.Shared.Live.RoomJoinReply>(okReply.Content.ReadAsStringAsync().GetAwaiter().GetResult())?.Token : null;
             Check(pass is not null, $"a {roomCode.Length}-character room code gets a pass from https://<public IP>{Cinema.Shared.Live.RoomCode.JoinPath} ({(int)okReply.StatusCode})");
@@ -422,6 +431,23 @@ unsafe
         var watchNames = ReadUntil(m => m is WatchStatus { ViewerNames.Count: > 0 }, 4000) as WatchStatus;
         Check(watchNames?.ViewerNames?.Contains(viewerName) == true, $"the viewer sees who is in the room ({string.Join(", ", watchNames?.ViewerNames ?? [])})");
 
+        // A103: /cinema/status on the companion's join port: live with the viewer count while broadcasting.
+        var statusPassword = Cinema.Shared.Live.RoomCode.NewPassword();
+        Write(new RoomCodeOpen(room, statusPassword, apiKey, apiSecret));
+        ReadUntil(m => m is RoomCodeStatus { Open: true }, 5000);
+        var statusUri = new Uri($"http://127.0.0.1:{Cinema.Shared.Hosting.HostPlan.RoomJoinPort}{Cinema.Shared.Live.RoomCode.StatusPath}");
+        using var statusHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        (int Code, string Body) AskStatus(string pw)
+        {
+            using var r = statusHttp.PostAsync(statusUri, System.Net.Http.Json.JsonContent.Create(new Cinema.Shared.Live.RoomStatusRequest(room, pw))).GetAwaiter().GetResult();
+            return ((int)r.StatusCode, r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+        }
+        var liveAnswer = AskStatus(statusPassword);
+        Check(liveAnswer.Code == 200 && liveAnswer.Body.StartsWith("{\"live\":true,\"viewers\":", StringComparison.Ordinal) && !liveAnswer.Body.Contains("viewers\":0"),
+            $"status says live with the viewer while broadcasting ({liveAnswer.Code} {liveAnswer.Body})");
+        var wrongAnswer = AskStatus(Cinema.Shared.Live.RoomCode.NewPassword());
+        Check(wrongAnswer is (403, "{}"), $"status with a wrong password is 403 with no detail ({wrongAnswer.Code} {wrongAnswer.Body})");
+
         // A broadcast crop republishes at the crop's size; the viewer gets a new surface.
         Write(new UpdateLive(2, new CaptureRegion(0, 0, 640, 360)));
         var resized = ReadUntil(m => m is WatchSurface { WatchId: 1, Width: 640, Height: 360 }, 10000) as WatchSurface;
@@ -432,6 +458,10 @@ unsafe
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 5 }, 8000) is not null, "capture stop acknowledged while live");
         var ended = ReadUntil(m => m is WatchStatus { WatchId: 1, Broadcaster: null }, 10000) as WatchStatus;
         Check(ended is not null, $"viewer sees the broadcast end ({ended?.Detail})");
+        var offAnswer = AskStatus(statusPassword);
+        Check(offAnswer is (200, "{\"live\":false,\"viewers\":0}"), $"status says not live after the broadcast ends ({offAnswer.Code} {offAnswer.Body})");
+        Write(new RoomCodeClose());
+        ReadUntil(m => m is RoomCodeStatus { Open: false }, 5000);
 
         // A61: the broadcaster goes live again in the same room, same identity and the same picture size
         // (the saved crop), while the viewer stays. The viewer must pick the new broadcast up by itself.

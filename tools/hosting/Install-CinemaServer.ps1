@@ -88,6 +88,10 @@ $domain.duckdns.org:443 {
 	handle /cinema/join {
 		reverse_proxy 127.0.0.1:7884
 	}
+	# Live status for saved rooms (A103): also answered by the companion.
+	handle /cinema/status {
+		reverse_proxy 127.0.0.1:7884
+	}
 	handle {
 		reverse_proxy 127.0.0.1:7880
 	}

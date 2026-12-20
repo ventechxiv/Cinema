@@ -160,6 +160,9 @@ public static class HostPlan
             	handle {{Cinema.Shared.Live.RoomCode.JoinPath}} {
             		reverse_proxy 127.0.0.1:{{RoomJoinPort}}
             	}
+            	handle {{Cinema.Shared.Live.RoomCode.StatusPath}} {
+            		reverse_proxy 127.0.0.1:{{RoomJoinPort}}
+            	}
             	handle {
             		reverse_proxy 127.0.0.1:{{LocalPort}}
             	}

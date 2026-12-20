@@ -562,6 +562,17 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             + $"key-frame requests {plis - p.Plis}, resend requests {nacks - p.Nacks} (last 5 s)";
     }
 
+    /// <summary>A103: live in this room (by the room in its own token) and the number of others in it.</summary>
+    public (bool Live, int Viewers) StatusFor(string roomName)
+    {
+        if (Volatile.Read(ref disposed) != 0 || DevToken.RoomOf(start.AccessToken) != roomName) return (false, 0);
+        LiveState s;
+        lock (stateGate) s = state;
+        if (s != LiveState.Live) return (false, 0);
+        try { return (true, room.IsConnected ? room.RemoteParticipants.Count : 0); }
+        catch (Exception) { return (true, 0); }
+    }
+
     private void SetState(LiveState newState, string? newDetail)
     {
         lock (stateGate)

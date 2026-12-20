@@ -10,6 +10,13 @@
 | Shared texture | Named NT handle with random 96-bit name; any process of the **same user session** that guesses the name could open it. It only ever contains what the user chose to capture. |
 | Companion lifetime | Exits on pipe close, `Shutdown`, or parent (game) exit. |
 
+## Room-code endpoints (A81, A86, A103)
+
+| Endpoint | Control |
+|---|---|
+| `POST /cinema/join` (Caddy → companion on 127.0.0.1:7884) | Body ≤ 2 KB (sized or chunked), 5 s per request, 8 KB headers; 128-bit room password compared in constant time; per-client limits (10 requests and 5 wrong passwords a minute, 300 a minute in all); mints a watch-only 12 h token under a fresh random identity. |
+| `POST /cinema/status` (same port, A103) | Same body checks and timeout; same constant-time password check; its own per-client limit (30 a minute, 5 wrong passwords a minute, 1200 a minute in all) so status polling never uses up join attempts. Answers only `{live, viewers}`; a wrong password gets 403 with an empty `{}` body. |
+
 ## Future phases
 
 - Network: TLS/WSS to the KittyCast server, DTLS-SRTP via LiveKit; short-lived (≤ 10 min) room-scoped

@@ -69,6 +69,9 @@ the room's password and hands out a watch-only pass (a fresh identity for every 
   handle /cinema/join {
   	reverse_proxy 127.0.0.1:7884
   }
+  handle /cinema/status {
+  	reverse_proxy 127.0.0.1:7884
+  }
   handle {
   	reverse_proxy 127.0.0.1:7880
   }
@@ -76,6 +79,10 @@ the room's password and hands out a watch-only pass (a fresh identity for every 
   (replacing the single `reverse_proxy 127.0.0.1:7880` line).
 - **From 0.1.0.15 the companion answers on port 7884** (it was 7890, which the Clash proxy also uses).
   If you added the route for 0.1.0.10–0.1.0.14, change `7890` to `7884` in it and restart the server.
+- **Live status (A103, next version):** guests who saved your room ask `https://<server>/cinema/status`
+  about once a minute to show "Live now". If you set up your server with an older
+  `Install-CinemaServer.ps1`, add the `/cinema/status` block above (or run the script again) and
+  restart the server; without it, guests see "host's KittyCast is too old for live status".
 - Joins only work while the host has KittyCast open on the server PC. "New room code" changes the
   password; the old code stops working, people already watching stay.
 

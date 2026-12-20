@@ -36,7 +36,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         this.token = token;
         this.parentPid = parentPid;
         host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
-        roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m));
+        roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m), LiveFor);
     }
 
     public async Task<int> RunAsync()
@@ -304,6 +304,14 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
         Log.Info($"Live {request.LiveId}: going live with capture {request.CaptureSessionId}.");
         _ = created.StartAsync();
+    }
+
+    /// <summary>A103: whether this PC is broadcasting live to <paramref name="room"/>, and how many watch.</summary>
+    private (bool Live, int Viewers) LiveFor(string room)
+    {
+        LiveBroadcaster? b;
+        lock (sessionGate) b = broadcaster;
+        return b?.StatusFor(room) ?? (false, 0);
     }
 
     /// <summary>Unhooks the broadcaster from capture and audio. Caller holds sessionGate and disposes the result.</summary>

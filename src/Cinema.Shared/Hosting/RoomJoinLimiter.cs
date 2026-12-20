@@ -14,6 +14,18 @@ public sealed class RoomJoinLimiter
     private const int MaxClients = 2000;
     private const long Window = 60_000;
 
+    /// <summary>A103: limits for the live-status endpoint (saved rooms ask about once a minute each).</summary>
+    public static RoomJoinLimiter ForStatus() => new(perClient: 30, wrongPerClient: WrongPerClientPerMinute, allClients: 1200);
+
+    private readonly int perClient, wrongPerClient, allClients;
+
+    public RoomJoinLimiter(int perClient = PerClientPerMinute, int wrongPerClient = WrongPerClientPerMinute, int allClients = AllPerMinute)
+    {
+        this.perClient = perClient;
+        this.wrongPerClient = wrongPerClient;
+        this.allClients = allClients;
+    }
+
     private readonly Queue<long> all = new();
     private readonly Dictionary<string, (Queue<long> Requests, Queue<long> Wrong)> clients = new(StringComparer.Ordinal);
 
@@ -21,11 +33,11 @@ public sealed class RoomJoinLimiter
     public bool TryAdmit(string client, long nowMs)
     {
         Trim(all, nowMs);
-        if (all.Count >= AllPerMinute) return false;
+        if (all.Count >= allClients) return false;
         var c = Get(client, nowMs);
         Trim(c.Requests, nowMs);
         Trim(c.Wrong, nowMs);
-        if (c.Requests.Count >= PerClientPerMinute || c.Wrong.Count >= WrongPerClientPerMinute) return false;
+        if (c.Requests.Count >= perClient || c.Wrong.Count >= wrongPerClient) return false;
         c.Requests.Enqueue(nowMs);
         all.Enqueue(nowMs);
         return true;

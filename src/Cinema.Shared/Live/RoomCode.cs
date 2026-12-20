@@ -18,6 +18,16 @@ public sealed record RoomJoinReply(
     [property: JsonPropertyName("token")] string? Token,
     [property: JsonPropertyName("error")] string? Error);
 
+/// <summary>A103: what a saved room asks the host's <see cref="RoomCode.StatusPath"/>.</summary>
+public sealed record RoomStatusRequest(
+    [property: JsonPropertyName("room")] string? Room,
+    [property: JsonPropertyName("password")] string? Password);
+
+/// <summary>A103: the host's answer: whether the room is live and how many watch. Nothing else.</summary>
+public sealed record RoomStatusReply(
+    [property: JsonPropertyName("live")] bool Live,
+    [property: JsonPropertyName("viewers")] int Viewers);
+
 /// <summary>
 /// A81: reusable room codes for group watch parties. Unlike invites (one signed token per guest),
 /// a room code holds no token: it holds the room's password. Each joiner's Cinema sends that password
@@ -30,6 +40,8 @@ public static class RoomCode
     public const string Prefix = "cinema-room:";
     /// <summary>Where joiners ask; Caddy passes it to the host's companion.</summary>
     public const string JoinPath = "/cinema/join";
+    /// <summary>A103: where saved rooms ask whether the room is live (same companion port as joins).</summary>
+    public const string StatusPath = "/cinema/status";
     public const int PasswordBytes = 16;
     public const int MaxRequestBytes = 2048;
     private const byte Version = 1;
@@ -110,6 +122,31 @@ public static class RoomCode
         var b = new UriBuilder(uri) { Scheme = uri.Scheme == "wss" ? "https" : "http", Path = JoinPath, Query = "" };
         if (uri.IsDefaultPort) b.Port = -1;
         return b.Uri;
+    }
+
+    /// <summary>A103: wss://host → https://host/cinema/status.</summary>
+    public static Uri StatusUri(string serverUrl)
+    {
+        var join = JoinUri(serverUrl);
+        return new UriBuilder(join) { Path = StatusPath }.Uri;
+    }
+
+    /// <summary>
+    /// A103, host side: answers a status request. Returns the HTTP status and the reply (null = no body detail).
+    /// 400 for a malformed request; 403 for a wrong password (no detail); otherwise 200 with live/viewers.
+    /// With no room open the host cannot check the password and answers "not live" (nothing to protect).
+    /// A right password for a room the host no longer uses also answers "not live".
+    /// </summary>
+    public static (int Status, RoomStatusReply? Reply) AnswerStatus(RoomStatusRequest? request, string? openRoom, string? openPassword,
+        Func<string, (bool Live, int Viewers)> liveFor)
+    {
+        if (request is null || !IsPassword(request.Password) || !LiveText.IsRoomName(request.Room)) return (400, null);
+        if (openRoom is null || openPassword is null) return (200, new(false, 0));
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(request.Password!), Encoding.ASCII.GetBytes(openPassword)))
+            return (403, null);
+        if (!string.Equals(request.Room, openRoom, StringComparison.Ordinal)) return (200, new(false, 0));
+        var (live, viewers) = liveFor(openRoom);
+        return (200, new(live, live ? Math.Clamp(viewers, 0, LiveLimits.MaxViewers) : 0));
     }
 
     /// <summary>

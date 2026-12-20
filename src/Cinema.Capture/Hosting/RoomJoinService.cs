@@ -9,7 +9,8 @@ using Cinema.Shared.Live;
 namespace Cinema.Capture.Hosting;
 
 /// <summary>
-/// A81: answers room-code joins. Listens on 127.0.0.1 only; Caddy passes https://host/cinema/join here.
+/// A81: answers room-code joins. Listens on 127.0.0.1 only; Caddy passes https://host/cinema/join here,
+/// and (A103) https://host/cinema/status, which tells saved rooms whether the room is live.
 /// Each request carries the room, the room's password and the joiner's display name; a match gets a
 /// watch-only token (<see cref="RoomCode.Answer"/>). Deliberately small: POST only, a sized or chunked
 /// body of at most 2 KB, 5 s per request, and per-client limits (<see cref="RoomJoinLimiter"/>, A86).
@@ -27,8 +28,15 @@ internal sealed class RoomJoinService : IAsyncDisposable
     private int joined;
     private string? lastJoiner;
     private readonly RoomJoinLimiter limiter = new();
+    private readonly RoomJoinLimiter statusLimiter = RoomJoinLimiter.ForStatus(); // A103
+    private readonly Func<string, (bool Live, int Viewers)> liveFor;
 
-    public RoomJoinService(Action<RoomCodeStatus> report) => this.report = report;
+    /// <param name="liveFor">A103: whether this PC is broadcasting live to the room, and how many watch.</param>
+    public RoomJoinService(Action<RoomCodeStatus> report, Func<string, (bool Live, int Viewers)> liveFor)
+    {
+        this.report = report;
+        this.liveFor = liveFor;
+    }
 
     public void Open(RoomCodeOpen request)
     {
@@ -110,7 +118,8 @@ internal sealed class RoomJoinService : IAsyncDisposable
         }
         var lines = Encoding.ASCII.GetString(buffer, 0, headerEnd).Split("\r\n");
         var requestLine = lines[0].Split(' ');
-        if (requestLine.Length < 2 || requestLine[0] != "POST" || requestLine[1] != RoomCode.JoinPath)
+        var isStatus = requestLine.Length >= 2 && requestLine[1] == RoomCode.StatusPath; // A103
+        if (requestLine.Length < 2 || requestLine[0] != "POST" || (requestLine[1] != RoomCode.JoinPath && !isStatus))
         { await ReplyAsync(stream, 404, new(null, "Not found."), ct); return; }
         var lengthLine = lines.FirstOrDefault(h => h.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
         var chunked = lines.Any(h => h.StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase)
@@ -121,7 +130,8 @@ internal sealed class RoomJoinService : IAsyncDisposable
 
         var client = RoomJoinLimiter.ClientOf(lines.Skip(1));
         bool admitted;
-        lock (gate) admitted = limiter.TryAdmit(client, Environment.TickCount64);
+        var limits = isStatus ? statusLimiter : limiter; // A103: status checks have their own per-client limit
+        lock (gate) admitted = limits.TryAdmit(client, Environment.TickCount64);
         if (!admitted)
         { await ReplyAsync(stream, 429, new(null, "Too many tries; wait a minute and try again."), ct); return; }
 
@@ -138,6 +148,11 @@ internal sealed class RoomJoinService : IAsyncDisposable
             raw.AddRange(buffer.AsSpan(0, n).ToArray());
         }
         if (body.Length is < 2 or > RoomCode.MaxRequestBytes) { await ReplyAsync(stream, 400, new(null, "Bad request."), ct); return; }
+        if (isStatus)
+        {
+            await AnswerStatusAsync(stream, body, client, ct);
+            return;
+        }
         RoomJoinRequest? request;
         try { request = JsonSerializer.Deserialize<RoomJoinRequest>(body, Json); }
         catch (JsonException) { await ReplyAsync(stream, 400, new(null, "Bad request."), ct); return; }
@@ -157,6 +172,19 @@ internal sealed class RoomJoinService : IAsyncDisposable
         Log.Info($"Room codes: {name} joined with the room code.");
         Report();
         await ReplyAsync(stream, 200, reply, ct);
+    }
+
+    /// <summary>A103: live status for saved rooms: {live, viewers} and nothing else; a wrong password gets 403 with no detail.</summary>
+    private async Task AnswerStatusAsync(NetworkStream stream, byte[] body, string client, CancellationToken ct)
+    {
+        RoomStatusRequest? request;
+        try { request = JsonSerializer.Deserialize<RoomStatusRequest>(body, Json); }
+        catch (JsonException) { request = null; }
+        RoomCodeOpen? current;
+        lock (gate) current = open;
+        var (status, reply) = RoomCode.AnswerStatus(request, current?.Room, current?.Password, liveFor);
+        if (status == 403) lock (gate) statusLimiter.RecordWrong(client, Environment.TickCount64);
+        await WriteAsync(stream, status, reply is null ? "{}"u8.ToArray() : JsonSerializer.SerializeToUtf8Bytes(reply), ct);
     }
 
     /// <summary>
@@ -185,9 +213,11 @@ internal sealed class RoomJoinService : IAsyncDisposable
         }
     }
 
-    private static async Task ReplyAsync(NetworkStream stream, int status, RoomJoinReply reply, CancellationToken ct)
+    private static Task ReplyAsync(NetworkStream stream, int status, RoomJoinReply reply, CancellationToken ct) =>
+        WriteAsync(stream, status, JsonSerializer.SerializeToUtf8Bytes(reply), ct);
+
+    private static async Task WriteAsync(NetworkStream stream, int status, byte[] body, CancellationToken ct)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(reply);
         var reason = status switch
         {
             200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 411 => "Length Required",

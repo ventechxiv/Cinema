@@ -120,3 +120,80 @@ public class RoomCodeTests
         return JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(body))).RootElement.Clone();
     }
 }
+
+/// <summary>A103: the live-status endpoint for saved rooms.</summary>
+public class RoomStatusTests
+{
+    private const string Pw = "0123456789abcdef0123456789abcdef";
+    private static (bool, int) Live(string _) => (true, 4);
+
+    [Fact]
+    public void Right_password_gets_live_and_viewers()
+    {
+        var (status, reply) = RoomCode.AnswerStatus(new("Movie night", Pw), "Movie night", Pw, Live);
+        Assert.Equal(200, status);
+        Assert.Equal(new RoomStatusReply(true, 4), reply);
+    }
+
+    [Fact]
+    public void Wrong_password_is_403_without_detail()
+    {
+        var (status, reply) = RoomCode.AnswerStatus(new("Movie night", new string('f', 32)), "Movie night", Pw, Live);
+        Assert.Equal(403, status);
+        Assert.Null(reply);
+    }
+
+    [Fact]
+    public void Not_open_or_another_room_is_not_live()
+    {
+        Assert.Equal((200, new RoomStatusReply(false, 0)), RoomCode.AnswerStatus(new("Movie night", Pw), null, null, Live));
+        Assert.Equal((200, new RoomStatusReply(false, 0)), RoomCode.AnswerStatus(new("Old room", Pw), "Movie night", Pw, Live));
+    }
+
+    [Fact]
+    public void Not_live_reports_no_viewers() =>
+        Assert.Equal(new RoomStatusReply(false, 0), RoomCode.AnswerStatus(new("Movie night", Pw), "Movie night", Pw, _ => (false, 9)).Reply);
+
+    [Theory]
+    [InlineData(null, Pw)]
+    [InlineData("Movie night", "short")]
+    [InlineData("Movie night", null)]
+    [InlineData("", Pw)]
+    public void Malformed_requests_are_400(string? room, string? password) =>
+        Assert.Equal(400, RoomCode.AnswerStatus(new(room, password), "Movie night", Pw, Live).Status);
+
+    [Fact]
+    public void Null_request_is_400() => Assert.Equal(400, RoomCode.AnswerStatus(null, "r", Pw, Live).Status);
+
+    [Fact]
+    public void Reply_json_has_only_live_and_viewers() =>
+        Assert.Equal("{\"live\":true,\"viewers\":3}", System.Text.Json.JsonSerializer.Serialize(new RoomStatusReply(true, 3)));
+
+    [Theory]
+    [InlineData("wss://203.0.113.7", "https://203.0.113.7/cinema/status")]
+    [InlineData("ws://192.168.1.5:7880", "http://192.168.1.5:7880/cinema/status")]
+    public void Status_uri(string server, string expected) => Assert.Equal(expected, RoomCode.StatusUri(server).ToString());
+
+    [Fact]
+    public void Caddyfile_routes_status_to_the_companion() =>
+        Assert.Contains("handle /cinema/status {\n\t\treverse_proxy 127.0.0.1:7884",
+            Cinema.Shared.Hosting.HostPlan.Caddyfile(System.Net.IPAddress.Parse("203.0.113.7"), "C:/data"));
+
+    [Fact]
+    public void Token_room_is_read()
+    {
+        var token = DevToken.Mint("KEY", "secretsecretsecretsecretsecret00", "Movie night", "id1", "Host", true, false, DateTimeOffset.UtcNow);
+        Assert.Equal("Movie night", DevToken.RoomOf(token));
+        Assert.Null(DevToken.RoomOf("not.a.token"));
+    }
+
+    [Fact]
+    public void Status_limiter_allows_30_a_minute_per_client()
+    {
+        var l = Cinema.Shared.Hosting.RoomJoinLimiter.ForStatus();
+        for (var i = 0; i < 30; i++) Assert.True(l.TryAdmit("1.2.3.4", 1000));
+        Assert.False(l.TryAdmit("1.2.3.4", 1000));
+        Assert.True(l.TryAdmit("5.6.7.8", 1000));
+        Assert.True(l.TryAdmit("1.2.3.4", 62_000));
+    }
+}

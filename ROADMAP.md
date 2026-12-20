@@ -132,11 +132,16 @@ a VPN, if you use one, must not carry the server's traffic; check the ISP does n
 | Review fixes A93–A100: router leases and leftovers, never overwriting the player's forwards, Stop interrupting Start, re-checked server programs, "Guest" in right-click invites, encrypted own-server keys, one version, quieter chat prompts | Tested (unit). Probe and hosting probe: pending (game was open). In game: pending |
 | Testing release through a custom Dalamud repo | 0.1.0.0 released 2026-12-07; 0.1.0.1 (hosting fixes A59) released 2026-12-08 |
 
-## Phase 5 — Rooms and permissions · *Not started*
+## Phase 5 — Rooms and permissions · *In development (Community Part 1 built 2026-12-20)*
 
 Acceptance: Cinema.Server issues installation identities and 10-minute LiveKit tokens only to
 authorised members; private/password/invite/allowlist rooms; host/moderator controls; a client
 without a valid invite cannot subscribe (tested against the real SFU); screen layouts synced.
+
+| Item | Status |
+|---|---|
+| Live status endpoint `/cinema/status` on the host's companion (password-checked, own rate limit, `{live, viewers}` only; Caddy route in all three places) (A103) | Tested (unit; probe and hosting probe checks added, run pending). In game: pending |
+| Room access modes, knock, kick and ban (Community Part 2) | Not started |
 
 ## Phase 6 — Spatial audio · *Not started*
 ## Phase 7 — Theater, Radio, Mini Player, Lounge · *Not started*

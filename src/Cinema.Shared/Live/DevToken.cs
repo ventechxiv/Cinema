@@ -60,6 +60,20 @@ public static class DevToken
         return header + "." + body;
     }
 
+    /// <summary>A103: the room a token is for (its "video.room" claim), without checking the signature; null if unreadable.</summary>
+    public static string? RoomOf(string? token)
+    {
+        if (!LooksLikeToken(token)) return null;
+        try
+        {
+            var body = InviteCode.FromBase64Url(token!.Split('.')[1]);
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("video", out var video) && video.TryGetProperty("room", out var room)
+                && room.ValueKind == JsonValueKind.String ? room.GetString() : null;
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException) { return null; }
+    }
+
     /// <summary>Shape check only (three base64url parts, bounded length). The server verifies the signature.</summary>
     public static bool LooksLikeToken(string? token) =>
         token is { Length: > 20 and <= LiveLimits.MaxTokenLength }
