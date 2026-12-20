@@ -7,17 +7,20 @@ namespace Cinema.Shared.Hosting;
 /// <summary>What the router reports for one forwarded port (UPnP GetSpecificPortMappingEntry).</summary>
 public sealed record RouterForward(string InternalClient, int InternalPort, string Description, bool Enabled, int LeaseSeconds);
 
-/// <summary>What hosting does with a port, given what the router already forwards there (A93).</summary>
+/// <summary>What hosting does with a port, given what the router already forwards there (A93, A94).</summary>
 public enum ForwardAction
 {
     /// <summary>Nothing forwards this port: add ours.</summary>
     Add,
     /// <summary>A forward of ours from an earlier session (crash, power loss): delete it, then add ours.</summary>
     RemoveLeftoverThenAdd,
+    /// <summary>Someone else's forward: leave it alone and do not host.</summary>
+    Conflict,
 }
 
 /// <summary>
-/// Router-forward rules that need no network (A93): leases and leftovers from an earlier session.
+/// Router-forward rules that need no network (A93, A94): leases, leftovers from an earlier session,
+/// and never touching a forward the player made themselves.
 /// </summary>
 public static class RouterForwards
 {
@@ -39,8 +42,20 @@ public static class RouterForwards
     public static ForwardAction Decide(RouterForward? existing, string thisPc)
     {
         if (existing is null) return ForwardAction.Add;
-        return existing.InternalClient == thisPc && existing.Description == Description
-            ? ForwardAction.RemoveLeftoverThenAdd : ForwardAction.Add;
+        if (existing.InternalClient != thisPc) return ForwardAction.Conflict;
+        return existing.Description == Description ? ForwardAction.RemoveLeftoverThenAdd : ForwardAction.Conflict;
+    }
+
+    /// <summary>Plain-language reason hosting will not take over a port that is already forwarded.</summary>
+    public static string ConflictMessage(int port, ProtocolType protocol, RouterForward existing, string thisPc)
+    {
+        var where = existing.InternalClient == thisPc
+            ? "this PC"
+            : $"another device ({existing.InternalClient})";
+        var named = existing.Description.Length > 0 ? $" (named \"{existing.Description}\")" : "";
+        return $"Your router already sends {Proto(protocol)} port {port} to {where}{named}. "
+            + "KittyCast will not change or remove it. To host from this PC, remove that forward in the router's settings "
+            + "or stop the program that uses it, then try again.";
     }
 
     public static bool RenewDue(DateTime lastRenewUtc, DateTime nowUtc) => nowUtc - lastRenewUtc >= RenewEvery;

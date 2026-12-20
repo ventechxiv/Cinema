@@ -127,7 +127,7 @@ internal sealed class Upnp
             + $"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{LocalIp}</NewInternalClient><NewEnabled>1</NewEnabled>"
             + $"<NewPortMappingDescription>{SecurityElement.Escape(description)}</NewPortMappingDescription><NewLeaseDuration>{leaseSeconds}</NewLeaseDuration>", ct);
 
-    /// <summary>A93: what the router forwards for this port, or null when nothing does (error 714).</summary>
+    /// <summary>A94: what the router forwards for this port, or null when nothing does (error 714).</summary>
     public async Task<RouterForward?> GetForwardAsync(int port, ProtocolType protocol, CancellationToken ct)
     {
         try

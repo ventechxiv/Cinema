@@ -5,6 +5,8 @@
 - **Router ports close themselves:** when you host from your PC, the router ports now expire after an
   hour unless KittyCast renews them, so a crash or power cut can't leave them open. Ports left over
   from an earlier session are cleaned up when you start (A93).
+- **Your own port forwards are safe:** if your router already sends one of KittyCast's ports to
+  another device or program, hosting stops and tells you which, instead of taking it over (A94).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 

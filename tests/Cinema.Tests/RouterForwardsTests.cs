@@ -3,7 +3,7 @@ using Cinema.Shared.Hosting;
 
 namespace Cinema.Tests;
 
-/// <summary>A93: router forward leases and leftovers.</summary>
+/// <summary>A93/A94: router forward leases, leftovers and the player's own forwards.</summary>
 public class RouterForwardsTests
 {
     private const string ThisPc = "192.168.0.106";
@@ -16,6 +16,27 @@ public class RouterForwardsTests
     public void Our_leftover_on_this_pc_is_removed_first() =>
         Assert.Equal(ForwardAction.RemoveLeftoverThenAdd,
             RouterForwards.Decide(new RouterForward(ThisPc, 443, "Cinema host", true, 0), ThisPc));
+
+    [Fact]
+    public void A_forward_to_another_device_is_never_touched() =>
+        Assert.Equal(ForwardAction.Conflict,
+            RouterForwards.Decide(new RouterForward("192.168.0.50", 443, "Cinema host", true, 0), ThisPc));
+
+    [Fact]
+    public void The_players_own_forward_to_this_pc_is_never_touched() =>
+        Assert.Equal(ForwardAction.Conflict,
+            RouterForwards.Decide(new RouterForward(ThisPc, 443, "My web server", true, 0), ThisPc));
+
+    [Fact]
+    public void Conflict_message_names_the_port_and_device()
+    {
+        var other = RouterForwards.ConflictMessage(7882, ProtocolType.Udp, new RouterForward("192.168.0.50", 7882, "NAS", true, 0), ThisPc);
+        Assert.Contains("UDP port 7882", other);
+        Assert.Contains("another device (192.168.0.50)", other);
+        Assert.Contains("\"NAS\"", other);
+        var mine = RouterForwards.ConflictMessage(443, ProtocolType.Tcp, new RouterForward(ThisPc, 443, "", true, 0), ThisPc);
+        Assert.Contains("TCP port 443 to this PC.", mine);
+    }
 
     [Fact]
     public void Leases_are_renewed_well_inside_an_hour()

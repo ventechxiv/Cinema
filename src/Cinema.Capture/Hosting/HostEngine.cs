@@ -278,12 +278,17 @@ internal sealed class HostEngine : IAsyncDisposable
             var thisPc = router.LocalIp.ToString();
             foreach (var (port, protocol) in HostPlan.Forwards)
             {
-                // A93: clear our own leftovers from an earlier session.
+                // A94: never take over a forward the player (or another program) made; A93: clear our own leftovers.
                 RouterForward? existing = null;
                 try { existing = await router.GetForwardAsync(port, protocol, ct); }
                 catch (UpnpException ex) { Log.Warn($"Hosting: the router could not say what {RouterForwards.Proto(protocol)} {port} forwards to ({ex.Message}); adding ours."); }
                 switch (RouterForwards.Decide(existing, thisPc))
                 {
+                    case ForwardAction.Conflict:
+                        Log.Warn($"Hosting: {RouterForwards.Proto(protocol)} {port} already forwards elsewhere; not hosting.");
+                        await StopCoreAsync();
+                        Set(HostState.Failed, RouterForwards.ConflictMessage(port, protocol, existing!, thisPc));
+                        return;
                     case ForwardAction.RemoveLeftoverThenAdd:
                         Log.Info($"Hosting: removing a leftover {RouterForwards.Proto(protocol)} {port} forward from an earlier session.");
                         await router.RemoveForwardAsync(port, protocol, ct);
