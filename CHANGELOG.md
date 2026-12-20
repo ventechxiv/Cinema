@@ -15,6 +15,9 @@
   first name in right-click invites" in Settings (A97).
 - Your own server's keys are now stored encrypted for your Windows account (A98).
 - KittyCast's companion now has the same version number as the plugin (A99).
+- **Fewer pop-ups from chat:** invite and code prompts wait until combat or a duty is over, each
+  person can open at most one every 30 seconds, and you can turn them off for tells or group chats
+  in Settings (A100).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 

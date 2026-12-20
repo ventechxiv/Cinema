@@ -750,6 +750,16 @@ internal sealed partial class MainWindow
             : "Right-click invites show the guest as \"Guest\". No character name is sent.");
         ImGui.PopTextWrapPos();
 
+        // A100: which chats may open the Join prompt (never during combat or duties; one per sender per 30 s).
+        var tells = config.OfferCodesFromTells;
+        if (ImGui.Checkbox("Offer invites from tells##offerTells", ref tells)) { config.OfferCodesFromTells = tells; save(); }
+        var groups = config.OfferCodesFromGroups;
+        if (ImGui.Checkbox("Offer room and screen codes from group chats##offerGroups", ref groups)) { config.OfferCodesFromGroups = groups; save(); }
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "Group chats are Free Company, party, alliance and linkshells. Prompts wait until combat or a duty is over, "
+            + "and each person can open at most one every 30 seconds.");
+        ImGui.PopTextWrapPos();
+
         var hardware = config.LiveHardwareEncoder;
         if (ImGui.Checkbox("Encode on the graphics card (recommended)##liveHw", ref hardware))
         {

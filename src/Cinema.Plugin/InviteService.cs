@@ -28,11 +28,15 @@ internal sealed class InviteService : IDisposable
     private readonly InvitePromptWindow prompt;
     private readonly Configuration config;
     private string? pendingClipboard;
-    private string? lastOffered;
+    private readonly ICondition condition;
+    private readonly ChatOfferGate<Action> offers = new(); // A100
 
-    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt, Configuration config)
+    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt, Configuration config,
+        ICondition condition)
     {
         this.config = config;
+        this.condition = condition;
+        prompt.Dismissed = who => offers.Dismissed(who, DateTime.UtcNow);
         this.contextMenu = contextMenu;
         this.chat = chat;
         this.log = log;
@@ -45,6 +49,7 @@ internal sealed class InviteService : IDisposable
     /// <summary>Called from the draw loop: the clipboard is set inside an ImGui frame.</summary>
     public void Draw()
     {
+        if (offers.HasHeld && offers.TakeWhenFree(PlayState.Busy(condition)) is { } held) held(); // A100
         if (pendingClipboard is null) return;
         Dalamud.Bindings.ImGui.ImGui.SetClipboardText(pendingClipboard);
         pendingClipboard = null;
@@ -96,48 +101,62 @@ internal sealed class InviteService : IDisposable
 
     private void OnChatMessage(IChatMessage message)
     {
+        var fromTell = message.LogKind == XivChatType.TellIncoming;
+        // A100: each kind of chat can be turned off in Settings.
+        if (fromTell ? !config.OfferCodesFromTells : !config.OfferCodesFromGroups) return;
+        var text = message.Message.TextValue;
+        var poster = message.Sender.TextValue;
+        var who = string.IsNullOrWhiteSpace(poster) ? "Someone" : poster;
         // A81: room codes are meant for groups, so they are also picked up in FC, party and linkshell chat.
-        if (RoomChannels.Contains(message.LogKind) && RoomCode.Find(message.Message.TextValue) is { } roomCode && roomCode != lastOffered)
+        if (RoomChannels.Contains(message.LogKind) && RoomCode.Find(text) is { } roomCode)
         {
-            lastOffered = roomCode;
-            var poster = message.Sender.TextValue;
             if (main.IsOwnRoomCode(roomCode)) return; // the host posting their own code
+            if (!offers.ShouldOffer(who, roomCode, DateTime.UtcNow)) return;
             if (RoomCode.TryParse(roomCode, out var info, out var roomProblem))
             {
-                prompt.OfferRoom(roomCode, string.IsNullOrWhiteSpace(poster) ? "Someone" : poster, info!);
+                Show(() => prompt.OfferRoom(roomCode, who, info!));
                 log.Information("A KittyCast room code arrived in chat; asking the player.");
             }
             else chat.PrintError($"[KittyCast] A KittyCast room code from {poster} could not be used: {roomProblem}");
             return;
         }
         // A89: a shared screen layout, from the same group channels.
-        if (RoomChannels.Contains(message.LogKind) && ScreenCode.Find(message.Message.TextValue) is { } screenCode && screenCode != lastOffered)
+        if (RoomChannels.Contains(message.LogKind) && ScreenCode.Find(text) is { } screenCode)
         {
-            lastOffered = screenCode;
             if (main.IsOwnScreenCode(screenCode)) return; // the player posting their own layout
-            var poster = message.Sender.TextValue;
+            if (!offers.ShouldOffer(who, screenCode, DateTime.UtcNow)) return;
             if (ScreenCode.TryParse(screenCode, out var layout, out var layoutProblem))
             {
-                prompt.OfferScreens(screenCode, string.IsNullOrWhiteSpace(poster) ? "Someone" : poster, layout!);
+                Show(() => prompt.OfferScreens(screenCode, who, layout!));
                 log.Information("A KittyCast screen code arrived in chat; asking the player.");
             }
             else chat.PrintError($"[KittyCast] A KittyCast screen code from {poster} could not be used: {layoutProblem}");
             return;
         }
-        if (message.LogKind != XivChatType.TellIncoming) return;
-        var code = InviteCode.FindShortCode(message.Message.TextValue);
-        if (code is null || code == lastOffered) return;
-        lastOffered = code;
-        var from = message.Sender.TextValue;
+        if (!fromTell) return;
+        var code = InviteCode.FindShortCode(text);
+        if (code is null || !offers.ShouldOffer(who, code, DateTime.UtcNow)) return;
         if (InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
         {
-            prompt.Offer(code, string.IsNullOrWhiteSpace(from) ? "Someone" : from, invite!);
+            Show(() => prompt.Offer(code, who, invite!));
             log.Information("A KittyCast invite arrived by tell; asking the player.");
         }
         else
         {
-            chat.PrintError($"[KittyCast] A KittyCast invite from {from} could not be used: {problem}");
+            chat.PrintError($"[KittyCast] A KittyCast invite from {poster} could not be used: {problem}");
         }
+    }
+
+    /// <summary>A100: opens the prompt now, or keeps only the newest offer until combat or the duty is over.</summary>
+    private void Show(Action offer)
+    {
+        if (PlayState.Busy(condition))
+        {
+            offers.Hold(offer);
+            log.Information("Holding a KittyCast offer until combat or the duty is over.");
+            return;
+        }
+        offer();
     }
 
     public void Dispose()

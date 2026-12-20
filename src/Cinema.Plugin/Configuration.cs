@@ -137,6 +137,10 @@ public sealed class Configuration : IPluginConfiguration
     public string LastSeenChangelog { get; set; } = "";
     /// <summary>A97: right-click invites name the guest by the player's first name (sent to the server). Off = "Guest".</summary>
     public bool InviteUsesFirstName { get; set; }
+    /// <summary>A100: a /tell with an invite or code opens the Join prompt.</summary>
+    public bool OfferCodesFromTells { get; set; } = true;
+    /// <summary>A100: room and screen codes posted in FC, party, alliance and linkshell chat open the prompt.</summary>
+    public bool OfferCodesFromGroups { get; set; } = true;
     /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
     public int InviteLifetimeIndex { get; set; }
 

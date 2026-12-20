@@ -20,6 +20,9 @@ internal sealed class InvitePromptWindow : Window
     private ScreenCodeInfo? layout;  // A89: a screen code posted in chat
     private string? layoutResult;    // what using it did, shown until closed
 
+    /// <summary>A100: the player ignored or closed an offer from this sender (quiets them for a while).</summary>
+    public Action<string>? Dismissed { get; set; }
+
     public InvitePromptWindow(MainWindow main)
         : base("KittyCast invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
     {
@@ -61,6 +64,13 @@ internal sealed class InvitePromptWindow : Window
         IsOpen = true;
     }
 
+    /// <summary>A100: closing the window without answering counts as dismissing it.</summary>
+    public override void OnClose()
+    {
+        if (code is not null) Dismissed?.Invoke(sender);
+        code = null;
+    }
+
     public override void Draw()
     {
         if (layoutResult is not null)
@@ -99,6 +109,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Ignore", new Vector2(140, 28)))
         {
+            Dismissed?.Invoke(sender);
             code = null;
             IsOpen = false;
         }
@@ -120,6 +131,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Ignore", new Vector2(140, 28)))
         {
+            Dismissed?.Invoke(sender);
             code = null;
             layout = null;
             IsOpen = false;
@@ -144,6 +156,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.SameLine();
         if (ImGui.Button("Ignore", new Vector2(140, 28)))
         {
+            Dismissed?.Invoke(sender);
             code = null;
             room = null;
             IsOpen = false;

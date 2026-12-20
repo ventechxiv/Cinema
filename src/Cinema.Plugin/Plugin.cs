@@ -40,9 +40,10 @@ public sealed class Plugin : IDalamudPlugin
     private CaptureSurface? watchSurfaceAsCapture;
     private readonly ScreenService screens;
     private readonly InviteService invites;
+    private readonly ICondition condition;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
-        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu)
+        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu, ICondition condition)
     {
         this.pi = pi;
         this.commands = commands;
@@ -50,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         this.log = log;
         this.gameGui = gameGui;
         this.clientState = clientState;
+        this.condition = condition;
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         if (config.LoadSecrets()) pi.SavePluginConfig(config); // A98: plain-text keys from older versions are encrypted now
 
@@ -80,7 +82,7 @@ public sealed class Plugin : IDalamudPlugin
         whatsNew = new WhatsNewWindow(config, Save);
         windows.AddWindow(whatsNew);
         whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
-        invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config);
+        invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config, condition);
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
         // A90: the corner screen hides with the game's UI, like Cinema's other windows.
         windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));
@@ -290,6 +292,7 @@ public sealed class Plugin : IDalamudPlugin
         if (!gameGui.GameUiHidden && !clientState.IsGPosing) windows.Draw();
         overlays.Draw();
     }
+
 
     private void OnCommand(string command, string args)
     {

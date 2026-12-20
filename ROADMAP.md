@@ -129,6 +129,7 @@ a VPN, if you use one, must not carry the server's traffic; check the ISP does n
 | Two PCs, 5 viewers without extra upload | Not started (M3: needs the friend test over the internet) |
 | Invite codes: watch-only token for one room, made on the host's PC (name, 6 h / 1 day / 7 days), pasted on the Watch tab; checked before use (room, no publish rights, expiry, wss:// or local address only) | Tested (19 unit tests). Verified working in game on one PC (user, 2026-12-08): own broadcast watched through an invite over the public wss:// address, 27–30 FPS with sound (after A59). Two PCs: pending |
 | Hosting on the broadcaster's PC (`tools/hosting`): own keys, Caddy TLS, DuckDNS, UPnP forwards only while running, firewall rules for two programs | Tested on the dev PC (certificate obtained, public address answers, token-less requests refused; AUDIT A53–A57) |
+| Review fixes A93–A100: router leases and leftovers, never overwriting the player's forwards, Stop interrupting Start, re-checked server programs, "Guest" in right-click invites, encrypted own-server keys, one version, quieter chat prompts | Tested (unit). Probe and hosting probe: pending (game was open). In game: pending |
 | Testing release through a custom Dalamud repo | 0.1.0.0 released 2026-12-07; 0.1.0.1 (hosting fixes A59) released 2026-12-08 |
 
 ## Phase 5 — Rooms and permissions · *Not started*
