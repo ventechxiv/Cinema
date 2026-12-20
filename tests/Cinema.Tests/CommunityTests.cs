@@ -3,7 +3,7 @@ using Cinema.Shared.Live;
 
 namespace Cinema.Tests;
 
-/// <summary>A102, A104: saved rooms and the live-now polling schedule.</summary>
+/// <summary>A102, A104, A105: saved rooms, live-now polling schedule, notifications.</summary>
 public class CommunityTests
 {
     private static readonly DateTime T0 = new(2026, 12, 20, 20, 0, 0, DateTimeKind.Utc);
@@ -136,4 +136,27 @@ public class CommunityTests
     [InlineData(429, null, 0, LiveNowState.Unreachable, 0)]
     public void Http_answers_map_to_states(int status, bool? live, int viewers, LiveNowState state, int shownViewers) =>
         Assert.Equal(new LiveNowResult(state, shownViewers), LiveNowSchedule.FromHttp(status, live, viewers));
+
+    [Fact]
+    public void Notifications_at_most_once_per_room_per_thirty_minutes()
+    {
+        var g = new LiveNotifyGate();
+        g.WentLive("a", T0);
+        Assert.Equal(["a"], g.TakeReady(false, T0));
+        g.WentLive("a", T0.AddMinutes(10));
+        Assert.Empty(g.TakeReady(false, T0.AddMinutes(10)));
+        g.WentLive("a", T0.AddMinutes(31));
+        Assert.Equal(["a"], g.TakeReady(false, T0.AddMinutes(31)));
+    }
+
+    [Fact]
+    public void Notifications_wait_while_busy()
+    {
+        var g = new LiveNotifyGate();
+        g.WentLive("a", T0);
+        g.WentLive("b", T0);
+        g.WentLive("a", T0);
+        Assert.Empty(g.TakeReady(true, T0));
+        Assert.Equal(["a", "b"], g.TakeReady(false, T0.AddMinutes(5)));
+    }
 }

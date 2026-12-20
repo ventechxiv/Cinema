@@ -98,3 +98,31 @@ public sealed class LiveNowSchedule
         _ => new(LiveNowState.Unreachable),
     };
 }
+
+/// <summary>
+/// A105: "went live" notifications: at most one per room per 30 minutes, and held while the player is in
+/// combat or a duty (shown once that ends). Not thread-safe: called from the draw thread.
+/// </summary>
+public sealed class LiveNotifyGate
+{
+    public static readonly TimeSpan PerRoom = TimeSpan.FromMinutes(30);
+    private readonly Dictionary<string, DateTime> lastShown = new(StringComparer.Ordinal);
+    private readonly List<string> held = [];
+
+    /// <summary>A room went live: queue it unless one was shown for it in the last 30 minutes.</summary>
+    public void WentLive(string key, DateTime nowUtc)
+    {
+        if (lastShown.TryGetValue(key, out var t) && nowUtc - t < PerRoom) return;
+        if (!held.Contains(key)) held.Add(key);
+    }
+
+    /// <summary>The notifications to show now (none while busy); each counts as shown.</summary>
+    public IReadOnlyList<string> TakeReady(bool busy, DateTime nowUtc)
+    {
+        if (busy || held.Count == 0) return [];
+        var ready = held.Where(k => !lastShown.TryGetValue(k, out var t) || nowUtc - t >= PerRoom).ToList();
+        held.Clear();
+        foreach (var k in ready) lastShown[k] = nowUtc;
+        return ready;
+    }
+}

@@ -7,8 +7,9 @@ using Dalamud.Bindings.ImGui;
 namespace Cinema.Plugin.UI;
 
 /// <summary>
-/// A101–A104: the Community tab. Part 1: "My rooms" (rooms joined with a room code, A102) with a live-now
-/// dot from the host's status endpoint (A104). "My room" and "People" follow in Part 2.
+/// A101–A105: the Community tab. Part 1: "My rooms" (rooms joined with a room code, A102) with a live-now
+/// dot from the host's status endpoint (A104) and per-room notifications (A105). "My room" and "People"
+/// follow in Part 2.
 /// </summary>
 internal sealed partial class MainWindow
 {
@@ -35,6 +36,10 @@ internal sealed partial class MainWindow
         if (wasWatching && !watching) watchingRoomCode = null; // left: a later invite join is another room
         wasWatching = watching;
     }
+
+    /// <summary>A105: the saved room for a poller key, if it still wants notifications.</summary>
+    internal SavedRoom? NotifyRoom(string key) =>
+        config.SavedRooms.FirstOrDefault(r => r.Notify && SavedRooms.KeyOf(r.Code) == key);
 
     private void DrawCommunity()
     {
@@ -108,6 +113,13 @@ internal sealed partial class MainWindow
 
         if (ImGui.SmallButton("Rejoin")) AcceptInvite(room.Code);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Joins with this room code, under your display name from Settings.");
+        ImGui.SameLine();
+        if (ImGui.SmallButton(room.Notify ? "Notify: on" : "Notify: off"))
+        {
+            room.Notify = !room.Notify;
+            save();
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Shows a notification when this room goes live (not during combat or duties; at most once every 30 minutes).");
         ImGui.SameLine();
         if (ImGui.SmallButton("Forget")) forget = room;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Removes the room from this list and stops asking its host whether it is live.");

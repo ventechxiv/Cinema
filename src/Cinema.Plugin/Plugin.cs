@@ -41,10 +41,13 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ScreenService screens;
     private readonly InviteService invites;
     private readonly ICondition condition;
+    private readonly INotificationManager notifications;
     private readonly Community.LiveNowPoller poller;                        // A104
+    private readonly Cinema.Shared.Community.LiveNotifyGate notifyGate = new(); // A105
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
-        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu, ICondition condition)
+        IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu, ICondition condition,
+        INotificationManager notifications)
     {
         this.pi = pi;
         this.commands = commands;
@@ -53,6 +56,7 @@ public sealed class Plugin : IDalamudPlugin
         this.gameGui = gameGui;
         this.clientState = clientState;
         this.condition = condition;
+        this.notifications = notifications;
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         if (config.LoadSecrets()) pi.SavePluginConfig(config); // A98: plain-text keys from older versions are encrypted now
 
@@ -304,12 +308,35 @@ public sealed class Plugin : IDalamudPlugin
         overlays.Draw();
     }
 
-
-    /// <summary>A104: tells the poller whether we're logged in.</summary>
+    /// <summary>A104/A105: tells the poller whether we're logged in; shows "went live" notifications when allowed.</summary>
     private void UpdateLiveNow()
     {
         poller.LoggedIn = clientState.IsLoggedIn;
-        while (poller.WentLive.TryDequeue(out _)) { } // A105 adds notifications
+        var now = DateTime.UtcNow;
+        while (poller.WentLive.TryDequeue(out var key))
+            if (main.NotifyRoom(key) is not null) notifyGate.WentLive(key, now);
+        foreach (var key in notifyGate.TakeReady(PlayState.Busy(condition), now))
+        {
+            if (main.NotifyRoom(key) is not { } room) continue; // notify turned off or room forgotten meanwhile
+            var host = room.Host.Length > 0 ? MainWindow.SafeLabel(room.Host) : "The host";
+            var active = notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+            {
+                Title = "KittyCast",
+                Content = $"{host} is live in {MainWindow.SafeLabel(room.Room)}.",
+                Type = Dalamud.Interface.ImGuiNotification.NotificationType.Info,
+                InitialDuration = TimeSpan.FromSeconds(20),
+            });
+            var code = room.Code;
+            active.DrawActions += _ =>
+            {
+                if (Dalamud.Bindings.ImGui.ImGui.Button("Watch##kittycastNotifyWatch"))
+                {
+                    main.AcceptInvite(code);
+                    active.DismissNow();
+                }
+            };
+            log.Information("A saved room went live; notified the player.");
+        }
     }
 
     private void OnCommand(string command, string args)

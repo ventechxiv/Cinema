@@ -86,6 +86,8 @@ Privacy is a requirement, not an option.
 - **Turning it off:** press **Forget** on a room to remove it and stop asking its host. There is no
   question while you're logged out, and none for a host whose KittyCast is too old to answer (until
   KittyCast reloads).
+- **Notifications** ("Notify: on", off by default) are shown only on your PC and use the same answers;
+  they send nothing extra.
 - **Hosts:** your companion answers these questions only while KittyCast runs, only with the room's
   password, and never with who is watching.
 
