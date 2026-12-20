@@ -21,8 +21,14 @@ public sealed class SecretText
     /// <summary>The value in memory. Never written to disk.</summary>
     public string Plain { get; set; } = "";
 
-    /// <summary>True when a stored value could not be decrypted (another Windows user or PC).</summary>
+    /// <summary>True when a stored value could not be decrypted (another Windows user or PC, or no working DPAPI).</summary>
     public bool Unreadable { get; private set; }
+
+    /// <summary>
+    /// A107: true when encrypting failed (no working DPAPI, e.g. a broken Wine setup). The value is then kept in
+    /// memory only and never written, not even in plain text.
+    /// </summary>
+    public bool CannotStore { get; private set; }
 
     /// <summary>What goes on disk: base64 of the encrypted value, "" for none.</summary>
     public string Stored
@@ -30,7 +36,18 @@ public sealed class SecretText
         get
         {
             if (Plain.Length == 0) return Unreadable ? stored : ""; // keep what we could not read until replaced
-            return Convert.ToBase64String(protect(Encoding.UTF8.GetBytes(Plain)));
+            try
+            {
+                var result = Convert.ToBase64String(protect(Encoding.UTF8.GetBytes(Plain)));
+                CannotStore = false;
+                return result;
+            }
+            catch (Exception)
+            {
+                // A107: never throw while the settings are being saved, and never fall back to plain text.
+                CannotStore = true;
+                return "";
+            }
         }
     }
 
@@ -54,8 +71,9 @@ public sealed class SecretText
         {
             Plain = Encoding.UTF8.GetString(unprotect(Convert.FromBase64String(stored)));
         }
-        catch (Exception ex) when (ex is FormatException or System.Security.Cryptography.CryptographicException or ArgumentException)
+        catch (Exception)
         {
+            // A98/A107: another user or PC, a damaged value, or DPAPI missing or failing (Wine): "not set on this PC".
             Unreadable = true;
         }
         return false;

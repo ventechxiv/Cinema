@@ -63,7 +63,10 @@ Privacy is a requirement, not an option.
   PC can't read them, and KittyCast then treats them as not set. They are in plain text only in memory
   while the game runs, so a program running as you could still get them. Keys from older versions are
   encrypted the first time this version loads. Host from this PC needs no keys here (it keeps its own
-  in its folder).
+  in its folder). On Linux (Wine), Wine's own version of this encryption is used: its key is derived
+  from the user name and a fixed value, so it hides the keys from a casual look but is weaker than on
+  Windows. If encryption is not available at all, the keys are kept in memory only and never saved
+  (A107).
 - Invites (M3) contain a watch-only pass for one room and the server's address, never the server keys.
   Treat an invite like a ticket: whoever has it can watch until it expires. Joining with an invite
   connects you to the server named in it, whose operator (the host) sees your IP address; only join

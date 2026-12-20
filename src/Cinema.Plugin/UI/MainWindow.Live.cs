@@ -681,9 +681,17 @@ internal sealed partial class MainWindow
             {
                 if (config.OwnServerKeysUnreadable())
                 {
-                    // A98: encrypted for another Windows user or PC.
+                    // A98/A107: encrypted for another Windows user or PC, or this system can't decrypt (Wine).
                     ImGui.PushTextWrapPos(0);
-                    ImGui.TextColored(Theme.Warn, "The saved API key and secret can't be read on this PC or Windows account, so they count as not set. Enter them again.");
+                    ImGui.TextColored(Theme.Warn, "Keys not set on this PC: the saved API key and secret can't be read here (another PC or Windows account, "
+                        + "or this system can't decrypt them). Enter them again.");
+                    ImGui.PopTextWrapPos();
+                }
+                else if (config.OwnServerKeysNotStored())
+                {
+                    ImGui.PushTextWrapPos(0);
+                    ImGui.TextColored(Theme.Warn, "Keys not set on this PC: this system can't store them encrypted, so they work until the game closes "
+                        + "and are not saved.");
                     ImGui.PopTextWrapPos();
                 }
                 var key = config.LiveApiKey;

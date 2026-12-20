@@ -62,6 +62,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>A98: true when stored keys could not be decrypted (made by another Windows user or PC).</summary>
     public bool OwnServerKeysUnreadable() => apiKey.Unreadable || apiSecret.Unreadable;
 
+    /// <summary>A107: encrypting failed on this PC, so the keys are used until the game closes and not saved.</summary>
+    public bool OwnServerKeysNotStored() => apiKey.CannotStore || apiSecret.CannotStore;
+
     /// <summary>A98: forgets the keys, including ones that could not be decrypted.</summary>
     public void ClearOwnServerKeys()
     {

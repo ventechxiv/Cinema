@@ -67,4 +67,32 @@ public class SecretTextTests
         Assert.False(a.Load(null, null));
         Assert.Equal("", a.Stored);
     }
+
+    // A107: Linux/Wine or a missing ProtectedData: failures mean "not set on this PC", never an exception.
+    [Fact]
+    public void Missing_or_failing_dpapi_on_load_means_not_set()
+    {
+        var store = On(0x5A);
+        store.Plain = "s3cret";
+        var saved = store.Stored;
+        foreach (var failure in new Exception[] { new FileNotFoundException("System.Security.Cryptography.ProtectedData"), new TypeLoadException(), new PlatformNotSupportedException(), new DllNotFoundException("crypt32") })
+        {
+            var broken = new SecretText(_ => throw failure, _ => throw failure);
+            Assert.False(broken.Load(null, saved));
+            Assert.True(broken.Unreadable);
+            Assert.Equal("", broken.Plain);
+        }
+    }
+
+    [Fact]
+    public void Failing_encryption_never_writes_plain_text_or_throws()
+    {
+        var broken = new SecretText(_ => throw new PlatformNotSupportedException(), b => b);
+        broken.Plain = "s3cret";
+        Assert.Equal("", broken.Stored);
+        Assert.True(broken.CannotStore);
+        Assert.Equal("s3cret", broken.Plain); // still usable until the game closes
+        Assert.True(broken.Load("s3cret", null)); // migrating old plain text: also never written in plain text
+        Assert.Equal("", broken.Stored);
+    }
 }

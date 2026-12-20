@@ -22,7 +22,9 @@
   (one time)…"); no need to press Set up (A96, A106).
 - **Right-click invites say "Guest":** no character name is sent unless you turn on "Use the player's
   first name in right-click invites" in Settings (A97).
-- Your own server's keys are now stored encrypted for your Windows account (A98).
+- Your own server's keys are now stored encrypted for your Windows account (A98). If they can't be
+  read on a PC (another account, or a Linux setup that can't decrypt them), Settings says "Keys not
+  set on this PC" instead of failing (A107).
 - KittyCast's companion now has the same version number as the plugin (A99).
 - **Fewer pop-ups from chat:** invite and code prompts wait until combat or a duty is over, each
   person can open at most one every 30 seconds, and you can turn them off for tells or group chats
