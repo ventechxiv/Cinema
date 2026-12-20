@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20), with
-  Rejoin and Forget buttons (A101, A102).
+- **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20). Each shows
+  whether it's live now and how many are watching, with Rejoin, Notify and Forget buttons (A101–A104).
 - If a host made a new room code, the join error now offers **Remove this room**.
 - Hosts: saved rooms ask your KittyCast whether you're live. Host from this PC handles it by itself; if
   you run your own server, add the `/cinema/status` route (see SELF_HOSTING.md) (A103).

@@ -71,11 +71,21 @@ Privacy is a requirement, not an option.
 - Media goes through the server (SFU), so other participants don't get your IP address from KittyCast;
   the server operator does. Cinema does not record; viewers could still record their own screen.
 
-## Community tab: saved rooms (A102–A104)
+## Community tab: saved rooms (A102–A105)
 
 - **What is saved, on your PC only:** each room you joined with a room code (the code itself, the room
   name, the host's display name as last seen, when you last joined, and whether you asked to be
-  notified). At most 20 rooms, in KittyCast's settings file. Nothing about saved rooms is sent anywhere.
+  notified). At most 20 rooms, in KittyCast's settings file. Nothing about saved rooms is sent anywhere
+  except the status question below.
+- **Live status:** while you are logged in, KittyCast asks each saved room's host server about once a
+  minute whether the room is live (`POST https://<host>/cinema/status` with the room name and the
+  room's password from the code; less often when a host doesn't answer, up to every 15 minutes). The
+  answer is only "live or not" and how many are watching. This shows the host's server **your IP
+  address** and that you are still interested in their room, each time it asks. No name, character or
+  other data is sent with it.
+- **Turning it off:** press **Forget** on a room to remove it and stop asking its host. There is no
+  question while you're logged out, and none for a host whose KittyCast is too old to answer (until
+  KittyCast reloads).
 - **Hosts:** your companion answers these questions only while KittyCast runs, only with the room's
   password, and never with who is watching.
 

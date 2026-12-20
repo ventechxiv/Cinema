@@ -16,6 +16,7 @@
 |---|---|
 | `POST /cinema/join` (Caddy → companion on 127.0.0.1:7884) | Body ≤ 2 KB (sized or chunked), 5 s per request, 8 KB headers; 128-bit room password compared in constant time; per-client limits (10 requests and 5 wrong passwords a minute, 300 a minute in all); mints a watch-only 12 h token under a fresh random identity. |
 | `POST /cinema/status` (same port, A103) | Same body checks and timeout; same constant-time password check; its own per-client limit (30 a minute, 5 wrong passwords a minute, 1200 a minute in all) so status polling never uses up join attempts. Answers only `{live, viewers}`; a wrong password gets 403 with an empty `{}` body. |
+| Saved-room polling (plugin, A104) | Same hardened client as joins: no redirects (the password goes only to the address in the code), 64 KB answer cap, the IP-certificate check; once a minute per room at most, 20 rooms, backoff to 15 minutes; off the draw thread. |
 
 ## Future phases
 

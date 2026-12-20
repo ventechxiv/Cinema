@@ -41,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ScreenService screens;
     private readonly InviteService invites;
     private readonly ICondition condition;
+    private readonly Community.LiveNowPoller poller;                        // A104
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
         IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu, ICondition condition)
@@ -83,6 +84,8 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(whatsNew);
         whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
         invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config, condition);
+        poller = new Community.LiveNowPoller(m => log.Warning(m)); // A104
+        main.Poller = poller;
         overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
         // A90: the corner screen hides with the game's UI, like Cinema's other windows.
         windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));
@@ -288,11 +291,26 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "World screens failed.");
         }
         invites.Draw();
+        try
+        {
+            UpdateLiveNow();
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Live-now update failed.");
+        }
         // Hidden UI / group pose: screens and the capture indicator only.
         if (!gameGui.GameUiHidden && !clientState.IsGPosing) windows.Draw();
         overlays.Draw();
     }
 
+
+    /// <summary>A104: tells the poller whether we're logged in.</summary>
+    private void UpdateLiveNow()
+    {
+        poller.LoggedIn = clientState.IsLoggedIn;
+        while (poller.WentLive.TryDequeue(out _)) { } // A105 adds notifications
+    }
 
     private void OnCommand(string command, string args)
     {
@@ -330,6 +348,7 @@ public sealed class Plugin : IDalamudPlugin
         commands.RemoveHandler(OldCommand);
         invites.Dispose();
         pi.UiBuilder.Draw -= OnDraw;
+        poller.Dispose();
         pi.UiBuilder.OpenMainUi -= ToggleMain;
         pi.UiBuilder.OpenConfigUi -= ToggleMain;
         live.StopLive();

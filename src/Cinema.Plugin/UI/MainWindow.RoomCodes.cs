@@ -16,20 +16,8 @@ namespace Cinema.Plugin.UI;
 /// </summary>
 internal sealed partial class MainWindow
 {
-    /// <summary>A83: also accepts an IP-address certificate that Wine's check refuses by name only.
-    /// A86: never follows a redirect (the password and name go only to the address in the code) and
-    /// reads at most 64 KB of answer.</summary>
-    private static readonly HttpClient JoinHttp = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        ServerCertificateCustomValidationCallback = (request, cert, _, errors) =>
-        {
-            var ok = IpCertificate.Accept(request.RequestUri?.Host ?? "", cert, errors);
-            if (errors != System.Net.Security.SslPolicyErrors.None)
-                DiagnosticLog?.Invoke($"Room code join: the certificate check reported {errors}; {(ok ? "accepted: it is valid for this IP address" : "refused")}.");
-            return ok;
-        },
-    }) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024 };
+    /// <summary>A83/A86: see <see cref="SafeHttp"/>.</summary>
+    private static readonly HttpClient JoinHttp = SafeHttp.Create(TimeSpan.FromSeconds(15), "Room code join", m => DiagnosticLog?.Invoke(m));
 
     /// <summary>Set by the plugin: writes to Dalamud's log.</summary>
     internal static Action<string>? DiagnosticLog;
@@ -116,6 +104,7 @@ internal sealed partial class MainWindow
                 // A102: the host let us in with this code: save (or refresh) the room on the Community tab.
                 SavedRooms.Remember(config.SavedRooms, joinedCode, DateTime.UtcNow);
                 save();
+                savedRoomsChanged = true;
                 watchingRoomCode = joinedCode;
                 staleRoomCode = null;
             }

@@ -598,6 +598,7 @@ internal sealed partial class MainWindow
             // A102: the host made a new room code, so this saved room can't be joined any more.
             Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, stale);
             save();
+            savedRoomsChanged = true;
             staleRoomCode = null;
             watchMessage = "Removed from My rooms. Ask the host for the new room code.";
         }
