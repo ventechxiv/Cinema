@@ -97,15 +97,14 @@ internal sealed partial class MainWindow
         config.LiveServerUrl = "ws://127.0.0.1:7880";
         config.LiveInviteUrl = $"wss://{server.Domain}.duckdns.org";
         // No copy of the keys in the settings file: they are read from the server's folder when needed.
-        config.LiveApiKey = "";
-        config.LiveApiSecret = "";
+        config.ClearOwnServerKeys();
         save();
         return null;
     }
 
     /// <summary>A92: own-server settings are stored (address, keys, invite address or "this PC's server").</summary>
     private bool HasOwnServerSettings => config.LiveServerUrl.Length > 0 || config.LiveApiKey.Length > 0
-        || config.LiveApiSecret.Length > 0 || config.LiveInviteUrl.Length > 0 || config.LiveUseThisPc;
+        || config.LiveApiSecret.Length > 0 || config.LiveInviteUrl.Length > 0 || config.LiveUseThisPc || config.OwnServerKeysUnreadable();
 
     /// <summary>A92: clears everything entered for your own server in one go (Host from this PC is untouched).</summary>
     private void DrawForgetOwnServer()
@@ -114,8 +113,7 @@ internal sealed partial class MainWindow
         if (ImGui.SmallButton("Forget my own server##liveForget"))
         {
             config.LiveServerUrl = "";
-            config.LiveApiKey = "";
-            config.LiveApiSecret = "";
+            config.ClearOwnServerKeys();
             config.LiveInviteUrl = "";
             config.LiveUseThisPc = false;
             save();
@@ -672,6 +670,13 @@ internal sealed partial class MainWindow
             }
             else
             {
+                if (config.OwnServerKeysUnreadable())
+                {
+                    // A98: encrypted for another Windows user or PC.
+                    ImGui.PushTextWrapPos(0);
+                    ImGui.TextColored(Theme.Warn, "The saved API key and secret can't be read on this PC or Windows account, so they count as not set. Enter them again.");
+                    ImGui.PopTextWrapPos();
+                }
                 var key = config.LiveApiKey;
                 ImGui.SetNextItemWidth(200);
                 if (ImGui.InputText("API key##liveKey", ref key, 128)) config.LiveApiKey = key.Trim();

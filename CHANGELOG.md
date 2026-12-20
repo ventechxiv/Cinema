@@ -13,6 +13,7 @@
   once more so they're downloaded and checked again (A96).
 - **Right-click invites say "Guest":** no character name is sent unless you turn on "Use the player's
   first name in right-click invites" in Settings (A97).
+- Your own server's keys are now stored encrypted for your Windows account (A98).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 

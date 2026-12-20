@@ -2,6 +2,8 @@ using Cinema.Shared.Audio;
 using Cinema.Shared.Broadcast;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Screens;
+using System.Security.Cryptography;
+using Cinema.Shared.Settings;
 using Dalamud.Configuration;
 
 namespace Cinema.Plugin;
@@ -33,7 +35,39 @@ public sealed class Configuration : IPluginConfiguration
 {
     public const int MaxStoredRegions = 64;
 
-    public int Version { get; set; } = 2;
+    /// <summary>3 (A98): own-server keys are stored encrypted.</summary>
+    public const int CurrentVersion = 3;
+
+    public int Version { get; set; } = CurrentVersion;
+
+    private static readonly byte[] SecretEntropy = "KittyCast.Configuration.Secrets.v1"u8.ToArray();
+    private static byte[] Protect(byte[] data) => ProtectedData.Protect(data, SecretEntropy, DataProtectionScope.CurrentUser);
+    private static byte[] Unprotect(byte[] data) => ProtectedData.Unprotect(data, SecretEntropy, DataProtectionScope.CurrentUser);
+    private readonly SecretText apiKey = new(Protect, Unprotect);
+    private readonly SecretText apiSecret = new(Protect, Unprotect);
+    private string storedKey = "", storedSecret = "";
+
+    /// <summary>
+    /// A98: call once after loading. Decrypts the stored keys, or migrates plain-text keys from an older file.
+    /// True when the config must be saved now (migration or version bump), so no plain text stays on disk.
+    /// </summary>
+    public bool LoadSecrets()
+    {
+        var migrated = apiKey.Load(apiKey.Plain, storedKey) | apiSecret.Load(apiSecret.Plain, storedSecret);
+        if (Version >= CurrentVersion && !migrated) return false;
+        Version = CurrentVersion;
+        return true;
+    }
+
+    /// <summary>A98: true when stored keys could not be decrypted (made by another Windows user or PC).</summary>
+    public bool OwnServerKeysUnreadable() => apiKey.Unreadable || apiSecret.Unreadable;
+
+    /// <summary>A98: forgets the keys, including ones that could not be decrypted.</summary>
+    public void ClearOwnServerKeys()
+    {
+        apiKey.Clear();
+        apiSecret.Clear();
+    }
 
     // Capture
     public bool ShowCursor { get; set; }
@@ -64,9 +98,19 @@ public sealed class Configuration : IPluginConfiguration
 
     // Streaming (Phase 4). No server is built in: the user enters their own.
     public string LiveServerUrl { get; set; } = "";
-    /// <summary>Development keys of the user's own test server (Phase 4 only; Phase 5 replaces them with server-issued tokens).</summary>
-    public string LiveApiKey { get; set; } = "";
-    public string LiveApiSecret { get; set; } = "";
+    /// <summary>
+    /// Keys of the user's own server. A98: kept in plain text in memory only; the settings file holds them
+    /// encrypted for this Windows user (<see cref="LiveApiKeyProtected"/>). Older files had them here in plain
+    /// text: they are still read once, then migrated (see <see cref="LoadSecrets"/>), and never written again.
+    /// </summary>
+    public string LiveApiKey { get => apiKey.Plain; set => apiKey.Plain = value ?? ""; }
+    public string LiveApiSecret { get => apiSecret.Plain; set => apiSecret.Plain = value ?? ""; }
+    public bool ShouldSerializeLiveApiKey() => false;
+    public bool ShouldSerializeLiveApiSecret() => false;
+    /// <summary>A98: the key, encrypted with Windows DPAPI for this Windows user (base64).</summary>
+    public string LiveApiKeyProtected { get => apiKey.Stored; set => storedKey = value ?? ""; }
+    /// <summary>A98: the secret, encrypted with Windows DPAPI for this Windows user (base64).</summary>
+    public string LiveApiSecretProtected { get => apiSecret.Stored; set => storedSecret = value ?? ""; }
     /// <summary>Use the server set up on this PC by tools/hosting: its keys are read from its private folder each time, never copied here.</summary>
     public bool LiveUseThisPc { get; set; }
     public string LiveRoom { get; set; } = "";

@@ -51,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         this.gameGui = gameGui;
         this.clientState = clientState;
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
+        if (config.LoadSecrets()) pi.SavePluginConfig(config); // A98: plain-text keys from older versions are encrypted now
 
         var pluginDir = pi.AssemblyLocation.DirectoryName ?? throw new InvalidOperationException("No plugin directory.");
         companion = new CompanionClient(pluginDir, log);

@@ -58,9 +58,12 @@ Privacy is a requirement, not an option.
   the viewer list. The world name is only used for the `/tell` line on the host's clipboard and is
   never sent.
 - Watching only receives: nothing from your PC is sent to the room.
-- Test-server keys you enter are stored **unencrypted** in KittyCast's settings file, and anyone with
-  them can control that server. Only use keys of a test server you run yourself. Phase 5 removes the
-  need for them.
+- Keys of your own server that you enter in Settings are stored **encrypted** in KittyCast's settings
+  file with Windows' data protection (DPAPI) for your Windows account (A98): another Windows account or
+  PC can't read them, and KittyCast then treats them as not set. They are in plain text only in memory
+  while the game runs, so a program running as you could still get them. Keys from older versions are
+  encrypted the first time this version loads. Host from this PC needs no keys here (it keeps its own
+  in its folder).
 - Invites (M3) contain a watch-only pass for one room and the server's address, never the server keys.
   Treat an invite like a ticket: whoever has it can watch until it expires. Joining with an invite
   connects you to the server named in it, whose operator (the host) sees your IP address; only join
