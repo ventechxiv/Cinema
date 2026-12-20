@@ -54,8 +54,42 @@ internal sealed class HostEngine : IAsyncDisposable
 
     public bool IsPrepared => HostPlan.Programs.All(IsInstalled) && ReadKeys() is not null;
 
-    private bool IsInstalled(HostProgram p) =>
-        File.Exists(ExePath(p)) && File.Exists(MarkerPath(p)) && File.ReadAllText(MarkerPath(p)).Trim() == p.Sha256;
+    private bool IsInstalled(HostProgram p) => File.Exists(ExePath(p)) && RecordedExeHash(p) is not null;
+
+    /// <summary>A96: the hash recorded at install; null for a missing or old (zip-only) marker.</summary>
+    private string? RecordedExeHash(HostProgram p)
+    {
+        try
+        {
+            return File.Exists(MarkerPath(p)) ? HostPlan.ParseInstallMarker(p, File.ReadAllText(MarkerPath(p))) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A96: true when the program on disk is still the one installed; otherwise it counts as not installed.</summary>
+    private bool ExeUnchanged(HostProgram p)
+    {
+        var expected = RecordedExeHash(p);
+        bool ok;
+        try
+        {
+            using var exe = File.OpenRead(ExePath(p));
+            ok = expected is not null && HostPlan.MatchesSha256(exe, expected);
+        }
+        catch (IOException)
+        {
+            ok = false;
+        }
+        if (!ok)
+        {
+            Log.Warn($"Hosting: {p.ExeName} does not match the copy that was installed; it must be set up again.");
+            try { File.Delete(MarkerPath(p)); } catch (IOException) { }
+        }
+        return ok;
+    }
 
     /// <summary>This PC's server keys, or null before Prepare.</summary>
     public (string Key, string Secret)? ReadKeys()
@@ -165,7 +199,10 @@ internal sealed class HostEngine : IAsyncDisposable
                     ?? throw new InvalidDataException($"{p.Name} download has no {p.ExeName}.");
                 entry.ExtractToFile(ExePath(p), overwrite: true);
             }
-            await File.WriteAllTextAsync(MarkerPath(p), p.Sha256, ct);
+            string exeHash;
+            await using (var exe = File.OpenRead(ExePath(p)))
+                exeHash = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(exe, ct));
+            await File.WriteAllTextAsync(MarkerPath(p), HostPlan.InstallMarker(p, exeHash), ct);
             Log.Info($"Hosting: installed {p.Name} {p.Version} (checksum matched).");
         }
         finally
@@ -264,6 +301,12 @@ internal sealed class HostEngine : IAsyncDisposable
         {
             if (state is HostState.Running) { Report(); return; }
             if (!IsPrepared) { Set(HostState.Failed, "Set up hosting first."); return; }
+            if (!HostPlan.Programs.All(ExeUnchanged))
+            {
+                firewallKnown = null;
+                Set(HostState.Failed, "A server program changed on disk since it was installed, so it was not started. Reinstall needed: press Set up again.");
+                return;
+            }
             var keys = ReadKeys()!.Value;
             Set(HostState.Starting, "Asking the router for this connection's internet address…");
 

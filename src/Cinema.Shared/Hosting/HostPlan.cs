@@ -168,6 +168,29 @@ public static class HostPlan
             """.Replace("\r\n", "\n");
     }
 
+    /// <summary>
+    /// A96: the install marker next to each program: "zip &lt;sha256&gt;" (the checked download) and
+    /// "exe &lt;sha256&gt;" (the extracted program, re-checked before every start).
+    /// </summary>
+    public static string InstallMarker(HostProgram p, string exeSha256) =>
+        $"zip {p.Sha256}\nexe {exeSha256.ToLowerInvariant()}\n";
+
+    /// <summary>The program's recorded hash from its install marker, or null when the marker is missing, old
+    /// (zip hash only, before A96) or for another download, so the program counts as not installed.</summary>
+    public static string? ParseInstallMarker(HostProgram p, string? text)
+    {
+        if (text is null) return null;
+        string? zip = null, exe = null;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("zip ", StringComparison.Ordinal)) zip = line[4..].Trim();
+            else if (line.StartsWith("exe ", StringComparison.Ordinal)) exe = line[4..].Trim();
+        }
+        if (zip is null || exe is null || !string.Equals(zip, p.Sha256, StringComparison.OrdinalIgnoreCase)) return null;
+        return exe.Length == 64 && exe.All(Uri.IsHexDigit) ? exe.ToLowerInvariant() : null;
+    }
+
     public static bool MatchesSha256(Stream data, string expectedHex) =>
         Convert.ToHexStringLower(SHA256.HashData(data)) == expectedHex.ToLowerInvariant();
 }

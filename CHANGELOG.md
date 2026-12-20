@@ -9,6 +9,8 @@
   another device or program, hosting stops and tells you which, instead of taking it over (A94).
 - **Stop works straight away:** stopping while hosting is still starting no longer waits for it to
   finish (A95).
+- The server programs are checked again before every start. After this update, press **Set up**
+  once more so they're downloaded and checked again (A96).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 
