@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A **Community** tab replaces the placeholder; its room lists follow (A101).
+- The Radio placeholder tab is gone; the Home tab says what's coming instead.
 - **Router ports close themselves:** when you host from your PC, the router ports now expire after an
   hour unless KittyCast renews them, so a crash or power cut can't leave them open. Ports left over
   from an earlier session are cleaned up when you start (A93).

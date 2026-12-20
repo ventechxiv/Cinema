@@ -66,8 +66,7 @@ internal sealed partial class MainWindow : Window
         showWatchTab = false;
         if (ImGui.BeginTabItem("Watch", watchFlags)) { DrawWatch(); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Screens")) { DrawScreens(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Radio")) { Planned("Radio", 7, "Audio-only broadcasting for music sessions, DJ sets and podcasts, with visualizers."); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Community")) { Planned("Community", 5, "Rooms, invitations, moderators and access permissions. Free Company integration will be optional."); ImGui.EndTabItem(); }
+        if (ImGui.BeginTabItem("Community")) { DrawCommunity(); ImGui.EndTabItem(); } // A101
         if (ImGui.BeginTabItem("Settings")) { DrawSettings(); ImGui.EndTabItem(); }
         ImGui.EndTabBar();
         DrawConsentModal();
@@ -118,15 +117,10 @@ internal sealed partial class MainWindow : Window
             DrawPeople(watchStatus.Broadcaster is { } host ? $"Watching {SafeLabel(host)} with you" : "In the room", watchStatus.ViewerNames ?? [], watchStatus.ViewerNames?.Count ?? 0, watchStatus.Broadcaster);
         ImGui.Spacing();
         ImGui.Separator();
-        ImGui.TextColored(Theme.Muted, "Room lists, invitations and events arrive with Phase 5. For now: Broadcast → Go live, and the Watch tab.");
-    }
-
-    private static void Planned(string name, int phase, string description)
-    {
-        ImGui.Spacing();
-        ImGui.TextColored(Theme.Muted, $"{name} is not available yet (planned for Phase {phase}).");
-        ImGui.Spacing();
-        ImGui.TextWrapped(description);
+        ImGui.PushTextWrapPos(0);
+        // A101: what is planned (see the roadmap).
+        ImGui.TextColored(Theme.Muted, "Coming later: Radio (audio-only broadcasts for music and DJ sets). See ROADMAP.md on the plugin's page.");
+        ImGui.PopTextWrapPos();
     }
 
     // ---------------- Broadcast ----------------

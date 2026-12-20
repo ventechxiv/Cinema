@@ -140,7 +140,11 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 
 ## Phase 6 — Spatial audio · *Not started*
 ## Phase 7 — Theater, Radio, Mini Player, Lounge · *Not started*
-## Phase 8 — Community and quality of life · *Not started*
+## Phase 8 — Community and quality of life · *In development (Community tab Part 1 built 2026-12-20)*
+
+| Item | Status |
+|---|---|
+| Community tab replaces the placeholder (A101) | Built. In game: pending |
 ## Phase 9 — Optimisation and reliability · *Not started*
 
 Carried over: D3D debug-layer run with 50 zone changes and screens placed (Phase 3); uncapped frame-time measurements (Phases 1–3).
