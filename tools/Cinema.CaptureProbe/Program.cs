@@ -93,6 +93,14 @@ unsafe
             Write(new HostAllowFirewall());
             Check(ReadUntil(m => m is HostStatus { FirewallReady: true }, 180000) is not null, "firewall rules added after one permission prompt");
         }
+        // A95: Stop interrupts a start in progress and it ends in Ready, not Starting.
+        Write(new HostStart());
+        Check(ReadUntil(m => m is HostStatus { State: HostState.Starting }, 30000) is not null, "hosting starts");
+        var stopWatch = System.Diagnostics.Stopwatch.StartNew();
+        Write(new HostStop());
+        var interrupted = ReadUntil(m => m is HostStatus { State: HostState.Ready or HostState.Failed or HostState.Running }, 20000) as HostStatus;
+        Check(interrupted?.State == HostState.Ready && stopWatch.ElapsedMilliseconds < 15000,
+            $"Stop during Start ends in Ready within {stopWatch.ElapsedMilliseconds} ms ({interrupted?.State})");
         Write(new HostStart());
         var running = ReadUntil(m => m is HostStatus { State: HostState.Running or HostState.Failed }, 180000) as HostStatus;
         Check(running?.State == HostState.Running, $"hosting runs: router ports open, certificate valid for the public address ({running?.Detail})");

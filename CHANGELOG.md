@@ -7,6 +7,8 @@
   from an earlier session are cleaned up when you start (A93).
 - **Your own port forwards are safe:** if your router already sends one of KittyCast's ports to
   another device or program, hosting stops and tells you which, instead of taking it over (A94).
+- **Stop works straight away:** stopping while hosting is still starting no longer waits for it to
+  finish (A95).
 
 ## 0.1.0.18 — testing build (2026-12-15)
 

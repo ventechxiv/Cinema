@@ -28,7 +28,7 @@ internal sealed class HostEngine : IAsyncDisposable
 
     private readonly string baseDir;
     private readonly Action<HostStatus> report;
-    private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly StartStopGate gate = new(); // A95: Stop can interrupt Start
     private HostState state = HostState.NotSetUp;
     private string? detail;
     private string? publicUrl;
@@ -247,9 +247,19 @@ internal sealed class HostEngine : IAsyncDisposable
 
     // ---------------- Start / stop ----------------
 
-    public async Task StartAsync(CancellationToken ct)
+    public async Task StartAsync(CancellationToken companion)
     {
-        await gate.WaitAsync(ct);
+        var run = gate.BeginStart(companion);
+        var ct = run.Token;
+        try
+        {
+            await gate.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            gate.EndStart(run); // stopped before it began
+            return;
+        }
         try
         {
             if (state is HostState.Running) { Report(); return; }
@@ -319,20 +329,30 @@ internal sealed class HostEngine : IAsyncDisposable
             Set(HostState.Running, "Hosting.", HostPlan.PublicUrl(ip!));
             Log.Info("Hosting: running.");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // A95: Stop (or the companion closing) interrupted the start: clean up and end in Ready, not Starting.
+            Log.Info("Hosting: start cancelled; cleaning up.");
+            await StopCoreAsync();
+            Set(HostState.Ready, "Not hosting.");
+        }
+        catch (Exception ex)
+        {
+            // Includes timeouts (TaskCanceledException without a cancel request).
             Log.Error("Hosting: start failed", ex);
             await StopCoreAsync();
             Set(HostState.Failed, ex.Message);
         }
         finally
         {
+            gate.EndStart(run);
             gate.Release();
         }
     }
 
     public async Task StopAsync()
     {
+        gate.CancelStart(); // A95: a start in progress gives up the gate at its next await
         await gate.WaitAsync();
         try
         {
