@@ -549,6 +549,7 @@ the Radio Part 1 checklist below.
 14. A119: tick **Microphone** before a capture and turn it on during one: both dialogs say it is sent to everyone
     in the room while you're live and stays on this PC when you're not. Turned on while live, the dialog also
     warns that the room hears you at once. The join prompt says joining sends no picture or sound.
+15. A120: Settings, Advanced, "Your own server" says the keys are stored encrypted.
 
 ## In-game checklist (Radio Part 1, AUDIT A108–A114) — pending
 

@@ -559,8 +559,10 @@ internal sealed partial class MainWindow
             ImGui.TextColored(Theme.Muted, "The address guests connect to, if it differs from yours (e.g. your wss:// name when the server runs on this PC).");
             if (!config.LiveUseThisPc)
             {
-                ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a test server you run yourself.");
-                ImGui.TextColored(Theme.Muted, "They are stored unencrypted in KittyCast's settings file. Later versions will not need them.");
+                ImGui.TextColored(Theme.Warn, "Whoever has these keys can control that server. Only use keys of a server you run yourself.");
+                // A120: encrypted since A98. The "not saved" case has its own warning above.
+                if (!config.OwnServerKeysNotStored())
+                    ImGui.TextColored(Theme.Muted, "They are stored encrypted for your Windows account. On Linux (Wine) that encryption is weaker.");
             }
 
             // A92: a developer shortcut, folded away so players don't pick it by accident.
