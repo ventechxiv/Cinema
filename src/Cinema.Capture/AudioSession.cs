@@ -65,6 +65,7 @@ internal sealed class AudioSession : IAsyncDisposable
             current = options;
             mixer.SetGain(MixerInput.Source, options.Volume, options.Muted);
             mixer.SetGain(MixerInput.Mic, options.MicVolume, options.MicMuted);
+            mixer.SetTalkOver(options.TalkOver, options.TalkOverDepthDb); // A109
             SetMicNoiseSuppression(options.MicEnabled && options.MicNoiseSuppression);
 
             var wantedSource = (options.Mode, options.Mode == AudioCaptureMode.Application ? options.ProcessId : 0);

@@ -26,6 +26,21 @@ public sealed class AudioMixer
 
     private readonly object gate = new();
     private readonly Input[] inputs = [new(), new()];
+    private readonly float[][] scratch = [new float[AudioLimits.FrameSamples], new float[AudioLimits.FrameSamples]];
+    private readonly Ducker ducker = new(); // A109
+
+    /// <summary>A109: "Talk-over": the source goes down by <paramref name="depthDb"/> while the microphone is heard.</summary>
+    public void SetTalkOver(bool enabled, float depthDb)
+    {
+        lock (gate)
+        {
+            ducker.Enabled = enabled;
+            ducker.DepthDb = depthDb;
+        }
+    }
+
+    /// <summary>A109: the gain talk-over applies to the source right now (1 = not ducked).</summary>
+    public float TalkOverGain { get { lock (gate) return ducker.Gain; } }
     private double mixPeak, mixSumSq;
     private long mixCount;
     private long framesMixed, underruns, resyncs, clipped;
@@ -96,8 +111,11 @@ public sealed class AudioMixer
         output.Clear();
         lock (gate)
         {
-            foreach (var i in inputs)
+            for (var n = 0; n < inputs.Length; n++)
             {
+                var i = inputs[n];
+                var buffer = scratch[n].AsSpan();
+                buffer.Clear();
                 if (!i.Enabled) continue;
                 if (!i.Primed)
                 {
@@ -105,13 +123,18 @@ public sealed class AudioMixer
                     i.Primed = true;
                 }
                 var available = Math.Min(i.Count, output.Length);
-                i.ReadAdd(output[..available]);
+                i.ReadAdd(buffer[..available]);
                 if (available < output.Length)
                 {
                     underruns++;
                     i.Primed = false;
                 }
             }
+            // A109: talk-over follows the microphone's level in this frame; the gain moves smoothly across it.
+            var before = ducker.Gain;
+            var after = ducker.Next(inputs[(int)MixerInput.Mic].Enabled ? RmsDb(scratch[(int)MixerInput.Mic]) : AudioLimits.FloorDb);
+            if (before != 1f || after != 1f) Ducker.Ramp(scratch[(int)MixerInput.Source], before, after);
+            for (var s = 0; s < output.Length; s++) output[s] = scratch[0][s] + scratch[1][s];
 
             double peak = 0, sumSq = 0;
             for (var s = 0; s < output.Length; s++)
@@ -129,6 +152,13 @@ public sealed class AudioMixer
             mixCount += output.Length;
             framesMixed++;
         }
+    }
+
+    private static float RmsDb(float[] frame)
+    {
+        double sum = 0;
+        foreach (var v in frame) sum += v * v;
+        return AudioLimits.ToDb(Math.Sqrt(sum / frame.Length));
     }
 
     /// <summary>Levels since the previous call, then resets them.</summary>

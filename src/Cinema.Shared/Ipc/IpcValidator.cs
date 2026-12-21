@@ -90,6 +90,7 @@ public static class IpcValidator
         if (a.Mode == AudioCaptureMode.Application ? a.ProcessId <= 0 : a.ProcessId != 0) return "audioProcess";
         if (!IsVolume(a.Volume) || !IsVolume(a.MicVolume)) return "audioVolume";
         if (a.MicDeviceId is not null && !IsDeviceId(a.MicDeviceId)) return "micDevice";
+        if (!float.IsFinite(a.TalkOverDepthDb) || a.TalkOverDepthDb is < Ducker.MinDepthDb or > Ducker.MaxDepthDb) return "talkOver";
         return null;
     }
 

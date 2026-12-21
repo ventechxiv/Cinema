@@ -2,7 +2,7 @@ using Cinema.Shared.Audio;
 
 namespace Cinema.Tests;
 
-/// <summary>A108: Radio presets, capacity hint and signal measurements.</summary>
+/// <summary>A108/A109: Radio presets, capacity hint, signal measurements and Talk-over ducking.</summary>
 public class RadioAudioTests
 {
     [Theory]
@@ -55,6 +55,92 @@ public class RadioAudioTests
         Assert.Equal(700, SignalStats.FindOnset(d, 2, 0, 0.1, 0, 2000));
         Assert.Equal(-1, SignalStats.FindOnset(d, 2, 1, 0.1, 0, 2000));
         Assert.Equal(-1, SignalStats.FindOnset(d, 2, 0, 0.1, 701, 2000));
+    }
+
+    [Fact]
+    public void Ducking_goes_down_by_the_depth_while_talking_and_back_after()
+    {
+        var d = new Ducker { Enabled = true, DepthDb = 12 };
+        for (var i = 0; i < 50; i++) d.Next(-20);           // 500 ms of talking
+        Assert.Equal(-12, 20 * Math.Log10(d.Gain), 0.2);
+        for (var i = 0; i < 20; i++) d.Next(-90);           // 200 ms pause: inside the hold
+        Assert.Equal(-12, 20 * Math.Log10(d.Gain), 0.2);
+        for (var i = 0; i < 500; i++) d.Next(-90);          // 5 s quiet
+        Assert.Equal(1, d.Gain, 3);
+    }
+
+    [Fact]
+    public void Ducking_is_smooth_no_jumps()
+    {
+        var d = new Ducker { Enabled = true, DepthDb = 18 };
+        var last = d.Gain;
+        for (var i = 0; i < 400; i++)
+        {
+            var g = d.Next(i < 100 ? -10 : -90);
+            Assert.True(Math.Abs(20 * Math.Log10(g) - 20 * Math.Log10(last)) < 3.5, $"step {i}: {last} → {g}");
+            last = g;
+        }
+    }
+
+    [Fact]
+    public void Attack_takes_about_60_ms_and_release_about_half_a_second()
+    {
+        var d = new Ducker { Enabled = true, DepthDb = 12 };
+        var target = (float)Math.Pow(10, -12 / 20.0);
+        var frames = 0;
+        while (d.Gain > 1 - (1 - target) * 0.63f) { d.Next(-20); frames++; }
+        Assert.InRange(frames * 10, 40, 80);  // one time constant
+        for (var i = 0; i < 100; i++) d.Next(-20);
+        var up = 0;
+        while (d.Gain < target + (1 - target) * 0.63f) { d.Next(-90); up++; }
+        Assert.InRange(up * 10, 300 + 400, 300 + 600); // hold, then one time constant
+    }
+
+    [Fact]
+    public void Depth_is_clamped_and_off_means_no_ducking()
+    {
+        Assert.Equal(6, new Ducker { DepthDb = 1 }.DepthDb);
+        Assert.Equal(18, new Ducker { DepthDb = 40 }.DepthDb);
+        var off = new Ducker { Enabled = false };
+        for (var i = 0; i < 50; i++) off.Next(-10);
+        Assert.Equal(1, off.Gain);
+    }
+
+    [Fact]
+    public void Ramp_moves_the_gain_across_the_frame()
+    {
+        var f = Enumerable.Repeat(1f, AudioLimits.FrameSamples).ToArray();
+        Ducker.Ramp(f, 1f, 0.5f);
+        Assert.Equal(0.5f, f[^1], 3);
+        Assert.True(f[0] > 0.99f);
+    }
+
+    [Fact]
+    public void Mixer_ducks_the_source_while_the_mic_is_heard_and_never_otherwise()
+    {
+        static float RunDb(bool talkOver, bool micTalking)
+        {
+            var mixer = new AudioMixer();
+            mixer.SetEnabled(MixerInput.Source, true);
+            mixer.SetEnabled(MixerInput.Mic, true);
+            mixer.SetTalkOver(talkOver, 12f);
+            var frame = new float[AudioLimits.FrameSamples];
+            var source = Enumerable.Repeat(0.25f, AudioLimits.FrameSamples).ToArray();
+            var mic = Enumerable.Repeat(micTalking ? 0.1f : 0f, AudioLimits.FrameSamples).ToArray();
+            for (var i = 0; i < 4; i++) { mixer.Write(MixerInput.Source, source); mixer.Write(MixerInput.Mic, mic); }
+            for (var i = 0; i < 100; i++)
+            {
+                mixer.Write(MixerInput.Source, source);
+                mixer.Write(MixerInput.Mic, mic);
+                mixer.MixNext(frame);
+            }
+            // The mix is source*gain + mic: take the mic out to read the source's gain.
+            var sourcePart = frame[^1] - mic[^1];
+            return 20f * MathF.Log10(sourcePart / 0.25f);
+        }
+        Assert.Equal(-12f, RunDb(talkOver: true, micTalking: true), 0.5f);
+        Assert.Equal(0f, RunDb(talkOver: true, micTalking: false), 0.05f);
+        Assert.Equal(0f, RunDb(talkOver: false, micTalking: true), 0.05f);
     }
 
     [Fact]
