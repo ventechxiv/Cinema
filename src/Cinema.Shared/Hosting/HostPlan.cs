@@ -108,6 +108,14 @@ public static class HostPlan
     public static bool IsSecret(string? secret) =>
         secret is { Length: >= 32 and <= 128 } && secret.All(char.IsAsciiLetterOrDigit);
 
+    /// <summary>
+    /// A126: the only "find your own address" (STUN) server given to people who join: their own PC, where nothing answers.
+    /// Left out, LiveKit names Twilio's and Google's, which then see every guest's IP address. Guests don't need the lookup:
+    /// this server is public and sees their address when they connect. Never use this server's own media port here:
+    /// clients take everything from a STUN server's address for lookup replies and drop the media (UDP then fails).
+    /// </summary>
+    public const string NoLookupStunServer = "127.0.0.1:9";
+
     /// <summary>LiveKit's config: local signalling only, media on the forwarded ports, the public IP advertised.</summary>
     public static string LiveKitYaml(string key, string secret, IPAddress publicIp)
     {
@@ -122,6 +130,7 @@ public static class HostPlan
         sb.Append("  use_external_ip: false\n");
         sb.Append(CultureInfo.InvariantCulture, $"  node_ip: {publicIp}\n");
         sb.Append("  enable_loopback_candidate: true\n");
+        sb.Append("  stun_servers:\n    - " + NoLookupStunServer + "\n");
         // Inline keys: LiveKit refuses a key_file whose Unix permissions it cannot confirm (every file on Windows).
         sb.Append(CultureInfo.InvariantCulture, $"keys:\n  {key}: {secret}\n");
         sb.Append("logging:\n  level: info\n");

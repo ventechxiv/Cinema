@@ -55,6 +55,29 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 5. In KittyCast → Settings → Advanced → Your own server: **Use this PC's KittyCast server** (your game connects to
    `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
 
+## Stop guests asking Twilio and Google for their address (A126)
+
+Unless told otherwise, LiveKit tells everyone who joins to ask Twilio's and Google's servers for their own
+internet address, so those companies see your guests' IP addresses. A server with a public address doesn't need it.
+
+- **Host from this PC** and `Start-CinemaServer.ps1` turn it off by themselves.
+- **Already self-hosting with the scripts?** Get the current `tools/hosting` folder and start the server again.
+  You don't need to run `Install-CinemaServer.ps1` again: the start script writes LiveKit's config every time,
+  so an edit to `livekit.yaml` in `%LOCALAPPDATA%\CinemaServer` would be overwritten.
+- **Your own LiveKit config?** Add this inside its `rtc:` section and restart LiveKit:
+
+  ```yaml
+  rtc:
+    stun_servers:
+      - 127.0.0.1:9
+  ```
+
+  `127.0.0.1:9` is each guest's own PC, where nothing answers. Leaving the list empty brings Twilio and
+  Google back. **Don't put your server's own address there:** guests would drop the picture and sound that
+  come from it. Only do this if guests can reach the server's media ports directly (they can when invites
+  already work without a TURN server).
+- **LiveKit `--dev`** has no config file, so it still names them. It is meant for testing only.
+
 ## Room codes (A81)
 
 A room code is one reusable code for a whole group: post it in FC chat or Discord and everyone

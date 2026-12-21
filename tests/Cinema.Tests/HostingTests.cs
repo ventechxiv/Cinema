@@ -58,6 +58,9 @@ public class HostingTests
         Assert.Contains("tcp_port: 7881", yaml);
         Assert.Contains("udp_port: 7882", yaml);
         Assert.Contains("node_ip: 203.0.113.7", yaml);
+        Assert.Contains("rtc:\n", yaml);
+        Assert.Contains("  stun_servers:\n    - 127.0.0.1:9\nkeys:", yaml); // A126: in the rtc block, and the only one
+        Assert.DoesNotContain(HostPlan.MediaUdpPort.ToString(), HostPlan.NoLookupStunServer);
         Assert.Contains("keys:\n  CINEMA0011AABBCC: " + new string('a', 64) + "\n", yaml);
         Assert.Throws<ArgumentException>(() => HostPlan.LiveKitYaml("bad key!", new string('a', 64), Public));
         Assert.Throws<ArgumentException>(() => HostPlan.LiveKitYaml("CINEMA0011AABBCC", "short", Public));

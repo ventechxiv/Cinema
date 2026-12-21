@@ -41,6 +41,8 @@ Write-Output "Router: $($gateway.Router); public IP $publicIp; this PC $($gatewa
 & (Join-Path $PSScriptRoot 'Update-DuckDns.ps1') -ConfigDir $ConfigDir
 
 # LiveKit config for this run: the public IP is advertised to guests; loopback for this PC's own game.
+# stun_servers (A126): guests are told to ask only their own PC for their internet address, where nothing answers.
+# Without it LiveKit sends them to Twilio's and Google's servers. Never put this server's own address there.
 # The keys go inline: LiveKit refuses a key_file whose Unix-style permissions it can't confirm, which on
 # Windows is every file. This file stays in the private folder like the keys file.
 $runtime = Join-Path $ConfigDir 'livekit.yaml'
@@ -54,6 +56,8 @@ rtc:
   use_external_ip: false
   node_ip: $publicIp
   enable_loopback_candidate: true
+  stun_servers:
+    - 127.0.0.1:9
 keys:
   $((Get-Content $keys | Where-Object { $_ -match '^\s*[A-Za-z0-9]+:\s*\S+' } | Select-Object -First 1).Trim())
 logging:

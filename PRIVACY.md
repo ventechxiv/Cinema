@@ -57,9 +57,13 @@ Privacy is a requirement, not an option.
   - with **Host from this PC**: GitHub (to download the two server programs), your router (to open the ports)
     and Let's Encrypt (for the certificate of your public IP address, which is then listed in public
     certificate logs);
-  - public "STUN" servers run by Twilio and Google: LiveKit tells everyone who joins or broadcasts in a room to
-    ask them for their own internet address, which connecting may need. They can see your IP address, not the
-    room, the picture or the sound.
+- Finding your own internet address: a LiveKit server can tell everyone in a room to ask "STUN" servers for it.
+  Those servers see your IP address, not the room, the picture or the sound.
+  - With **Host from this PC**, and with a server started by the `tools/hosting` scripts, no outside company is
+    asked: the only address given is your own PC.
+  - If the host uses an older KittyCast (0.1.0.18 or earlier), older scripts, or a server set up another way
+    without the setting in SELF_HOSTING.md, your PC asks servers run by Twilio and Google. The host's server
+    decides this, not your KittyCast.
 - Others in the room see the display name you set (default "KittyCast user") and a random id made for
   this install. Your character name, world and account are never sent.
 - Right-click **Invite to KittyCast** (A97): by default the guest appears in the room as "Guest", and

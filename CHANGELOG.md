@@ -20,6 +20,8 @@
   encrypted. PRIVACY.md now lists everything KittyCast connects to (A119, A120).
 - The Sound only questions now say "capture" instead of "record", like the screen ones: KittyCast records and saves
   nothing (A125).
+- **More private hosting:** friends who join a room you host from your PC no longer ask Twilio and Google for their
+  internet address. If you run your own server, SELF_HOSTING.md says how to turn that off there too (A126).
 - Host from this PC now also works when you go live with sound only (A118).
 - **Sound only** (on Share): broadcast sound without a picture, for music and DJ sets. Pick desktop audio (always without FFXIV
   and KittyCast) or one application, optionally your microphone (its own confirmation every time), a

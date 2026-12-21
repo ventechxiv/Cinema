@@ -41,6 +41,25 @@ leave it uncovered. Latency figures from runs alongside the game are noisy (AUDI
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20, no outside address lookups (unreleased, AUDIT A126)
+
+- Unit: 448/448.
+- **Guest joins on the public address** (`CINEMA_PROBE_HOST=joins`, `CINEMA_PROBE_JOINS` joins, 10 by default;
+  old and new companion in turn, times from the start of the join, median and range in ms):
+
+  | Run | Connected | First sound | First picture |
+  |---|---|---|---|
+  | Before 1 | 50 (49–72) | 72 (60–88) | 85 (61–128) |
+  | After 1 | 47 (45–78) | 75 (64–100) | 64 (59–114) |
+  | Before 2 | 50 (48–82) | 75 (72–106) | 75 (59–116) |
+  | After 2 | 48 (45–56) | 74 (57–85) | 69 (57–92) |
+
+  All 40 joins were on UDP through the public address. The guest runs on the host's PC, so this shows no
+  delay from the setting itself, not how a guest behind another router connects.
+- **Hosting probe:** 31/31, with the join check: the answer names only 127.0.0.1 (before: Twilio and Google).
+- **Main probe** (server from `Start-CinemaServer.ps1`): 107 PASS, 1 FAIL (known: mono, A113). The server's
+  join answer names only 127.0.0.1, started from PowerShell 7 and 5.1.
+
 ### Last results — 2026-12-20, after restyle Part 1 (unreleased, AUDIT A119–A124)
 
 - Unit: 448/448. Build succeeded. Windows drawn outside the game again: all views and three dialogs, style
@@ -481,6 +500,15 @@ Results (user, 2026-12-07, one PC, local dev server):
 8. Software fallback: "encoder: software (OpenH264)", picture arrives (21–22 FPS to the encoder,
    22 ms per frame). Pass.
 9. Log: no encoder errors; the only software line is item 8's. Pass.
+
+## Release checklist — before every release
+
+1. Unit tests, main probe and hosting probe pass; any known failure is named in its results section.
+2. **A friend on another network joins a hosted room:** go live with **Host from this PC**, the friend joins with
+   a room code from their own home (not your Wi-Fi, no VPN), and gets picture and sound within a few
+   seconds. The probe's guest runs on the host's own PC, so it can't show this. **Required for the release
+   with A126**, which changes how guests connect.
+3. The in-game checklists for what changed are done by the user.
 
 ## All pending in-game checks (AUDIT A93–A114), in test order — pending
 

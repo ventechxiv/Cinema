@@ -107,7 +107,26 @@ unsafe
     Write(new Welcome(IpcConstants.ProtocolVersion, luid));
 
     // ---- A76: easy hosting, end to end on the real router (CINEMA_PROBE_HOST=1; runs alone) ----
-    if (Environment.GetEnvironmentVariable("CINEMA_PROBE_HOST") == "1")
+    // CINEMA_PROBE_HOST=joins runs only the join check (A126), with CINEMA_PROBE_JOINS joins (default 10).
+    var hostMode = Environment.GetEnvironmentVariable("CINEMA_PROBE_HOST");
+    void CheckJoins(string? publicAddress)
+    {
+        if (publicAddress is null) { Check(false, "join check: hosting did not start"); return; }
+        var (jk, js) = Cinema.Shared.Hosting.HostPlan.ParseKeys(File.ReadAllText(Path.Combine(Cinema.Shared.Hosting.HostPlan.DefaultDir, Cinema.Shared.Hosting.HostPlan.KeysFileName)))!.Value;
+        JoinCheck.Run(Cinema.Shared.Hosting.HostPlan.LocalUrl, publicAddress, jk, js,
+            int.TryParse(Environment.GetEnvironmentVariable("CINEMA_PROBE_JOINS"), out var jn) ? Math.Clamp(jn, 1, 50) : 10, Check);
+    }
+    if (hostMode == "joins")
+    {
+        Write(new HostStart());
+        CheckJoins((ReadUntil(m => m is HostStatus { State: HostState.Running or HostState.Failed }, 180000) as HostStatus)?.PublicUrl);
+        Write(new HostStop());
+        Check(ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000) is not null, "hosting stops");
+        Write(new Shutdown());
+        proc.WaitForExit(20000);
+        return failures.Count == 0 ? 0 : 1;
+    }
+    if (hostMode == "1")
     {
         Write(new HostPrepare());
         var prepared = ReadUntil(m => m is HostStatus { State: HostState.Ready or HostState.Failed }, 300000) as HostStatus;
@@ -201,6 +220,7 @@ unsafe
             Check(ReadUntil(m => m is RoomCodeStatus { Open: false }, 5000) is not null, "room codes close");
         }
 
+        CheckJoins(running?.PublicUrl);
         Write(new HostStop());
         Check(ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000) is not null, "hosting stops");
         SoundOnlyHosting();
@@ -927,6 +947,175 @@ unsafe
         f.Write((ushort)0x4D42); f.Write(54 + bgra.Length); f.Write(0); f.Write(54);
         f.Write(40); f.Write(w); f.Write(-h); f.Write((ushort)1); f.Write((ushort)32); f.Write(0); f.Write(bgra.Length); f.Write(2835); f.Write(2835); f.Write(0); f.Write(0);
         f.Write(bgra);
+    }
+}
+
+/// <summary>
+/// A126: what a guest's join looks like on the public address while someone broadcasts sound and a moving picture:
+/// which address servers the join answer names, how long each step of several joins takes, and whether the media
+/// path is UDP or TCP. Prints no addresses.
+/// </summary>
+internal static class JoinCheck
+{
+    private sealed record Join(double Connected, double Sound, double Picture, string Path, string Via);
+
+    /// <summary>The STUN/TURN addresses in the server's first answer to a joining guest.</summary>
+    private static List<string> AddressServers(string url, string token)
+    {
+        using var ws = new System.Net.WebSockets.ClientWebSocket();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        ws.ConnectAsync(new Uri($"{url}/rtc?access_token={token}&protocol=9&sdk=cpp&version=1"), cts.Token).GetAwaiter().GetResult();
+        using var all = new MemoryStream();
+        var buffer = new byte[65536];
+        System.Net.WebSockets.WebSocketReceiveResult got;
+        do
+        {
+            got = ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token).GetAwaiter().GetResult();
+            all.Write(buffer, 0, got.Count);
+        }
+        while (!got.EndOfMessage);
+        var text = System.Text.Encoding.Latin1.GetString(all.ToArray());
+        return System.Text.RegularExpressions.Regex.Matches(text, @"(?:stuns?|turns?):([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\]):\d+").Select(m => m.Groups[1].Value).ToList();
+    }
+
+    public static void Run(string localUrl, string publicUrl, string key, string secret, int joins, Action<bool, string> check)
+    {
+        const string room = "Probe joins";
+        string Token(string id, bool publish) => Cinema.Shared.Live.DevToken.Mint(key, secret, room, id, id, publish, !publish, DateTimeOffset.UtcNow);
+
+        var servers = AddressServers(publicUrl, Token("probe-look", false));
+        check(servers.Count > 0 && servers.All(s => s == "127.0.0.1"), $"the join answer names no outside address server ({string.Join(", ", servers.Select(s => s == "127.0.0.1" || !System.Net.IPAddress.TryParse(s, out _) ? s : "<an IP address>"))})");
+
+        var host = new LiveKit.Rtc.Room();
+        using var stop = new CancellationTokenSource();
+        Task[] loops = [];
+        try
+        {
+            using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+                host.ConnectAsync(localUrl, Token("probe-join-host", true), new LiveKit.Rtc.RoomOptions { AutoSubscribe = false }, cts.Token).GetAwaiter().GetResult();
+            var video = new LiveKit.Rtc.VideoSource(640, 360, isScreencast: true);
+            host.LocalParticipant!.PublishTrackAsync(video.CreateTrack("probe-join-screen"), new LiveKit.Rtc.TrackPublishOptions
+            {
+                Source = LiveKit.Proto.TrackSource.SourceScreenshare,
+                VideoCodec = LiveKit.Proto.VideoCodec.H264,
+                Simulcast = false,
+                VideoEncoding = new LiveKit.Rtc.VideoEncodingOptions { MaxBitrate = 800_000, MaxFramerate = 30 },
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            var audio = new LiveKit.Rtc.AudioSource(48000, 2, 200);
+            host.LocalParticipant!.PublishTrackAsync(audio.CreateTrack("probe-join-audio"), new LiveKit.Rtc.TrackPublishOptions
+            {
+                Source = LiveKit.Proto.TrackSource.SourceScreenshareAudio,
+                AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = 96_000 },
+                Dtx = false,
+                Red = true,
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            loops =
+            [
+                Task.Run(() =>
+                {
+                    var clock = Stopwatch.StartNew();
+                    for (long n = 0; !stop.IsCancellationRequested; n++)
+                    {
+                        var frame = LiveKit.Rtc.VideoFrame.Create(640, 360, LiveKit.Proto.VideoBufferType.Bgra);
+                        var px = frame.DataMutable;
+                        for (var i = 0; i < px.Length; i += 4) { var v = (byte)(100 + (i / 4 % 640 + n * 4) % 640 / 10); px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255; }
+                        video.CaptureFrame(frame, clock.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, LiveKit.Proto.VideoRotation._0);
+                        var wait = (n + 1) * 1000 / 30 - clock.ElapsedMilliseconds;
+                        if (wait > 0) Thread.Sleep((int)wait);
+                    }
+                }),
+                Task.Run(() =>
+                {
+                    var clock = Stopwatch.StartNew();
+                    for (long n = 0; !stop.IsCancellationRequested; n++)
+                    {
+                        var frame = LiveKit.Rtc.AudioFrame.Create(48000, 2, 480);
+                        var d = frame.DataMutable;
+                        for (var i = 0; i < 480; i++) d[i * 2] = d[i * 2 + 1] = (short)(Math.Sin(2 * Math.PI * 440 * (n * 480 + i) / 48000) * 6000);
+                        audio.CaptureFrame(frame);
+                        var wait = (n + 1) * 10 - clock.ElapsedMilliseconds;
+                        if (wait > 0) Thread.Sleep((int)wait);
+                    }
+                }),
+            ];
+            Thread.Sleep(1500);
+
+            var publicIp = new Uri(publicUrl).Host;
+            var results = new List<Join>();
+            for (var n = 0; n < joins; n++)
+            {
+                results.Add(One(publicUrl, Token($"probe-guest-{n}", false), publicIp));
+                Thread.Sleep(500);
+            }
+            static string Range(IEnumerable<double> v) { var s = v.Order().ToList(); return $"median {(s[(s.Count - 1) / 2] + s[s.Count / 2]) / 2:0} ms ({s[0]:0}–{s[^1]:0})"; }
+            Console.WriteLine("  joins, connected/sound/picture (ms): " + string.Join("; ", results.Select(r => $"{r.Connected:0}/{r.Sound:0}/{r.Picture:0}")));
+            Console.WriteLine($"JOINS {joins}: connected {Range(results.Select(r => r.Connected))}, first sound {Range(results.Select(r => r.Sound))}, first picture {Range(results.Select(r => r.Picture))}");
+            check(results.All(r => r.Path == "udp"), $"every guest on the public address is connected over UDP, not TCP ({string.Join(", ", results.GroupBy(r => r.Path + " via " + r.Via).Select(g => $"{g.Count()}× {g.Key}"))})");
+            check(results.All(r => r.Sound >= 0 && r.Picture >= 0), $"every guest gets sound and picture ({results.Count(r => r.Sound >= 0)} and {results.Count(r => r.Picture >= 0)} of {joins})");
+        }
+        catch (Exception ex) { check(false, $"join check ({ex.GetType().Name}: {ex.Message})"); }
+        finally
+        {
+            stop.Cancel();
+            try { Task.WaitAll(loops, 3000); } catch { }
+            try { host.DisconnectAsync().Wait(5000); } catch { }
+        }
+    }
+
+    private static Join One(string url, string token, string publicIp)
+    {
+        var guest = new LiveKit.Rtc.Room();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var clock = Stopwatch.StartNew();
+        guest.ConnectAsync(url, token, new LiveKit.Rtc.RoomOptions { AutoSubscribe = true }, cts.Token).GetAwaiter().GetResult();
+        var connected = clock.Elapsed.TotalMilliseconds;
+        T? Wait<T>() where T : class
+        {
+            while (clock.ElapsedMilliseconds < 20000)
+            {
+                if (guest.RemoteParticipants.Values.SelectMany(p => p.TrackPublications.Values).Select(p => p.Track).OfType<T>().FirstOrDefault() is { } t) return t;
+                Thread.Sleep(2);
+            }
+            return null;
+        }
+        var sound = Task.Run(async () =>
+        {
+            if (Wait<LiveKit.Rtc.RemoteAudioTrack>() is not { } track) return -1.0;
+            using var stream = new LiveKit.Rtc.AudioStream(track, 48000, 2, null, 200, null!, null!);
+            try
+            {
+                await foreach (var e in stream.WithCancellation(cts.Token))
+                {
+                    var peak = 0;
+                    foreach (var v in e.Frame.Data) peak = Math.Max(peak, Math.Abs((int)v));
+                    if (peak > 1000) return clock.Elapsed.TotalMilliseconds;
+                }
+            }
+            catch (OperationCanceledException) { }
+            return -1.0;
+        });
+        var picture = Task.Run(async () =>
+        {
+            if (Wait<LiveKit.Rtc.RemoteVideoTrack>() is not { } track) return -1.0;
+            using var stream = LiveKit.Rtc.VideoStream.FromTrack(track, LiveKit.Proto.VideoBufferType.Bgra, 2);
+            try { await foreach (var _ in stream.WithCancellation(cts.Token)) return clock.Elapsed.TotalMilliseconds; }
+            catch (OperationCanceledException) { }
+            return -1.0;
+        });
+        Task.WaitAll(sound, picture);
+        var (path, via) = ("unknown", "unknown");
+        if (Wait<LiveKit.Rtc.RemoteAudioTrack>() is { } any)
+        {
+            var stats = any.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var selected = stats.Select(s => s.Transport?.Transport_?.SelectedCandidatePairId).FirstOrDefault(id => !string.IsNullOrEmpty(id));
+            var pair = stats.Where(s => s.CandidatePair is not null).Select(s => s.CandidatePair).FirstOrDefault(p => p.Rtc.Id == selected);
+            var local = stats.Where(s => s.LocalCandidate is not null).Select(s => s.LocalCandidate).FirstOrDefault(c => c.Rtc.Id == pair?.CandidatePair_.LocalCandidateId);
+            var remote = stats.Where(s => s.RemoteCandidate is not null).Select(s => s.RemoteCandidate).FirstOrDefault(c => c.Rtc.Id == pair?.CandidatePair_.RemoteCandidateId);
+            path = local?.Candidate.Protocol ?? "unknown";
+            via = remote?.Candidate.Address is not { Length: > 0 } a ? "unknown" : a == publicIp ? "the public address" : a.StartsWith("127.", StringComparison.Ordinal) ? "loopback" : "another address";
+        }
+        try { guest.DisconnectAsync().Wait(5000); } catch { }
+        return new Join(connected, sound.Result, picture.Result, path, via);
     }
 }
 

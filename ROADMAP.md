@@ -158,6 +158,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 | Stereo for audio-only broadcasts: needs LiveKit's SDK to send `TF_STEREO` when publishing; SinglePeerConnection alone does not do it (A113) | Blocked on the SDK; mono for now |
 | Better sound for video broadcasts: 96 kbps cap, DTX off, RED on (A114) | Tested (unit, probe 2026-12-20); in-game check pending |
 | Consent and privacy texts brought up to date with broadcasting and hosting; Sound only says "capture", not "record" (A119, A120, A125) | Built. In game: pending |
+| Joining a hosted room asks no outside company for your address (A126) | Built, probe-tested on this PC. Friend on another network: pending |
 | Radio Parts 2–6 | Not started (wait for Part 1's in-game check) |
 ## Phase 8 — Community and quality of life · *In development (Community tab Part 1 built 2026-12-20)*
 
