@@ -496,6 +496,8 @@ internal sealed partial class MainWindow
                 save();
             }
             if (status is { HasAudio: false } && status.Broadcaster is not null) ImGui.TextColored(Theme.Muted, "This broadcast has no sound.");
+            else if (status is { HasAudio: true, Broadcaster: not null } && status.AudioKbps > 0)
+                ImGui.TextColored(status.AudioConcealedPercent >= 2 ? Theme.Warn : Theme.Muted, LiveText.AudioHealth(status.AudioKbps, status.AudioConcealedPercent));
 
             DrawCornerScreenOptions(compact: true); // A90
             if (ImGui.Button("Leave", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopWatch();
@@ -627,6 +629,7 @@ internal sealed partial class MainWindow
         {
             var text = !live.IsWatching ? "Paste an invite, or enter a room, then press Join."
                 : live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…"
+                : LiveText.Listening(live.WatchStatus, SafeLabel(live.WatchRoom ?? "")) is { } listening ? "♪ " + listening // A108: Radio
                 : r?.Error ?? "Waiting for the picture…";
             var ts = ImGui.CalcTextSize(text);
             draw.AddText(origin + (new Vector2(avail, height) - ts) / 2, ImGui.GetColorU32(Theme.Muted), text);

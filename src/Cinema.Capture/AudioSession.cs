@@ -34,6 +34,10 @@ internal sealed class AudioSession : IAsyncDisposable
     private WasapiRecorder? micRecorder;
     private (AudioCaptureMode Mode, int Pid) sourceKey = (AudioCaptureMode.Off, 0);
     private (bool Enabled, string? Device) micKey;
+    // A108: noise suppression on the microphone only (Radio). Touched on the mic's capture thread only, except Dispose.
+    private volatile LiveKit.Rtc.AudioProcessingModule? micNoise;
+    private readonly float[] micPending = new float[AudioLimits.FrameSamples];
+    private int micPendingCount;
     private readonly object latencyGate = new();
     private double latencySumMs;
     private long latencyCount;
@@ -61,6 +65,7 @@ internal sealed class AudioSession : IAsyncDisposable
             current = options;
             mixer.SetGain(MixerInput.Source, options.Volume, options.Muted);
             mixer.SetGain(MixerInput.Mic, options.MicVolume, options.MicMuted);
+            SetMicNoiseSuppression(options.MicEnabled && options.MicNoiseSuppression);
 
             var wantedSource = (options.Mode, options.Mode == AudioCaptureMode.Application ? options.ProcessId : 0);
             if (wantedSource != sourceKey)
@@ -162,6 +167,8 @@ internal sealed class AudioSession : IAsyncDisposable
             }
             if ((flags & AudioClientBufferFlags.Silent) != 0)
                 mixer.WriteSilence(input, buffer.Length / sizeof(float));
+            else if (input == MixerInput.Mic && micNoise is { } apm)
+                WriteMicSuppressed(apm, MemoryMarshal.Cast<byte, float>(buffer));
             else
                 mixer.Write(input, MemoryMarshal.Cast<byte, float>(buffer));
 
@@ -190,6 +197,59 @@ internal sealed class AudioSession : IAsyncDisposable
         mixer.Reset(input);
         mixer.SetEnabled(input, true);
         recorder.StartRecording();
+    }
+
+    private void SetMicNoiseSuppression(bool on)
+    {
+        if (on == (micNoise is not null)) return;
+        if (on)
+        {
+            try
+            {
+                micPendingCount = 0;
+                micNoise = new LiveKit.Rtc.AudioProcessingModule(echoCancellation: false, noiseSuppression: true, highPassFilter: false, autoGainControl: false);
+                Log.Info("Audio: microphone noise suppression on (the source is never processed).");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Microphone noise suppression is unavailable", ex);
+                Report("micNoise", $"Microphone noise suppression is unavailable ({ex.Message}); the microphone is sent unprocessed.");
+            }
+        }
+        else
+        {
+            var old = micNoise;
+            micNoise = null;
+            old?.Dispose();
+        }
+    }
+
+    /// <summary>A108: the mic in 10 ms frames through WebRTC noise suppression (in place), then into the mixer.</summary>
+    private void WriteMicSuppressed(LiveKit.Rtc.AudioProcessingModule apm, ReadOnlySpan<float> samples)
+    {
+        while (samples.Length > 0)
+        {
+            var take = Math.Min(samples.Length, micPending.Length - micPendingCount);
+            samples[..take].CopyTo(micPending.AsSpan(micPendingCount));
+            micPendingCount += take;
+            samples = samples[take..];
+            if (micPendingCount < micPending.Length) continue;
+            micPendingCount = 0;
+            try
+            {
+                var frame = LiveKit.Rtc.AudioFrame.Create(AudioLimits.SampleRate, AudioLimits.Channels, AudioLimits.FrameSamples / AudioLimits.Channels);
+                var data = frame.DataMutable;
+                for (var i = 0; i < micPending.Length; i++) data[i] = (short)Math.Clamp(micPending[i] * 32767f, -32768f, 32767f);
+                apm.ProcessStream(frame);
+                for (var i = 0; i < micPending.Length; i++) micPending[i] = data[i] / 32768f;
+            }
+            catch (ObjectDisposedException) { } // turned off meanwhile: send it as it is
+            catch (Exception ex)
+            {
+                Log.Warn($"Microphone noise suppression failed on a frame: {ex.Message}");
+            }
+            mixer.Write(MixerInput.Mic, micPending);
+        }
     }
 
     private async Task StopRecorderAsync(MixerInput input)
@@ -262,6 +322,7 @@ internal sealed class AudioSession : IAsyncDisposable
             disposed = true;
             await StopRecorderAsync(MixerInput.Source);
             await StopRecorderAsync(MixerInput.Mic);
+            SetMicNoiseSuppression(false);
             stop.Cancel();
         }
         finally

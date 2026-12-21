@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Listeners see "Listening: <room>" in the Watch view and the corner screen, with the audio rate and
+  how much was lost on the way (A108).
 - **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20). Each shows
   whether it's live now and how many are watching, with Rejoin, Notify and Forget buttons (A101–A104).
 - **Live notifications:** turn on Notify for a room and KittyCast tells you when it goes live, with a

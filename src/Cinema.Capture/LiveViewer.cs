@@ -151,6 +151,9 @@ internal sealed class LiveViewer : IAsyncDisposable
             else if (track.Kind == TrackKind.KindAudio && audioTrackSid is null)
             {
                 broadcasterIdentity ??= participant.Identity;
+                // A108: a Radio broadcast has no picture: its sound names the broadcaster.
+                broadcaster ??= Clean(participant.Name) ?? Clean(participant.Identity) ?? "Someone";
+                detail = null;
                 audioTrackSid = track.Sid;
                 audioTrack = track;
                 audioCts = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
@@ -678,7 +681,18 @@ internal sealed class LiveViewer : IAsyncDisposable
                 if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.InboundRtp) continue;
                 var i = s.InboundRtp.Inbound;
                 var jitterMs = i.JitterBufferEmittedCount > 0 ? i.JitterBufferDelay * 1000 / i.JitterBufferEmittedCount : 0;
-                return $"audio jitter buffer {jitterMs:0} ms (average since joining); {playback}";
+                // A108: received audio rate and the share the decoder had to make up, since the last stats.
+                var now = Stopwatch.GetTimestamp();
+                var (bytes, concealed, total) = (i.BytesReceived, i.ConcealedSamples, i.TotalSamplesReceived);
+                if (lastAudioStatsTicks > 0 && bytes >= lastAudioBytes && total >= lastAudioTotal && concealed >= lastAudioConcealed)
+                {
+                    var seconds = (now - lastAudioStatsTicks) / (double)Stopwatch.Frequency;
+                    if (seconds > 0) audioKbps = (int)Math.Clamp((bytes - lastAudioBytes) * 8 / 1000.0 / seconds, 0, 10_000);
+                    var dt = total - lastAudioTotal;
+                    audioConcealedPercent = dt > 0 ? Math.Clamp((concealed - lastAudioConcealed) * 100.0 / dt, 0, 100) : 0;
+                }
+                (lastAudioStatsTicks, lastAudioBytes, lastAudioConcealed, lastAudioTotal) = (now, bytes, concealed, total);
+                return $"audio jitter buffer {jitterMs:0} ms (average since joining), {audioKbps} kbps, {audioConcealedPercent:0.0}% concealed; {playback}";
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
@@ -698,6 +712,10 @@ internal sealed class LiveViewer : IAsyncDisposable
     }
 
     private double lastFps;
+    private volatile int audioKbps;
+    private double audioConcealedPercent;
+    private long lastAudioStatsTicks;
+    private ulong lastAudioBytes, lastAudioConcealed, lastAudioTotal;
 
     /// <summary>A80: who else is watching (and this viewer), by the names they chose; the broadcaster is shown separately.</summary>
     private List<string> RoomNames()
@@ -721,7 +739,8 @@ internal sealed class LiveViewer : IAsyncDisposable
         lock (gate)
         {
             if (fps is { } f) lastFps = double.IsFinite(f) ? Math.Max(0, f) : 0;
-            status = new WatchStatus(start.WatchId, state, LiveText.ShortDetail(detail), broadcaster, lastFps, audioTrackSid is not null, names);
+            status = new WatchStatus(start.WatchId, state, LiveText.ShortDetail(detail), broadcaster, lastFps, audioTrackSid is not null, names,
+                HasVideo: videoTrackSid is not null, AudioKbps: audioKbps, AudioConcealedPercent: audioConcealedPercent);
         }
         send(status);
     }

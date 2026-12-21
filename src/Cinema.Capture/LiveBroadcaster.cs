@@ -92,6 +92,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
 
     public int LiveId => start.LiveId;
     public int CaptureSessionId => start.CaptureSessionId;
+    private volatile int audioKbps;
+    private ulong lastAudioBytes;
+    private long lastAudioStatsTicks;
 
     public async Task StartAsync()
     {
@@ -501,6 +504,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 ReportNow(fps);
                 if (++tick % 5 == 0)
                 {
+                    await UpdateAudioStatsAsync();
                     var dropped = Interlocked.Read(ref framesDropped);
                     var paced = Interlocked.Read(ref framesPaced);
                     await LogEncoderStatsAsync(fps, dropped - lastDropped, paced - lastPaced);
@@ -544,6 +548,32 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log.Warn($"Live {start.LiveId}: stats unavailable ({ex.Message})"); }
+    }
+
+    /// <summary>A108: audio sent over the last 5 s (kbps), for the stats line.</summary>
+    private async Task UpdateAudioStatsAsync()
+    {
+        var track = audioTrack;
+        if (track is null) return;
+        try
+        {
+            var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
+            foreach (var s in stats)
+            {
+                if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.OutboundRtp) continue;
+                var bytes = s.OutboundRtp.Sent.BytesSent;
+                var now = Stopwatch.GetTimestamp();
+                if (lastAudioStatsTicks > 0 && bytes >= lastAudioBytes)
+                {
+                    var seconds = (now - lastAudioStatsTicks) / (double)Stopwatch.Frequency;
+                    if (seconds > 0) audioKbps = (int)Math.Clamp((bytes - lastAudioBytes) * 8 / 1000.0 / seconds, 0, 10_000);
+                }
+                lastAudioBytes = bytes;
+                lastAudioStatsTicks = now;
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
+        catch (Exception ex) { Log.Warn($"Live {start.LiveId}: audio stats unavailable ({ex.Message})"); }
     }
 
     private (ulong Packets, double SendDelay, uint Huge, uint Keys, uint Plis, uint Nacks) lastSent;
@@ -602,7 +632,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         }
         catch (Exception) { viewers = 0; names = []; }
         report(new LiveStatus(start.LiveId, s, LiveText.ShortDetail(d), Math.Clamp(viewers, 0, LiveLimits.MaxViewers),
-            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null), names));
+            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null), names, audioKbps));
     }
 
     public async ValueTask DisposeAsync()

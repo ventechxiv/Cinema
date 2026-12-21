@@ -140,11 +140,17 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 
 | Item | Status |
 |---|---|
-| Live status endpoint `/cinema/status` on the host's companion (password-checked, own rate limit, `{live, viewers}` only; Caddy route in all three places) (A103) | Tested (unit; probe and hosting probe checks added, run pending). In game: pending |
+| Live status endpoint `/cinema/status` on the host's companion (password-checked, own rate limit, `{live, viewers}` only; Caddy route in all three places) (A103) | Tested (unit, probe and hosting probe 2026-12-20). In game: pending |
 | Room access modes, knock, kick and ban (Community Part 2) | Not started |
 
 ## Phase 6 — Spatial audio · *Not started*
-## Phase 7 — Theater, Radio, Mini Player, Lounge · *Not started*
+## Phase 7 — Theater, Radio, Mini Player, Lounge · *In development (Radio Part 1 built 2026-12-20)*
+
+| Item | Status |
+|---|---|
+| Audio-only broadcasts: 48 kHz stereo Opus, Standard 128 / High 192 / Studio 256 kbps, DTX and RED off; music never processed; mic noise suppression optional (A108) | Tested (unit, probe with a real LiveKit server: unprocessed, but arrives mono; see AUDIT A108). In game: pending (music A/B) |
+| "Listening: <room>" in the Watch view and corner screen; audio kbps and concealed % in stats; capacity hint from upload speed (A108) | Tested (unit, probe). In game: pending |
+| Radio Parts 2–6 | Not started (wait for Part 1's in-game check) |
 ## Phase 8 — Community and quality of life · *In development (Community tab Part 1 built 2026-12-20)*
 
 | Item | Status |

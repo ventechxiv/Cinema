@@ -112,7 +112,9 @@ public sealed class Plugin : IDalamudPlugin
         live.IsWatching && watchSurfaceAsCapture is not null ? watchReceiver : controller.IsActive ? receiver : null;
 
     private string? CornerWaiting() =>
-        live.IsWatching ? (live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…" : "Waiting for the picture…")
+        live.IsWatching ? (live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…"
+            : LiveText.Listening(live.WatchStatus, UI.MainWindow.SafeLabel(live.WatchRoom ?? "")) is { } listening ? "♪ " + listening // A108: Radio, no picture
+            : "Waiting for the picture…")
         : controller.IsActive ? "Waiting for the first frame…" : null;
 
     private void ToggleCorner()

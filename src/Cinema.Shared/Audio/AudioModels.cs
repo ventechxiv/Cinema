@@ -17,6 +17,7 @@ public enum AudioCaptureMode
 /// <param name="Volume">Linear gain 0..<see cref="AudioLimits.MaxVolume"/>.</param>
 /// <param name="MicEnabled">Only ever true after the user consented to the microphone separately.</param>
 /// <param name="MicDeviceId">Windows endpoint id; null = the default recording device.</param>
+/// <param name="MicNoiseSuppression">A108: noise suppression on the microphone only (Radio); the source is never processed.</param>
 public sealed record AudioOptions(
     AudioCaptureMode Mode,
     int ProcessId,
@@ -25,7 +26,8 @@ public sealed record AudioOptions(
     bool MicEnabled,
     string? MicDeviceId,
     float MicVolume,
-    bool MicMuted)
+    bool MicMuted,
+    bool MicNoiseSuppression = false)
 {
     public static AudioOptions Off { get; } = new(AudioCaptureMode.Off, 0, 1f, false, false, null, 1f, false);
 

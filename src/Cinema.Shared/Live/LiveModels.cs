@@ -31,6 +31,14 @@ public static class LiveLimits
 /// <summary>Checks for user-typed server addresses and names. Everything is also re-checked in the companion.</summary>
 public static class LiveText
 {
+    /// <summary>A108: "Listening: room" when the broadcast has sound and no picture (Radio), else null.</summary>
+    public static string? Listening(Ipc.WatchStatus? status, string? room) =>
+        status is { Broadcaster: not null, HasVideo: false, HasAudio: true } ? $"Listening: {room ?? "?"}" : null;
+
+    /// <summary>A108: the audio line of the listening stats, e.g. "Audio 129 kbps · 0.4% made up (packets lost or late)".</summary>
+    public static string AudioHealth(int kbps, double concealedPercent) =>
+        $"Audio {kbps} kbps · " + (concealedPercent < 0.05 ? "clean" : $"{concealedPercent:0.0}% made up (packets lost or late)");
+
     /// <summary>A LiveKit server URL: ws:// or wss://, a host, optional port/path, no user info, query or fragment.</summary>
     public static bool IsServerUrl(string? url, out string? problem)
     {

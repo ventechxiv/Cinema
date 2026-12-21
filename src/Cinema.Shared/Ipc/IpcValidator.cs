@@ -44,14 +44,16 @@ public static class IpcValidator
         LiveStatus s => s.LiveId <= 0 ? "liveId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail" : !IsShortOrNull(s.Encoder) ? "encoder"
             : s.Viewers is < 0 or > LiveLimits.MaxViewers || !IsFinite(s.SentFps) || s.SentFps > 1000 ? "stats"
             : s.Width is < 0 or > CaptureLimits.MaxDimension || s.Height is < 0 or > CaptureLimits.MaxDimension ? "size"
-            : s.ViewerNames is { } names && (names.Count > LiveLimits.MaxListedViewers || names.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames" : null,
+            : s.ViewerNames is { } names && (names.Count > LiveLimits.MaxListedViewers || names.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames"
+            : s.AudioKbps is < 0 or > 10_000 ? "audioKbps" : null,
         StartWatch s => s.WatchId <= 0 ? "watchId" : !IsServerUrl(s.ServerUrl) ? "serverUrl"
             : !DevToken.LooksLikeToken(s.AccessToken) ? "accessToken" : !IsVolume(s.Volume) ? "volume" : null,
         SetWatchVolume v => v.WatchId <= 0 ? "watchId" : !IsVolume(v.Volume) ? "volume" : null,
         StopWatch s => s.WatchId <= 0 ? "watchId" : null,
         WatchStatus s => s.WatchId <= 0 ? "watchId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail"
             : s.Broadcaster is { Length: > LiveLimits.MaxNameLength * 4 } ? "broadcaster" : !IsFinite(s.Fps) || s.Fps > 1000 ? "fps"
-            : s.ViewerNames is { } watchNames && (watchNames.Count > LiveLimits.MaxListedViewers || watchNames.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames" : null,
+            : s.ViewerNames is { } watchNames && (watchNames.Count > LiveLimits.MaxListedViewers || watchNames.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames"
+            : s.AudioKbps is < 0 or > 10_000 || !double.IsFinite(s.AudioConcealedPercent) || s.AudioConcealedPercent is < 0 or > 100 ? "audioStats" : null,
         WatchSurface w => w.WatchId <= 0 ? "watchId" : !IsTextureName(w.SharedTextureName) ? "sharedTextureName"
             : !IsDimension(w.Width) || !IsDimension(w.Height) ? "size" : w.Generation < 0 ? "generation" : !IsNameOrNull(w.MemoryName) ? "memoryName" : null,
         UseFrameMemory u => u.WatchId <= 0 ? "watchId" : null,

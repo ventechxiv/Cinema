@@ -529,7 +529,11 @@ unsafe
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 6 }, 8000) is not null, "software broadcast stopped");
         Write(new StopWatch(2));
         Check(ReadUntil(m => m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "second watch stop acknowledged");
+
         player.Stop();
+
+        // A108: Radio's audio-only path: is music sent through the server untouched, and in stereo?
+        RadioAnalysis.Run(liveUrl, apiKey, apiSecret, Check);
     }
     else Console.WriteLine("SKIP live checks: pass a LiveKit server URL as the third argument");
 
@@ -793,4 +797,215 @@ internal static unsafe class FlashWindow
     }
 
     public static void Close() => Win32.PostMessageW(hwnd, (uint)WM.WM_CLOSE, default, default);
+}
+
+/// <summary>A108: plays known signals through LiveKit and measures what the listener got (all levels in dBFS).</summary>
+static class RadioAnalysis
+{
+    // ---- Radio Part 1 (A108): is music sent through LiveKit untouched? ----
+    // A publisher and a listener in this process, on the real server. Known signals go in as 48 kHz stereo
+    // with the Radio publish settings (max bitrate, DTX off, RED off); the listener measures what arrives.
+    public static void Run(string url, string apiKey, string apiSecret, Action<bool, string> check)
+    {
+        const string radioRoom = "probe-radio";
+        const int rate = 48000, chans = 2, frameSamples = 480; // 10 ms frames
+        var now = DateTimeOffset.UtcNow;
+        var pubTok = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, radioRoom, "probe-radio-dj", "Probe DJ", true, false, now);
+        var subTok = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, radioRoom, "probe-radio-ear", "Probe listener", false, true, now);
+        var bitrate = Cinema.Shared.Audio.RadioAudio.BitrateKbps(Cinema.Shared.Audio.RadioQuality.Studio);
+        var dj = new LiveKit.Rtc.Room();
+        var ear = new LiveKit.Rtc.Room();
+        try
+        {
+            using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
+                dj.ConnectAsync(url, pubTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = false }, cts.Token).GetAwaiter().GetResult();
+                ear.ConnectAsync(url, subTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = true }, cts.Token).GetAwaiter().GetResult();
+            }
+            var source = new LiveKit.Rtc.AudioSource(rate, chans, 200);
+            var track = source.CreateTrack("probe-radio-music");
+            var publication = dj.LocalParticipant!.PublishTrackAsync(track, new LiveKit.Rtc.TrackPublishOptions
+            {
+                Source = LiveKit.Proto.TrackSource.SourceScreenshareAudio,
+                AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)bitrate * 1000 },
+                Dtx = Cinema.Shared.Audio.RadioAudio.Dtx,
+                Red = Cinema.Shared.Audio.RadioAudio.Red,
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            check(publication is not null, $"audio-only track published ({bitrate} kbps, DTX off, RED off, 48 kHz stereo)");
+
+            // Wait for the listener to get the track.
+            LiveKit.Rtc.RemoteAudioTrack? remote = null;
+            var waited = Stopwatch.StartNew();
+            while (remote is null && waited.ElapsedMilliseconds < 15000)
+            {
+                remote = ear.RemoteParticipants.Values.SelectMany(p => p.TrackPublications.Values)
+                    .Select(p => p.Track).OfType<LiveKit.Rtc.RemoteAudioTrack>().FirstOrDefault();
+                if (remote is null) Thread.Sleep(100);
+            }
+            check(remote is not null, $"listener receives the audio track ({waited.ElapsedMilliseconds} ms)");
+            if (remote is null) return;
+
+            // Received samples, both channels, kept as they arrive.
+            var received = new List<short>(rate * chans * 80);
+            var receiving = true;
+            var stream = new LiveKit.Rtc.AudioStream(remote, rate, chans, null, 200, null!, null!);
+            var reader = Task.Run(async () =>
+            {
+                try
+                {
+                    await foreach (var e in stream)
+                    {
+                        if (!Volatile.Read(ref receiving)) break;
+                        var d = e.Frame.Data;
+                        lock (received) for (var i = 0; i < d.Length; i++) received.Add(d[i]);
+                    }
+                }
+                catch (OperationCanceledException) { } // the stream was closed: everything up to here is kept
+            });
+
+            // The program: what goes in, second by second (all real time).
+            var sent = new List<(string Part, int Start, int Length)>();
+            var clock = Stopwatch.StartNew();
+            long frameNo = 0;
+            var rng = new Random(7);
+            var phase = 0.0;
+            void Play(string part, double seconds, Func<int, (double L, double R)> sample)
+            {
+                var frames = (int)(seconds * 100);
+                sent.Add((part, (int)frameNo * frameSamples, frames * frameSamples));
+                for (var f = 0; f < frames; f++)
+                {
+                    var frame = LiveKit.Rtc.AudioFrame.Create(rate, chans, frameSamples);
+                    var data = frame.DataMutable;
+                    for (var i = 0; i < frameSamples; i++)
+                    {
+                        var (l, r) = sample(i);
+                        data[i * 2] = (short)Math.Clamp(l * 32767, -32768, 32767);
+                        data[i * 2 + 1] = (short)Math.Clamp(r * 32767, -32768, 32767);
+                    }
+                    source.CaptureFrame(frame);
+                    frameNo++;
+                    var due = frameNo * 10;
+                    var wait = due - clock.ElapsedMilliseconds;
+                    if (wait > 0) Thread.Sleep((int)wait);
+                }
+            }
+            double Tone(double amplitude)
+            {
+                phase += 2 * Math.PI * 1000 / rate;
+                if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
+                return amplitude * Math.Sin(phase);
+            }
+            const double toneAmp = 0.25;   // −12 dBFS peak
+            const double noiseAmp = 0.1;   // uniform noise, about −25 dBFS RMS
+            Play("lead-in", 2, _ => (0, 0));
+            Play("tone", 30, _ => { var s = Tone(toneAmp); return (s, s); });
+            Play("gap", 1, _ => (0, 0));
+            Play("noise", 10, _ => { var n = (rng.NextDouble() * 2 - 1) * noiseAmp; return (n, n); });
+            Play("gap", 1, _ => (0, 0));
+            for (var k = 0; k < 4; k++)
+            {
+                Play("burst", 2, _ => { var s = Tone(toneAmp); return (s, s); });
+                Play("silence", 2, _ => (0, 0));
+            }
+            Play("left", 6, _ => (Tone(toneAmp), 0));
+            Play("tail", 2, _ => (0, 0));
+
+            // Stats while still connected: codec, channels and bitrate as negotiated.
+            try
+            {
+                var pubStats = track.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult();
+                foreach (var s in pubStats)
+                {
+                    if (s.Codec is { } c) Console.WriteLine($"  sender codec: {c.Codec_.MimeType}, {c.Codec_.ClockRate} Hz, {c.Codec_.Channels} channel(s), fmtp \"{c.Codec_.SdpFmtpLine}\"");
+                    if (s.OutboundRtp is { } o) Console.WriteLine($"  sender: {o.Sent.BytesSent * 8 / 1000.0 / clock.Elapsed.TotalSeconds:0} kbps average, target {o.Outbound.TargetBitrate / 1000:0} kbps");
+                }
+                var subStats = remote.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult();
+                foreach (var s in subStats)
+                {
+                    if (s.Codec is { } c) Console.WriteLine($"  listener codec: {c.Codec_.MimeType}, {c.Codec_.ClockRate} Hz, {c.Codec_.Channels} channel(s), fmtp \"{c.Codec_.SdpFmtpLine}\"");
+                    if (s.InboundRtp is { } i) Console.WriteLine($"  listener: {i.Inbound.BytesReceived * 8 / 1000.0 / clock.Elapsed.TotalSeconds:0} kbps average received, {i.Inbound.ConcealedSamples} concealed of {i.Inbound.TotalSamplesReceived} samples");
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("  stats unavailable: " + ex.Message); }
+
+            Thread.Sleep(1500);
+            Volatile.Write(ref receiving, false);
+            stream.Dispose();
+            reader.Wait(3000);
+            short[] got;
+            lock (received) got = received.ToArray();
+            RadioAnalysis.Report(got, rate, sent, toneAmp, noiseAmp, check);
+        }
+        catch (Exception ex)
+        {
+            check(false, "radio audio checks failed: " + ex.Message);
+        }
+        finally
+        {
+            try { ear.DisconnectAsync().GetAwaiter().GetResult(); } catch { }
+            try { dj.DisconnectAsync().GetAwaiter().GetResult(); } catch { }
+        }
+    }
+
+    public static void Report(short[] got, int rate, List<(string Part, int Start, int Length)> sent, double toneAmp, double noiseAmp,
+        Action<bool, string> check)
+    {
+        const int ch = 2;
+        var frames = got.Length / ch;
+        Console.WriteLine($"  received {frames / (double)rate:0.0} s of audio");
+        (string Part, int Start, int Length) Part(string name, int n = 0) => sent.Where(s => s.Part == name).ElementAt(n);
+        var tone = Part("tone");
+        // Align: the first loud sample is the tone's start.
+        var onset = Cinema.Shared.Audio.SignalStats.FindOnset(got, ch, 0, 0.05, 0, frames);
+        check(onset >= 0, $"the tone arrives (at {(onset < 0 ? "never" : (onset / (double)rate).ToString("0.00") + " s")})");
+        if (onset < 0) return;
+        var shift = onset - tone.Start;
+        // Later parts: find each start again near where it should be (concealment can shift timing slightly).
+        int Start(int expected, int channel = 0)
+        {
+            var at = Cinema.Shared.Audio.SignalStats.FindOnset(got, ch, channel, 0.02, Math.Max(0, expected + shift - rate / 2), Math.Min(frames, expected + shift + rate / 2));
+            return at >= 0 ? at : expected + shift;
+        }
+        double Rms(int from, int length, int channel) =>
+            from < 0 || from + length > frames ? double.NaN : Cinema.Shared.Audio.SignalStats.RmsDb(got.AsSpan(from * ch, length * ch), ch, channel);
+
+        var expectedTone = 20 * Math.Log10(toneAmp / Math.Sqrt(2));
+        var toneLevels = Enumerable.Range(2, 27).Select(s => Rms(onset + s * rate, rate, 0)).ToList();
+        var spread = toneLevels.Max() - toneLevels.Min();
+        Console.WriteLine($"  tone per second (L, dBFS): {string.Join(" ", toneLevels.Select(x => x.ToString("0.00")))}");
+        check(spread <= 1.0 && Math.Abs(toneLevels.Average() - expectedTone) <= 1.5,
+            $"30 s steady tone arrives at a steady level: {toneLevels.Average():0.00} dBFS (sent {expectedTone:0.00}), spread {spread:0.00} dB over 27 s (no AGC)");
+
+        var noise = Part("noise");
+        var ns = Start(noise.Start);
+        var expectedNoise = 20 * Math.Log10(noiseAmp / Math.Sqrt(3));
+        var noiseLevels = Enumerable.Range(1, 8).Select(s => Rms(ns + s * rate, rate, 0)).ToList();
+        var noiseSpread = noiseLevels.Max() - noiseLevels.Min();
+        Console.WriteLine($"  noise per second (L, dBFS): {string.Join(" ", noiseLevels.Select(x => x.ToString("0.00")))}");
+        check(Math.Abs(noiseLevels.Average() - expectedNoise) <= 2.0 && noiseSpread <= 1.5,
+            $"steady noise is not reduced: {noiseLevels.Average():0.00} dBFS (sent {expectedNoise:0.00}), spread {noiseSpread:0.00} dB (no noise suppression)");
+
+        var onsets = new List<string>();
+        var gatingOk = true;
+        for (var k = 0; k < 4; k++)
+        {
+            var b = Part("burst", k);
+            var bs = Start(b.Start);
+            var first = Rms(bs + rate / 50, rate / 10, 0);        // 20–120 ms after the start
+            var steady = Rms(bs + rate / 2, rate * 14 / 10, 0);   // 0.5–1.9 s
+            var silence = Rms(bs + 2 * rate + rate / 5, rate * 16 / 10, 0);
+            onsets.Add($"{first:0.0}/{steady:0.0}/{silence:0}");
+            if (!(first >= steady - 1.0 && Math.Abs(steady - expectedTone) <= 1.5)) gatingOk = false;
+        }
+        Console.WriteLine($"  bursts after 2 s silences, first 100 ms / steady / silence (dBFS): {string.Join(", ", onsets)}");
+        check(gatingOk, "tone after 2 s silences starts at full level with no fade-in or pumping (no gating)");
+
+        var left = Part("left");
+        var ls = Start(left.Start);
+        var l = Rms(ls + rate / 2, rate * 5, 0);
+        var r = Rms(ls + rate / 2, rate * 5, 1);
+        Console.WriteLine($"  left-only tone: L {l:0.0} dBFS, R {r:0.0} dBFS");
+        check(r <= l - 30, $"a left-only tone stays in the left channel (L {l:0.0}, R {r:0.0} dBFS){(Math.Abs(l - r) < 3 ? ": it arrived as MONO" : "")}");
+    }
 }

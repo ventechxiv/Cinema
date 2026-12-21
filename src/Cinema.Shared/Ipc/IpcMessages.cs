@@ -142,8 +142,9 @@ public sealed record StopLive(int LiveId) : IpcMessage;
 
 /// <summary>Companion → plugin, on every state change and about once per second while live.</summary>
 /// <param name="ViewerNames">The display names of the others in the room, sorted, at most <see cref="LiveLimits.MaxListedViewers"/>.</param>
+/// <param name="AudioKbps">A108: audio sent over the last stats interval, in kbps (0 when unknown).</param>
 public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height,
-    string? Encoder = null, IReadOnlyList<string>? ViewerNames = null) : IpcMessage;
+    string? Encoder = null, IReadOnlyList<string>? ViewerNames = null, int AudioKbps = 0) : IpcMessage;
 
 /// <summary>Plugin → companion. Join a room as a viewer.</summary>
 public sealed record StartWatch(int WatchId, string ServerUrl, string AccessToken, float Volume, bool Muted) : IpcMessage;
@@ -156,7 +157,11 @@ public sealed record StopWatch(int WatchId) : IpcMessage;
 
 /// <summary>Companion → plugin, on every state change and about once per second while watching.</summary>
 /// <param name="ViewerNames">A80: everyone in the room who is not broadcasting, by the names they chose (the viewer itself included), sorted.</param>
-public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio, IReadOnlyList<string>? ViewerNames = null) : IpcMessage;
+/// <param name="HasVideo">A108: the broadcaster publishes a picture (false for Radio: "Listening").</param>
+/// <param name="AudioKbps">A108: audio received over the last stats interval, in kbps.</param>
+/// <param name="AudioConcealedPercent">A108: share of received audio the decoder had to make up (lost or late packets).</param>
+public sealed record WatchStatus(int WatchId, LiveState State, string? Detail, string? Broadcaster, double Fps, bool HasAudio, IReadOnlyList<string>? ViewerNames = null,
+    bool HasVideo = true, int AudioKbps = 0, double AudioConcealedPercent = 0) : IpcMessage;
 
 /// <summary>Companion → plugin. The broadcast being watched is written into this shared texture (same protocol as <see cref="CaptureSurface"/>).</summary>
 /// <param name="SharedHandle">As <see cref="CaptureSurface.SharedHandle"/>.</param>
