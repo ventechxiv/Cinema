@@ -551,7 +551,7 @@ the Radio Part 1 checklist below.
     warns that the room hears you at once. The join prompt says joining sends no picture or sound.
 15. A120: Settings, Advanced, "Your own server" says the keys are stored encrypted.
 
-## In-game checklist (Radio Part 1, AUDIT A108–A114) — pending
+## In-game checklist (Radio Part 1, AUDIT A108–A114, A121) — pending
 
 1. Home has no "Coming later: Radio" line; **Share → Sound only** has the sound source, quality and
    Go live (the separate Radio tab is gone since A115).
@@ -583,4 +583,7 @@ the Radio Part 1 checklist below.
 13. **Video broadcast sound (A114):** screen-share with music playing for a minute while a second PC
     watches; the sound is clean, including quiet passages and fade-outs (no thinning or dropouts in
     the quiet parts). The host's companion log shows "Live N audio: … encoder target 96 kbps".
+14. **A121:** the quality list says 96, 128 and 160 kbps and starts at Standard (96). Settings, Advanced,
+    **Save upload**: the tooltip gives the cost per listener both ways, and turning it on raises the listener
+    estimate on Share → Sound only. From the next Go live, "kbps sent" is about half.
 

@@ -123,7 +123,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             {
                 audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
-                // A108: audio-only (Radio) uses its preset with DTX and RED off. A114: video broadcasts send their sound
+                // A108: audio-only (Radio) uses its preset with DTX off, and RED unless the player saves upload (A121). A114: video broadcasts send their sound
                 // at up to 96 kbps with DTX off (quiet passages are no longer thinned out) and RED on (covers single lost packets).
                 var options = AudioOnly
                     ? new TrackPublishOptions
@@ -131,7 +131,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                         Source = TrackSource.SourceScreenshareAudio,
                         AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)start.AudioBitrateKbps * 1000 },
                         Dtx = RadioAudio.Dtx,
-                        Red = RadioAudio.Red,
+                        Red = start.AudioRed,
                     }
                     : new TrackPublishOptions
                     {
@@ -146,7 +146,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             if (!AudioOnly) videoWorker = Task.Run(VideoLoopAsync); // A110: no picture, no scaler, no encoder
             statusWorker = Task.Run(StatusLoopAsync);
             SetState(LiveState.Live, null);
-            Log.Info($"Live {start.LiveId}: connected and publishing{(AudioOnly ? $" audio only ({start.AudioBitrateKbps} kbps max, DTX off, RED off)" : "")}.");
+            Log.Info($"Live {start.LiveId}: connected and publishing{(AudioOnly ? $" audio only ({start.AudioBitrateKbps} kbps max, DTX off, RED {(start.AudioRed ? "on" : "off")})" : "")}.");
         }
         catch (Exception ex) when (!stop.IsCancellationRequested || ex is OperationCanceledException)
         {

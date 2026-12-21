@@ -141,9 +141,9 @@ public class AudioOnlyTests
         live.OnConnected();
         var notices = new List<string>();
         live.Notice += notices.Add;
-        Assert.Equal(GoLiveResult.Sent, live.RequestGoLive(true, 12, "wss://x.org", Token, "room", Video, new CaptureRegion(0, 0, 64, 64), true, LiveMode.AudioOnly, 192));
+        Assert.Equal(GoLiveResult.Sent, live.RequestGoLive(true, 12, "wss://x.org", Token, "room", Video, new CaptureRegion(0, 0, 64, 64), true, LiveMode.AudioOnly, 128, audioRed: false));
         var start = Assert.IsType<StartLive>(liveSent[^1]);
-        Assert.Equal((LiveMode.AudioOnly, 192, 12), (start.Mode, start.AudioBitrateKbps, start.MediaSessionId));
+        Assert.Equal((LiveMode.AudioOnly, 128, false, 12), (start.Mode, start.AudioBitrateKbps, start.AudioRed, start.MediaSessionId));
         Assert.Null(start.Region); // no picture, no crop
         live.EndIfMediaGone(null, 12);   // the audio-only session still runs
         Assert.True(live.IsLive);
@@ -158,7 +158,7 @@ public class AudioOnlyTests
     [Fact]
     public void Audio_only_broadcasts_are_validated()
     {
-        var ok = new StartLive(1, 2, "wss://x.org", Token, Video, null, true, LiveMode.AudioOnly, 256);
+        var ok = new StartLive(1, 2, "wss://x.org", Token, Video, null, true, LiveMode.AudioOnly, 160);
         Assert.Null(IpcValidator.Validate(ok));
         Assert.NotNull(IpcValidator.Validate(ok with { Audio = false }));
         Assert.NotNull(IpcValidator.Validate(ok with { AudioBitrateKbps = 0 }));
@@ -190,6 +190,7 @@ public class AudioOnlyTests
         new AudioOnlyStarted(3),
         new AudioOnlyStopped(3, StopReason.UserRequested, null),
         new StartLive(1, 3, "wss://x.org", Token, Video, null, true, LiveMode.AudioOnly, 128),
+        new StartLive(1, 3, "wss://x.org", Token, Video, null, true, LiveMode.AudioOnly, 96, AudioRed: false),
         new LiveStatus(1, LiveState.Live, null, 2, 0, 0, 0, null, ["a"], 131),
         new WatchStatus(1, LiveState.Live, null, "DJ", 0, true, ["b"], false, 129, 0.4),
     ];

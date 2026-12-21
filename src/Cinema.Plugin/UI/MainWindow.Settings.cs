@@ -37,6 +37,7 @@ internal sealed partial class MainWindow
         });
         if (!config.ShowAdvanced) return;
         Card("setEncoder", DrawEncoderSettings);
+        Card("setRadio", DrawRadioUploadSettings);
         Card("setServer", DrawOwnServer);
         Card("setServerWatch", DrawOwnServerWatch);
         Card("setDiagnostics", DrawDiagnostics);

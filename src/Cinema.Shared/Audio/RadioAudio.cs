@@ -10,8 +10,8 @@ public enum RadioQuality
 
 /// <summary>
 /// A108: settings for Radio's audio-only broadcasts. Music is captured as 48 kHz stereo and sent as Opus at a fixed maximum
-/// bitrate, with DTX (silence suppression) and RED (redundant copies) off: DTX can clip quiet passages and
-/// RED doubles the upload. Echo cancellation, noise suppression and gain control are not applied to the
+/// bitrate, with DTX (silence suppression) off, because it can clip quiet passages, and RED (a copy of the packet
+/// before in each packet) on, so a single lost packet is not heard. RED doubles the rate; A121: the player can turn it off. Echo cancellation, noise suppression and gain control are not applied to the
 /// music (LiveKit's AudioSource has no such options; the probe checks that nothing is applied).
 /// A113: listeners get mono: LiveKit's SDK does not ask the server for stereo when publishing.
 /// </summary>
@@ -20,34 +20,37 @@ public static class RadioAudio
     public const bool Dtx = false;
     public const int MinBitrateKbps = 32;
     public const int MaxBitrateKbps = 510; // Opus' maximum
-    public const bool Red = false;
 
-    /// <summary>Per-listener overhead on top of the Opus bitrate: RTP/UDP/IP headers at 50 packets a second.</summary>
+    /// <summary>Per-listener overhead on top of the Opus bitrate(s): RTP/UDP/IP headers at 50 packets a second, rounded up.
+    /// Measured with RTP headers: 96/128/160 = 105/137/169 kbps with RED off and 203/267/331 with it on; IP and UDP add about 11.</summary>
     public const int OverheadKbps = 24;
 
     public static int BitrateKbps(RadioQuality quality) => quality switch
     {
-        RadioQuality.High => 192,
-        RadioQuality.Studio => 256,
-        _ => 128,
+        RadioQuality.High => 128,
+        RadioQuality.Studio => 160,
+        _ => 96,
     };
 
     public static string Label(RadioQuality quality) => quality switch
     {
-        RadioQuality.High => "High (192 kbps)",
-        RadioQuality.Studio => "Studio (256 kbps)",
-        _ => "Standard (128 kbps)",
+        RadioQuality.High => "High (128 kbps)",
+        RadioQuality.Studio => "Studio (160 kbps)",
+        _ => "Standard (96 kbps)",
     };
+
+    /// <summary>A121: what one listener costs the host's upload, headers included. RED sends every packet twice.</summary>
+    public static int PerListenerKbps(RadioQuality quality, bool red) => BitrateKbps(quality) * (red ? 2 : 1) + OverheadKbps;
 
     /// <summary>
     /// How many listeners an upload speed carries when the server runs on this PC (each listener is sent its
     /// own copy). Keeps a fifth of the upload free for everything else. 0 when the speed is unknown or too low.
     /// </summary>
-    public static int ListenersFor(double uploadMbps, RadioQuality quality)
+    public static int ListenersFor(double uploadMbps, RadioQuality quality, bool red)
     {
         if (!double.IsFinite(uploadMbps) || uploadMbps <= 0) return 0;
         var usable = uploadMbps * 1000 * 0.8;
-        return (int)Math.Floor(usable / (BitrateKbps(quality) + OverheadKbps));
+        return (int)Math.Floor(usable / PerListenerKbps(quality, red));
     }
 
     /// <summary>

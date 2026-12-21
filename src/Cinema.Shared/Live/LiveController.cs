@@ -93,7 +93,7 @@ public sealed class LiveController
     /// <param name="mediaSessionId">The running screen capture (<see cref="Ipc.LiveMode.Video"/>) or audio-only session.</param>
     /// <param name="audioBitrateKbps">A108: Radio's preset for audio-only broadcasts; 0 for video.</param>
     public GoLiveResult RequestGoLive(bool consented, int? mediaSessionId, string serverUrl, string accessToken, string room,
-        LiveVideoSettings video, CaptureRegion? region, bool audio, LiveMode mode = Ipc.LiveMode.Video, int audioBitrateKbps = 0)
+        LiveVideoSettings video, CaptureRegion? region, bool audio, LiveMode mode = Ipc.LiveMode.Video, int audioBitrateKbps = 0, bool audioRed = true)
     {
         StartLive message;
         lock (gate)
@@ -104,7 +104,8 @@ public sealed class LiveController
             if (!consented) return GoLiveResult.ConsentRequired;
             if (!LiveText.IsRoomName(room)) return GoLiveResult.InvalidSettings;
             message = new StartLive(++idCounter, mediaSessionId.Value, serverUrl.Trim(), accessToken, video,
-                mode == Ipc.LiveMode.AudioOnly ? null : region, audio, mode, mode == Ipc.LiveMode.AudioOnly ? audioBitrateKbps : 0);
+                mode == Ipc.LiveMode.AudioOnly ? null : region, audio, mode, mode == Ipc.LiveMode.AudioOnly ? audioBitrateKbps : 0,
+                mode != Ipc.LiveMode.AudioOnly || audioRed);
             if (IpcValidator.Validate(message) is not null) return GoLiveResult.InvalidSettings;
             liveId = message.LiveId;
             liveMediaSession = message.MediaSessionId;

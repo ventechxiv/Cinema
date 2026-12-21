@@ -582,7 +582,7 @@ unsafe
             var radioLevel = Levels(20, 1500, l => l.Source);
             Check(radioLevel.Active && Math.Abs(radioLevel.PeakDb - -20f) < 3, $"audio-only session has meters at the tone's level (peak {radioLevel.PeakDb:0.0} dBFS, expected -20)");
 
-            Write(new StartLive(10, 20, liveUrl, pubToken, video, null, true, LiveMode.AudioOnly, 192));
+            Write(new StartLive(10, 20, liveUrl, pubToken, video, null, true, LiveMode.AudioOnly, 96)); // Standard, RED on (A121)
             var radioLive = ReadUntil(m => m is LiveStatus { LiveId: 10, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
             Check(radioLive?.State == Cinema.Shared.Live.LiveState.Live, $"audio-only broadcast live ({radioLive?.Detail ?? "no detail"}, {radioLive?.Encoder})");
             Check(radioLive is { Width: 0, Height: 0, Encoder: "audio only" }, "audio-only broadcast has no picture and no encoder");
@@ -613,6 +613,15 @@ unsafe
             // One at a time: a screen capture ends audio only, and audio only ends a screen capture.
             Write(new StartAudioOnly(21, appAudio));
             Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 21 }, 5000) is not null, "second audio-only session started");
+            // A121: "Save upload" sends it without the redundant copy: about half the rate for the same tone.
+            Write(new StartLive(11, 21, liveUrl, pubToken, video, null, true, LiveMode.AudioOnly, 96, AudioRed: false));
+            ReadUntil(m => m is LiveStatus { LiveId: 11, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000);
+            Check(ReadUntil(m => m is WatchStatus { WatchId: 3, HasAudio: true, Broadcaster: not null }, 15000) is not null, "the listener hears the broadcast without RED");
+            var singleRate = ReadUntil(m => m is LiveStatus { LiveId: 11, AudioKbps: > 0 }, 12000) as LiveStatus;
+            var redRatio = singleRate is null || radioRate is null ? 0 : radioRate.AudioKbps / (double)singleRate.AudioKbps;
+            Check(redRatio is > 1.6 and < 2.4, $"RED on sends about twice the sound of RED off ({radioRate?.AudioKbps} and {singleRate?.AudioKbps} kbps)");
+            Write(new StopLive(11));
+            ReadUntil(m => m is LiveStatus { LiveId: 11, State: Cinema.Shared.Live.LiveState.Off }, 8000);
             Write(new StartCapture(22, primary.Id, new CaptureOptions(false, null, 30)));
             Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: 21 }, 6000) is not null, "a screen capture started during audio only stops it");
             Check(ReadUntil(m => m is CaptureSurface { SessionId: 22 }, 5000) is not null, "the screen capture runs after that");
@@ -903,7 +912,7 @@ static class RadioAnalysis
 {
     // ---- Radio Part 1 (A108): is music sent through LiveKit untouched? ----
     // A publisher and a listener in this process, on the real server. Known signals go in as 48 kHz stereo
-    // with the Radio publish settings (max bitrate, DTX off, RED off); the listener measures what arrives.
+    // with the Radio publish settings (max bitrate, DTX off, RED on); the listener measures what arrives.
     public static void Run(string url, string apiKey, string apiSecret, Action<bool, string> check, bool singlePeerConnection = false)
     {
         const string radioRoom = "probe-radio";
@@ -929,9 +938,9 @@ static class RadioAnalysis
                 Source = LiveKit.Proto.TrackSource.SourceScreenshareAudio,
                 AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)bitrate * 1000 },
                 Dtx = Cinema.Shared.Audio.RadioAudio.Dtx,
-                Red = Cinema.Shared.Audio.RadioAudio.Red,
+                Red = true, // the shipped default (A121)
             }, CancellationToken.None).GetAwaiter().GetResult();
-            check(publication is not null, $"audio-only track published ({bitrate} kbps, DTX off, RED off, 48 kHz stereo)");
+            check(publication is not null, $"audio-only track published ({bitrate} kbps, DTX off, RED on, 48 kHz stereo)");
 
             // Wait for the listener to get the track.
             LiveKit.Rtc.RemoteAudioTrack? remote = null;

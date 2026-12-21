@@ -132,10 +132,10 @@ internal sealed partial class MainWindow
         if (ImGui.InputFloat("Upload speed (Mbps)##radio", ref upload, 0, 0, "%.1f")) config.RadioUploadMbps = Math.Clamp(upload, 0, 100_000);
         if (ImGui.IsItemDeactivatedAfterEdit()) save();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("From a speed test. Only used for the estimate below; never sent anywhere.");
-        var listeners = RadioAudio.ListenersFor(config.RadioUploadMbps, config.RadioQuality);
+        var listeners = RadioAudio.ListenersFor(config.RadioUploadMbps, config.RadioQuality, !config.RadioSaveUpload);
         ImGui.TextColored(Theme.Muted, config.RadioUploadMbps <= 0
             ? "Enter your upload speed to see how many listeners it can carry when you host on this PC."
-            : $"About {listeners} listener{(listeners == 1 ? "" : "s")} at {RadioAudio.Label(config.RadioQuality)} when hosting on this PC (each listener gets its own copy).");
+            : $"About {listeners} listener{(listeners == 1 ? "" : "s")} at {RadioAudio.Label(config.RadioQuality)} when hosting on this PC (each gets its own copy, about {RadioAudio.PerListenerKbps(config.RadioQuality, !config.RadioSaveUpload)} kbps).");
 
         // Keep the running session's volumes, mic device and talk-over in step with the settings.
         var resolved = RadioOptions(micOn: active ? audioOnly.MicLive : radioMicWanted);
@@ -166,6 +166,21 @@ internal sealed partial class MainWindow
         if (radioMessage is not null) ImGui.TextColored(Theme.Warn, radioMessage);
         else if (!active && audioOnly.LastStopMessage is { } stop) ImGui.TextColored(Theme.Muted, stop);
         ImGui.TextColored(Theme.Muted, "Emergency stop: Ctrl+Shift+F12 (works anywhere) · /kittycast stop");
+    }
+
+    /// <summary>A121: Settings, Advanced: sound-only broadcasts without redundant audio.</summary>
+    private void DrawRadioUploadSettings()
+    {
+        ImGui.TextColored(Theme.Accent, "Sound only");
+        var saveUpload = config.RadioSaveUpload;
+        if (ImGui.Checkbox("Save upload (no redundant audio)##radioSave", ref saveUpload)) { config.RadioSaveUpload = saveUpload; save(); }
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip("Upload for each listener, off / on:\n"
+                + string.Join("\n", RadioQualities.Select(q => $"{RadioAudio.Label(q)}: about {RadioAudio.PerListenerKbps(q, red: true)} / {RadioAudio.PerListenerKbps(q, red: false)} kbps")));
+        }
+        ImGui.TextColored(Theme.Muted, "Normally every bit of sound is sent twice, to cover short network losses. Turning this on sends it once: "
+            + "about half the upload, but losses are more likely to be heard. Only for Sound only; applies from the next Go live.");
     }
 
     private void DrawRadioApplicationPicker()

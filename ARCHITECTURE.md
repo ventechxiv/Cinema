@@ -56,7 +56,8 @@ Phase 0 research behind these decisions: [docs/RESEARCH.md](docs/RESEARCH.md).
   first message must carry it (constant-time compare), and the connecting process id must equal the
   launched process (`GetNamedPipeClientProcessId`).
 - **Framing:** uint32 length + UTF-8 JSON, max 1 MiB, polymorphic `type` discriminator, every
-  message validated (`IpcValidator`) on receipt. Protocol version 1.
+  message validated (`IpcValidator`) on receipt. The protocol version is
+  `IpcConstants.ProtocolVersion`.
 - **Lifetime:** companion exits when the pipe closes, on `Shutdown`, or when the game process exits
   (it watches the parent pid). Plugin unload sends `Shutdown`, then kills after 2 s.
 - **Runtime:** the companion is framework-dependent and is started with the .NET runtime that

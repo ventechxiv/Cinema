@@ -21,8 +21,10 @@
 - Host from this PC now also works when you go live with sound only (A118).
 - **Sound only** (on Share): broadcast sound without a picture, for music and DJ sets. Pick desktop audio (always without FFXIV
   and KittyCast) or one application, optionally your microphone (its own confirmation every time), a
-  quality (Standard 128, High 192 or Studio 256 kbps; listeners hear it in mono for now), and go live in your room. Music is sent
-  untouched; only the microphone can have background noise reduced (A108, A110).
+  quality (Standard 96, High 128 or Studio 160 kbps; listeners hear it in mono for now), and go live in your room. Music is sent
+  untouched; only the microphone can have background noise reduced (A108, A110, A121).
+- Sound only sends each bit of sound twice, which should make brief network losses harder to hear. If your
+  upload is tight, turn on **Save upload** in Settings, Advanced: about half the upload per listener (A121).
 - Screen-share broadcasts send their sound at up to 96 kbps with silence suppression off, so quiet
   passages and fade-outs come through cleanly, and with a backup copy of each packet, which
   should make brief network losses harder to hear (A114).

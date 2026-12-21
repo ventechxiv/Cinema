@@ -6,26 +6,33 @@ namespace Cinema.Tests;
 public class RadioAudioTests
 {
     [Theory]
-    [InlineData(RadioQuality.Standard, 128)]
-    [InlineData(RadioQuality.High, 192)]
-    [InlineData(RadioQuality.Studio, 256)]
+    [InlineData(RadioQuality.Standard, 96)]
+    [InlineData(RadioQuality.High, 128)]
+    [InlineData(RadioQuality.Studio, 160)]
     public void Presets(RadioQuality q, int kbps) => Assert.Equal(kbps, RadioAudio.BitrateKbps(q));
 
     [Fact]
-    public void Music_is_sent_without_dtx_or_red()
+    public void Music_is_sent_without_dtx() => Assert.False(RadioAudio.Dtx);
+
+    [Theory]
+    [InlineData(RadioQuality.Standard, 216, 120)]
+    [InlineData(RadioQuality.High, 280, 152)]
+    [InlineData(RadioQuality.Studio, 344, 184)]
+    public void Cost_per_listener_counts_the_redundant_copy(RadioQuality q, int withRed, int without)
     {
-        Assert.False(RadioAudio.Dtx);
-        Assert.False(RadioAudio.Red);
+        Assert.Equal(withRed, RadioAudio.PerListenerKbps(q, red: true));
+        Assert.Equal(without, RadioAudio.PerListenerKbps(q, red: false));
     }
 
     [Theory]
-    [InlineData(10, RadioQuality.Standard, 52)]   // 8000 / 152
-    [InlineData(10, RadioQuality.Studio, 28)]     // 8000 / 280
-    [InlineData(1, RadioQuality.Studio, 2)]
-    [InlineData(0, RadioQuality.Standard, 0)]
-    [InlineData(double.NaN, RadioQuality.Standard, 0)]
-    public void Listeners_for_an_upload_speed(double mbps, RadioQuality q, int listeners) =>
-        Assert.Equal(listeners, RadioAudio.ListenersFor(mbps, q));
+    [InlineData(10, RadioQuality.Standard, true, 37)]   // 8000 / (2 × 96 + 24)
+    [InlineData(10, RadioQuality.Standard, false, 66)]  // 8000 / (96 + 24)
+    [InlineData(10, RadioQuality.Studio, true, 23)]     // 8000 / 344
+    [InlineData(1, RadioQuality.Studio, true, 2)]
+    [InlineData(0, RadioQuality.Standard, true, 0)]
+    [InlineData(double.NaN, RadioQuality.Standard, false, 0)]
+    public void Listeners_for_an_upload_speed(double mbps, RadioQuality q, bool red, int listeners) =>
+        Assert.Equal(listeners, RadioAudio.ListenersFor(mbps, q, red));
 
     private static short[] Sine(double amp, int frames, bool left = true, bool right = true)
     {

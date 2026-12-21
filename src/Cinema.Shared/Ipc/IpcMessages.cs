@@ -139,9 +139,10 @@ public enum StopReason
 /// <param name="MediaSessionId">A110: the media session it publishes: a screen capture (<see cref="LiveMode.Video"/>) or an
 /// audio-only session (<see cref="LiveMode.AudioOnly"/>; then <paramref name="Video"/> and <paramref name="Region"/> are ignored).</param>
 /// <param name="AudioBitrateKbps">A108: Opus maximum bitrate for audio-only broadcasts (Radio presets); 0 for video broadcasts,
-/// which keep LiveKit's default audio settings.</param>
+/// which use <see cref="Cinema.Shared.Audio.BroadcastAudio"/>.</param>
+/// <param name="AudioRed">A121: redundant audio (RED) for audio-only broadcasts. Video broadcasts ignore it (always on, A114).</param>
 public sealed record StartLive(int LiveId, int MediaSessionId, string ServerUrl, string AccessToken,
-    LiveVideoSettings Video, CaptureRegion? Region, bool Audio, LiveMode Mode = LiveMode.Video, int AudioBitrateKbps = 0) : IpcMessage;
+    LiveVideoSettings Video, CaptureRegion? Region, bool Audio, LiveMode Mode = LiveMode.Video, int AudioBitrateKbps = 0, bool AudioRed = true) : IpcMessage;
 
 /// <summary>A110: what a broadcast publishes.</summary>
 public enum LiveMode

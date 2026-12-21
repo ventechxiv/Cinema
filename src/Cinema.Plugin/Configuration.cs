@@ -95,6 +95,8 @@ public sealed class Configuration : IPluginConfiguration
     public float RadioVolume { get; set; } = 1f;
     public bool RadioMuted { get; set; }
     public RadioQuality RadioQuality { get; set; } = RadioQuality.Standard;
+    /// <summary>A121: send sound-only broadcasts without the redundant copy (RED): about half the upload, lost packets are heard.</summary>
+    public bool RadioSaveUpload { get; set; }
     public bool RadioTalkOver { get; set; } = true;
     public float RadioTalkOverDepthDb { get; set; } = Ducker.DefaultDepthDb;
     public bool RadioMicNoiseSuppression { get; set; } = true;
