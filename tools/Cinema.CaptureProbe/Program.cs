@@ -514,6 +514,10 @@ unsafe
 
         // A61: the broadcaster goes live again in the same room, same identity and the same picture size
         // (the saved crop), while the viewer stays. The viewer must pick the new broadcast up by itself.
+        // The crop is the main monitor's top-left 640×360, whatever is on screen there; the probe's own grey window
+        // sits inside it, so a black picture means the pipeline lost it, not that the desktop was black there.
+        var greyShown = FlashWindow.Show();
+        if (greyShown) FlashWindow.Paint(128);
         Write(new StartCapture(7, primary.Id, new CaptureOptions(false, null, 30, appAudio)));
         Check(ReadUntil(m => m is CaptureSurface { SessionId: 7 }, 5000) is not null, "capture for the second broadcast started");
         Write(new StartLive(4, 7, liveUrl, pubToken, video, new CaptureRegion(0, 0, 640, 360), true));
@@ -526,9 +530,10 @@ unsafe
         {
             var (af, afps, aNonBlack) = Consume(new CaptureSurface(0, "watch", current.SharedTextureName, current.Width, current.Height, current.Generation),
                 TimeSpan.FromSeconds(3), Path.Combine(outDir, "cinema-probe-watch-again.bmp"));
-            Check(af > 15 && aNonBlack, $"second broadcast's picture reaches the same viewer ({af} frames in 3 s, {afps:0.0} FPS, {current.Width}×{current.Height}, generation {current.Generation})");
+            Check(af > 15 && aNonBlack, $"second broadcast's picture reaches the same viewer ({af} frames in 3 s, {afps:0.0} FPS, {current.Width}×{current.Height}, generation {current.Generation}{(greyShown ? ", probe window in the crop" : ", probe window NOT shown")})");
         }
         else Check(false, "second broadcast's picture reaches the same viewer (no surface)");
+        if (greyShown) FlashWindow.Close();
         Write(new StopCapture());
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 7 }, 8000) is not null, "second broadcast's capture stopped");
         Write(new StopWatch(1));
@@ -840,6 +845,9 @@ internal static unsafe class FlashWindow
 
     public static bool Show()
     {
+        // Shown more than once per run: without the reset, a later Show returned at once with the closed window's handle.
+        Ready.Reset();
+        hwnd = HWND.NULL;
         new Thread(Run) { IsBackground = true, Name = "probe flash window" }.Start();
         return Ready.Wait(3000) && hwnd != HWND.NULL;
     }
@@ -1073,10 +1081,17 @@ static class RadioAnalysis
         var ns = Start(noise.Start);
         var expectedNoise = 20 * Math.Log10(noiseAmp / Math.Sqrt(3));
         var noiseLevels = Enumerable.Range(1, 8).Select(s => Rms(ns + s * rate, rate, 0)).ToList();
-        var noiseSpread = noiseLevels.Max() - noiseLevels.Min();
         Console.WriteLine($"  noise per second (L, dBFS): {string.Join(" ", noiseLevels.Select(x => x.ToString("0.00")))}");
-        check(Math.Abs(noiseLevels.Average() - expectedNoise) <= 2.0 && noiseSpread <= 1.5,
-            $"steady noise is not reduced: {noiseLevels.Average():0.00} dBFS (sent {expectedNoise:0.00}), spread {noiseSpread:0.00} dB (no noise suppression)");
+        // Judged on the median, so one second with a lost packet (a brief dip the decoder conceals) doesn't fail it;
+        // a noise suppressor pulls every second down, or keeps changing the level, which this still catches:
+        // the median must be within 2 dB of what was sent and at least 6 of the 8 seconds within 0.75 dB of it.
+        var sortedNoise = noiseLevels.Order().ToList();
+        var noiseMedian = (sortedNoise[3] + sortedNoise[4]) / 2;
+        var steadySeconds = noiseLevels.Count(x => Math.Abs(x - noiseMedian) <= 0.75);
+        var noiseOutliers = string.Join(", ", noiseLevels.Select((x, k) => (x, k)).Where(p => Math.Abs(p.x - noiseMedian) > 0.75).Select(p => $"second {p.k + 1}: {p.x:0.00}"));
+        check(Math.Abs(noiseMedian - expectedNoise) <= 2.0 && steadySeconds >= 6,
+            $"steady noise is not reduced: median {noiseMedian:0.00} dBFS (sent {expectedNoise:0.00}), {steadySeconds} of 8 seconds within 0.75 dB of it"
+            + (noiseOutliers.Length > 0 ? $" (outside: {noiseOutliers})" : "") + " (no noise suppression)");
 
         var onsets = new List<string>();
         var gatingOk = true;

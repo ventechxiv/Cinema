@@ -72,6 +72,15 @@ server has our … track again after reconnecting", the viewer receiving again, 
   plain screen capture, before any broadcast: the desktop was still, and capture only delivers changes
   (45 frames on a rerun of that part).
 
+### Last results — 2026-12-20, evening (unreleased; probe changes after A114)
+
+- Unit: 429/429.
+- **Main probe, 5 runs** (server on this PC, game closed): each run failed only the known mono check
+  (5 of 5); every other check passed in all 5. Second broadcast's picture (now with the probe's grey
+  window in the crop): 5/5, 51–76 frames in 3 s. Noise (now judged on the median): 5/5, 8 of 8 seconds
+  within 0.75 dB. "Desktop audio excludes the parent process tree" ran in run 1 (pass) and was skipped in
+  runs 2–5 because other sound was playing on the PC (the probe prints SKIP).
+
 ### Last results — 2026-12-20, later (unreleased, AUDIT A113–A114)
 
 - Unit: 429/429.
@@ -183,7 +192,7 @@ server has our … track again after reconnecting", the viewer receiving again, 
 - Unit: 272/272. Probe (game closed, video playing): 75/75, including "the viewer sees who is in
   the room". A run with the video paused fails the picture checks (about 1 FPS): keep it playing.
 - Hosting probe: all pass; the router read-back logs all three forwards on this PC.
-- In game (0.1.0.8): a friend hosted on their own PC (NETGEAR) and the user watched at 1920×1044,
+- In game (0.1.0.8): a friend hosted on their own PC (another router brand) and the user watched at 1920×1044,
   29 FPS. The friend's first hosting run had its video ports unreachable; not explained yet.
 
 ### Earlier results — 2026-12-09 (0.1.0.8, AUDIT A75–A77)
@@ -193,7 +202,7 @@ server has our … track again after reconnecting", the viewer receiving again, 
   443, 7880–7882, so stop a self-hosted server first): downloads and checks the programs, makes keys,
   asks once for the firewall rules, opens the router ports, waits for the IP certificate, has a guest
   join `wss://<public IP>` through an invite, stops, and checks no server program is left. All pass
-  on a TP-Link router.
+  on the home router.
 - **In game (pending):** Settings → Host from this PC → 1. Set up, 2. Allow (Windows prompt),
   3. Broadcast through this PC; Go live shows the hosting steps and goes live; a friend joins by
   right-click invite; Stop broadcast closes hosting (Settings shows "Ready (not running)").
@@ -458,6 +467,61 @@ Results (user, 2026-12-07, one PC, local dev server):
 8. Software fallback: "encoder: software (OpenH264)", picture arrives (21–22 FPS to the encoder,
    22 ms per frame). Pass.
 9. Log: no encoder errors; the only software line is item 8's. Pass.
+
+## All pending in-game checks (AUDIT A93–A114), in test order — pending
+
+Router checks use `tools/hosting/Show-RouterForwards.ps1` (read-only: each hosting port's forward, owner,
+description and lease). **2nd PC** = needs a second PC or a friend running KittyCast. "Radio n" refers to
+the Radio Part 1 checklist below.
+
+**A. Your PC: start-up and settings**
+1. A99: the companion's log line says "Cinema.Capture 0.1.0.18 starting." and matches the plugin version.
+2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
+   `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
+3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server
+   programs (one time)…" once, then hosting starts. The next Go live doesn't update again.
+
+**B. Your PC: router forwards (A93–A95)**
+4. A93: while hosting, run Show-RouterForwards: TCP 443, TCP 7881 and UDP 7882 → this PC, "Cinema host",
+   a lease of at most 3600 s (or "permanent" with a log line if the router only allows those).
+5. A93: keep hosting 25 minutes and run it again: the lease went back up (renewed every 20 minutes).
+6. A93: Stop hosting and run it again: all three say "none".
+7. A95: press Go live and Stop at once while it's still starting: it ends at "Not hosting." within about
+   15 s (not Failed), and the forwards are "none".
+8. A93 leftovers: while hosting, end ffxiv_dx11 in Task Manager (a forced crash). Run Show-RouterForwards:
+   the three forwards are still there. Start the game and host again: the log says leftovers were removed
+   and the forwards are fresh. Stop: "none".
+9. A94: in the router's page, add a manual forward of TCP 443 to another device (or to this PC with a
+   different description), then Go live: it fails with a message naming the port and the device, and
+   Show-RouterForwards shows your manual forward unchanged. Remove the manual forward afterwards.
+
+**C. Your PC: tabs and Radio**
+10. A101: Home has no "Coming later: Radio" line and shows "My rooms" (Radio 1).
+11. Radio 2–6 (audio source and consent, indicator, microphone consent, talk-over, go live audio).
+12. Radio 8 (hotkey, `/kittycast stop` and Stop end audio and its broadcast), Radio 9 (switch prompts).
+
+**D. 2nd PC (you host, they join)**
+13. A102: they join with a room code; the room appears in their My rooms with your name; Join and
+    Forget work.
+14. A103/A104: you go live: their row shows "Live now · N watching" within about a minute; you stop:
+    Offline.
+15. A105: they turn on Notify and you go live: "<you> is live in <room>." with a Watch button; held during
+    combat or a duty and shown after; no second notice within 30 minutes.
+16. A102: you make a new room code; their Join is refused and offers "Remove this room".
+17. A97: invite them by right-click: you see them as "Guest" in the room. Tick "Use the player's first
+    name in right-click invites" and invite again: you see their first name.
+18. A100: they send you the same room code twice in a tell within 30 s: one Join prompt. Sent during
+    combat or a duty: the prompt appears once it ends, newest code only. Both Settings switches off: no
+    prompts.
+19. Radio 7 (Listening label), Radio 10 (music A/B, mono expected), Radio 12 (desktop audio not sent back).
+20. A108: with the microphone and its noise reduction on, a fan or keyboard behind you is quieter for them
+    than with it off; the music is unaffected.
+21. Radio 13 (A114: video broadcast sound, "encoder target 96 kbps" in your log).
+
+**E. Linux (a player on XIVLauncher.Core/Wine)**
+22. A107: Settings → own-server keys: saving works, or Settings says "Keys not set on this PC"; nothing
+    errors.
+23. Radio 11 (A112: broadcasting refused under Wine, listening works).
 
 ## In-game checklist (restyle Part 1, AUDIT A115–A118) — pending
 
