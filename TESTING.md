@@ -41,6 +41,29 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20, night (unreleased, AUDIT A114 final: 96 kbps, RED on)
+
+- Unit: 429/429.
+- **Audio cost** (`CINEMA_PROBE_AUDIOCOST`: 720p30 H.264 video at the 2500 kbps cap plus stereo music, 20 s
+  measured after 6 s; rates include RTP headers, not IP/UDP's ~11 kbps at 50 packets/s):
+
+  | Setting | Sent | Received | Lost | Concealed | Share of the video (2565 kbps measured) |
+  |---|---|---|---|---|---|
+  | RED on, 128 kbps (first A114 build) | 268 kbps | 264 kbps | 0 | 0 of 960,480 | 10.4% (33% of the 800 kbps 360p preset) |
+  | RED off, 128 kbps | 137 kbps | 133 kbps | 0 | 654 of 960,000 | 5.3% (17%) |
+  | **RED on, 96 kbps (chosen)** | 203 kbps | 200 kbps | 0 | 1,830 of 960,480 | 7.9% (25%) |
+
+  RED sends every packet twice, so it doubles the sound's rate. No packet loss could be added (loopback
+  to the local server), so what RED buys under loss is not measured; the few concealed samples are local
+  timing, not loss. When hosting from this PC every viewer's copy leaves your connection, so these are
+  per viewer.
+- **Audio only, no picture** (`CINEMA_PROBE_AUDIOCOST_SET`, sent with RTP headers), for the Radio presets:
+  RED off 64/96/128/160 kbps = 72/105/137/169 kbps; RED on = 139/203/267/331 kbps.
+- **Main probe** on the final setting: 102 PASS, 2 FAIL. Video broadcast sound: encoder target 96 kbps, 194 kbps
+  sent with RED's copies, DTX off. The failures: the known mono result, and "received 4 frames in 3 s" on
+  plain screen capture, before any broadcast: the desktop was still, and capture only delivers changes
+  (45 frames on a rerun of that part).
+
 ### Last results — 2026-12-20, later (unreleased, AUDIT A113–A114)
 
 - Unit: 429/429.
@@ -459,5 +482,5 @@ Results (user, 2026-12-07, one PC, local dev server):
     says "Desktop audio excludes the game … which include this companion").
 13. **Video broadcast sound (A114):** screen-share with music playing for a minute while a second PC
     watches; the sound is clean, including quiet passages and fade-outs (no thinning or dropouts in
-    the quiet parts). The host's companion log shows "Live N audio: … encoder target 128 kbps".
+    the quiet parts). The host's companion log shows "Live N audio: … encoder target 96 kbps".
 

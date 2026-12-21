@@ -184,9 +184,10 @@ public class RadioAudioTests
     }
 
     [Fact]
-    public void Video_broadcasts_send_sound_at_up_to_128_kbps_with_dtx_off()
+    public void Video_broadcasts_send_sound_at_up_to_96_kbps_with_dtx_off_and_red_on()
     {
-        Assert.Equal(128, BroadcastAudio.VideoBitrateKbps);
+        Assert.Equal(96, BroadcastAudio.VideoBitrateKbps);
         Assert.False(BroadcastAudio.VideoDtx);
+        Assert.True(BroadcastAudio.VideoRed);
     }
 }

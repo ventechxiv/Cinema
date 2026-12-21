@@ -94,9 +94,11 @@ public sealed record RadioPreferences(
     float TalkOverDepthDb,
     bool MicNoiseSuppression);
 
-/// <summary>A114: sound settings for video broadcasts (screen sharing): a fixed 128 kbps cap and DTX off.</summary>
+/// <summary>A114: sound settings for video broadcasts (screen sharing): a fixed 96 kbps cap (listeners get mono, A113), DTX off
+/// and RED on (each packet carries a copy of the one before, so a single lost packet is not heard; doubles the rate).</summary>
 public static class BroadcastAudio
 {
-    public const int VideoBitrateKbps = 128;
+    public const int VideoBitrateKbps = 96;
     public const bool VideoDtx = false;
+    public const bool VideoRed = true;
 }

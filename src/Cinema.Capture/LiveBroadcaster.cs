@@ -124,7 +124,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
                 // A108: audio-only (Radio) uses its preset with DTX and RED off. A114: video broadcasts send their sound
-                // at up to 128 kbps with DTX off (quiet passages are no longer thinned out); RED stays at LiveKit's default.
+                // at up to 96 kbps with DTX off (quiet passages are no longer thinned out) and RED on (covers single lost packets).
                 var options = AudioOnly
                     ? new TrackPublishOptions
                     {
@@ -138,6 +138,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                         Source = TrackSource.SourceScreenshareAudio,
                         AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)BroadcastAudio.VideoBitrateKbps * 1000 },
                         Dtx = BroadcastAudio.VideoDtx,
+                        Red = BroadcastAudio.VideoRed,
                     };
                 await room.LocalParticipant!.PublishTrackAsync(audioTrack, options, stop.Token);
                 audioWorker = Task.Run(AudioLoopAsync);

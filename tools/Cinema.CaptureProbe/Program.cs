@@ -23,6 +23,17 @@ if (Environment.GetEnvironmentVariable("CINEMA_PROBE_RADIO") is { Length: > 0 } 
     return radioFailures == 0 ? 0 : 1;
 }
 
+// Audio cost (A114 follow-up): CINEMA_PROBE_AUDIOCOST=<ws url> publishes a 720p30 video broadcast with music
+// three ways (RED on 128, RED off 128, RED on 96 kbps) and measures the sound's rate at both ends (keys from CINEMA_PROBE_KEYS).
+// CINEMA_PROBE_AUDIOCOST_SET=on:96,off:128 measures those RED:kbps settings instead,
+// as audio-only broadcasts (no picture), all at the same time.
+if (Environment.GetEnvironmentVariable("CINEMA_PROBE_AUDIOCOST") is { Length: > 0 } costUrl)
+{
+    var line = File.ReadLines(Environment.GetEnvironmentVariable("CINEMA_PROBE_KEYS")!).First(l => l.Contains(':'));
+    AudioCost.Run(costUrl, line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim());
+    return 0;
+}
+
 // Join test (A79): CINEMA_PROBE_JOIN_CONFIG=<Cinema.json> joins the saved watch invite with a 45 s limit and reports.
 if (Environment.GetEnvironmentVariable("CINEMA_PROBE_JOIN_CONFIG") is { Length: > 0 } joinConfig)
 {
@@ -454,7 +465,7 @@ unsafe
         var watchNames = ReadUntil(m => m is WatchStatus { ViewerNames.Count: > 0 }, 4000) as WatchStatus;
         Check(watchNames?.ViewerNames?.Contains(viewerName) == true, $"the viewer sees who is in the room ({string.Join(", ", watchNames?.ViewerNames ?? [])})");
 
-        // A114: a video broadcast's sound: the encoder targets the 128 kbps cap and DTX is not negotiated
+        // A114: a video broadcast's sound: the encoder targets the cap (BroadcastAudio) and DTX is not negotiated
         // (the server adds usedtx=1 to the Opus settings when it is on). From the companion's 5-second audio line.
         {
             string? audioLine = null;
@@ -1108,5 +1119,188 @@ static partial class EmergencyKeys
         keybd_event(f12, 0, KeyUp, 0);
         keybd_event(shift, 0, KeyUp, 0);
         keybd_event(ctrl, 0, KeyUp, 0);
+    }
+}
+
+/// <summary>
+/// A114 follow-up: what a video broadcast's sound costs with RED on or off and at 96 or 128 kbps. Publisher and
+/// listener in this process on the real server; a 720p30 H.264 picture (2500 kbps cap, the default preset) and a
+/// music-like stereo signal (chords that change every quarter second, a beat, some noise; no silence, so DTX
+/// would not matter). Measures payload and header bytes per second at both ends over 20 s after a 6 s settle.
+/// No packet loss can be added here: the loopback path to the local server loses nothing.
+/// </summary>
+static class AudioCost
+{
+    public static void Run(string url, string apiKey, string apiSecret)
+    {
+        var chosen = Environment.GetEnvironmentVariable("CINEMA_PROBE_AUDIOCOST_SET");
+        var settings = string.IsNullOrWhiteSpace(chosen) ? [(true, 128), (false, 128), (true, 96)]
+            : chosen.Split(',').Select(s => s.Split(':')).Select(p => (p[0].Trim() == "on", int.Parse(p[1]))).ToArray();
+        var withVideo = string.IsNullOrWhiteSpace(chosen);
+        void One((bool Red, int Kbps) s)
+        {
+            try { Measure(url, apiKey, apiSecret, s.Red, s.Kbps, withVideo); }
+            catch (Exception ex) { Console.WriteLine($"RESULT RED {(s.Red ? "on" : "off")} {s.Kbps} kbps: failed ({ex.Message})"); }
+        }
+        if (withVideo) foreach (var s in settings) One(s); // one at a time: each encodes a 720p picture
+        else Task.WaitAll(settings.Select(s => Task.Factory.StartNew(() => One(s), TaskCreationOptions.LongRunning)).ToArray());
+    }
+
+    private static void Measure(string url, string apiKey, string apiSecret, bool red, int kbps, bool withVideo)
+    {
+        const int rate = 48000, chans = 2, frameSamples = 480, width = 1280, height = 720;
+        var room = $"probe-cost-{(red ? "red" : "nored")}-{kbps}";
+        var now = DateTimeOffset.UtcNow;
+        var pubTok = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-cost-host", "Probe host", true, false, now);
+        var subTok = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-cost-viewer", "Probe viewer", false, true, now);
+        var host = new LiveKit.Rtc.Room();
+        var viewer = new LiveKit.Rtc.Room();
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
+                host.ConnectAsync(url, pubTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = false }, cts.Token).GetAwaiter().GetResult();
+                viewer.ConnectAsync(url, subTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = true }, cts.Token).GetAwaiter().GetResult();
+            }
+            // Picture: published like LiveBroadcaster's software path.
+            var video = new LiveKit.Rtc.VideoSource(width, height, isScreencast: true);
+            var videoTrack = video.CreateTrack("probe-cost-screen");
+            if (withVideo) host.LocalParticipant!.PublishTrackAsync(videoTrack, new LiveKit.Rtc.TrackPublishOptions
+            {
+                Source = LiveKit.Proto.TrackSource.SourceScreenshare,
+                VideoCodec = LiveKit.Proto.VideoCodec.H264,
+                Simulcast = false,
+                VideoEncoding = new LiveKit.Rtc.VideoEncodingOptions { MaxBitrate = 2_500_000, MaxFramerate = 30 },
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            // Sound: LiveBroadcaster's video-broadcast options (A114) with this run's RED and cap.
+            var audio = new LiveKit.Rtc.AudioSource(rate, chans, 200);
+            var audioTrack = audio.CreateTrack("probe-cost-audio");
+            host.LocalParticipant!.PublishTrackAsync(audioTrack, new LiveKit.Rtc.TrackPublishOptions
+            {
+                Source = LiveKit.Proto.TrackSource.SourceScreenshareAudio,
+                AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)kbps * 1000 },
+                Dtx = Cinema.Shared.Audio.BroadcastAudio.VideoDtx,
+                Red = red,
+            }, CancellationToken.None).GetAwaiter().GetResult();
+
+            var videoLoop = !withVideo ? Task.CompletedTask : Task.Run(() =>
+            {
+                var clock = Stopwatch.StartNew();
+                long n = 0;
+                while (!stop.IsCancellationRequested)
+                {
+                    var frame = LiveKit.Rtc.VideoFrame.Create(width, height, LiveKit.Proto.VideoBufferType.Bgra);
+                    var px = frame.DataMutable;
+                    var shift = (int)(n * 8 % width);
+                    for (var y = 0; y < height; y += 1)
+                        for (var x = 0; x < width; x++)
+                        {
+                            var o = (y * width + x) * 4;
+                            px[o] = (byte)((x + shift) & 0xFF); px[o + 1] = (byte)(y & 0xFF); px[o + 2] = (byte)((x ^ y) & 0xFF); px[o + 3] = 255;
+                        }
+                    video.CaptureFrame(frame, clock.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, LiveKit.Proto.VideoRotation._0);
+                    n++;
+                    var wait = n * 1000 / 30 - clock.ElapsedMilliseconds;
+                    if (wait > 0) Thread.Sleep((int)wait);
+                }
+            });
+            var audioLoop = Task.Run(() =>
+            {
+                var clock = Stopwatch.StartNew();
+                var rng = new Random(3);
+                double[] roots = [220, 261.63, 196, 246.94, 293.66, 174.61];
+                var phases = new double[6];
+                long f = 0;
+                while (!stop.IsCancellationRequested)
+                {
+                    var frame = LiveKit.Rtc.AudioFrame.Create(rate, chans, frameSamples);
+                    var d = frame.DataMutable;
+                    var root = roots[(int)(f / 25 % roots.Length)];
+                    double[] freqs = [root, root * 1.25, root * 1.5, root * 2];
+                    for (var i = 0; i < frameSamples; i++)
+                    {
+                        var t = (f * frameSamples + i) / (double)rate;
+                        var beat = Math.Exp(-((t % 0.5) * 12)); // a soft kick twice a second
+                        double l = 0, r = 0;
+                        for (var k = 0; k < freqs.Length; k++)
+                        {
+                            phases[k] += 2 * Math.PI * freqs[k] / rate;
+                            var s = Math.Sin(phases[k]) * 0.08;
+                            l += s * (k % 2 == 0 ? 1.0 : 0.6);
+                            r += s * (k % 2 == 0 ? 0.6 : 1.0);
+                        }
+                        var kick = Math.Sin(2 * Math.PI * 55 * t) * 0.25 * beat;
+                        var hiss = (rng.NextDouble() * 2 - 1) * 0.02;
+                        d[i * 2] = (short)Math.Clamp((l + kick + hiss) * 32767, -32768, 32767);
+                        d[i * 2 + 1] = (short)Math.Clamp((r + kick + hiss) * 32767, -32768, 32767);
+                    }
+                    audio.CaptureFrame(frame);
+                    f++;
+                    var wait = f * 10 - clock.ElapsedMilliseconds;
+                    if (wait > 0) Thread.Sleep((int)wait);
+                }
+            });
+
+            LiveKit.Rtc.RemoteAudioTrack? remoteAudio = null;
+            LiveKit.Rtc.RemoteVideoTrack? remoteVideo = null;
+            var waited = Stopwatch.StartNew();
+            while ((remoteAudio is null || (withVideo && remoteVideo is null)) && waited.ElapsedMilliseconds < 15000)
+            {
+                var tracks = viewer.RemoteParticipants.Values.SelectMany(p => p.TrackPublications.Values).Select(p => p.Track).ToList();
+                remoteAudio ??= tracks.OfType<LiveKit.Rtc.RemoteAudioTrack>().FirstOrDefault();
+                remoteVideo ??= tracks.OfType<LiveKit.Rtc.RemoteVideoTrack>().FirstOrDefault();
+                Thread.Sleep(100);
+            }
+            if (remoteAudio is null || (withVideo && remoteVideo is null)) throw new InvalidOperationException("the viewer did not get the tracks");
+            // Received audio has to be pulled for the receiver to decode it.
+            var stream = new LiveKit.Rtc.AudioStream(remoteAudio, rate, chans, null, 200, null!, null!);
+            var drain = Task.Run(async () => { try { await foreach (var _ in stream) if (stop.IsCancellationRequested) break; } catch (OperationCanceledException) { } });
+
+            Thread.Sleep(6000);
+            var a0 = Snapshot(audioTrack, remoteAudio, withVideo ? videoTrack : null);
+            var t0 = Stopwatch.GetTimestamp();
+            Thread.Sleep(20000);
+            var a1 = Snapshot(audioTrack, remoteAudio, withVideo ? videoTrack : null);
+            var secs = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
+            double K(ulong b) => b * 8 / 1000.0 / secs;
+            var sentPayload = K(a1.SentBytes - a0.SentBytes);
+            var sentAll = K(a1.SentBytes - a0.SentBytes + a1.SentHeader - a0.SentHeader);
+            var recvPayload = K(a1.RecvBytes - a0.RecvBytes);
+            var recvAll = K(a1.RecvBytes - a0.RecvBytes + a1.RecvHeader - a0.RecvHeader);
+            var videoAll = K(a1.VideoBytes - a0.VideoBytes + a1.VideoHeader - a0.VideoHeader);
+            var packets = (a1.SentPackets - a0.SentPackets) / secs;
+            Console.WriteLine($"RESULT RED {(red ? "on" : "off")} {kbps} kbps: sent {sentPayload:0} kbps payload / {sentAll:0} kbps with RTP headers ({packets:0} packets/s, encoder target {a1.Target / 1000:0} kbps); "
+                + $"received {recvPayload:0} / {recvAll:0} kbps; lost {a1.Lost - a0.Lost} packets, concealed {a1.Concealed - a0.Concealed} of {a1.Samples - a0.Samples} samples; "
+                + $"video sent {videoAll:0} kbps with headers; codec {a1.Fmtp}");
+            stop.Cancel();
+            Task.WaitAll([videoLoop, audioLoop], 3000);
+            stream.Dispose();
+            drain.Wait(2000);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { host.DisconnectAsync().Wait(5000); } catch (Exception) { }
+            try { viewer.DisconnectAsync().Wait(5000); } catch (Exception) { }
+        }
+    }
+
+    private readonly record struct Stats(ulong SentBytes, ulong SentHeader, ulong SentPackets, double Target, ulong RecvBytes, ulong RecvHeader,
+        long Lost, ulong Concealed, ulong Samples, ulong VideoBytes, ulong VideoHeader, string Fmtp);
+
+    private static Stats Snapshot(LiveKit.Rtc.LocalAudioTrack sent, LiveKit.Rtc.RemoteAudioTrack received, LiveKit.Rtc.LocalVideoTrack? video)
+    {
+        ulong sb = 0, sh = 0, sp = 0, rb = 0, rh = 0, conc = 0, samp = 0, vb = 0, vh = 0; long lost = 0; double target = 0; var fmtp = "";
+        foreach (var s in sent.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult())
+        {
+            if (s.OutboundRtp is { } o) { sb += o.Sent.BytesSent; sp += o.Sent.PacketsSent; sh += o.Outbound.HeaderBytesSent; target = o.Outbound.TargetBitrate; }
+            if (s.Codec is { } c && c.Codec_.MimeType.Contains("opus", StringComparison.OrdinalIgnoreCase)) fmtp = $"{c.Codec_.MimeType} \"{c.Codec_.SdpFmtpLine}\"";
+        }
+        foreach (var s in received.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult())
+            if (s.InboundRtp is { } i) { rb += i.Inbound.BytesReceived; rh += i.Inbound.HeaderBytesReceived; lost += i.Received.PacketsLost; conc += i.Inbound.ConcealedSamples; samp += i.Inbound.TotalSamplesReceived; }
+        if (video is not null) foreach (var s in video.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult())
+            if (s.OutboundRtp is { } o) { vb += o.Sent.BytesSent; vh += o.Outbound.HeaderBytesSent; }
+        return new Stats(sb, sh, sp, target, rb, rh, lost, conc, samp, vb, vh, fmtp);
     }
 }
