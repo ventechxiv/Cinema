@@ -239,7 +239,7 @@ internal sealed partial class MainWindow
         else if (status is { HasAudio: true, Broadcaster: not null, AudioKbps: > 0 } && (config.ShowAdvanced || status.AudioConcealedPercent >= 2))
             ImGui.TextColored(status.AudioConcealedPercent >= 2 ? Theme.Warn : Theme.Muted, LiveText.AudioHealth(status.AudioKbps, status.AudioConcealedPercent));
 
-        DrawCornerScreenOptions(compact: true); // A90
+        DrawCornerScreenOptions(); // A90
         if (Theme.BigButton("Leave")) live.StopWatch();
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "While you watch, your world screens show this broadcast instead of your own preview.");

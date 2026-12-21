@@ -109,7 +109,7 @@ internal sealed class CornerScreenWindow : Window
             save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Keep it where it is and let clicks pass through to the game.\nUnlock it in KittyCast's Settings or with /kittycast corner.");
+            ImGui.SetTooltip("Keep it where it is and let clicks pass through to the game.\nUnlock it on Decorate in KittyCast or with /kittycast corner.");
         ImGui.SameLine();
         if (Theme.SmallButton("Hide##corner"))
         {

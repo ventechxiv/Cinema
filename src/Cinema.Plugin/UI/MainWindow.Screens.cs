@@ -19,6 +19,7 @@ internal sealed partial class MainWindow
     {
         screens.KeepEmptyScreensVisible(); // empty screens show only while placing them (A67)
         PictureCard("decorateHeader", Cat.HeadphoneKitten, "Decorate", "Put screens in your house, or anywhere you go.");
+        Card("cornerScreen", DrawCornerScreenCard); // A127
         Card("screensAbout", () =>
         {
             ImGui.TextColored(Theme.Warn, "Experimental");

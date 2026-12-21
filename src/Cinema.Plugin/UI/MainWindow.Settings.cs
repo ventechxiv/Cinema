@@ -15,11 +15,6 @@ internal sealed partial class MainWindow
         Card("setHost", DrawHostSettings);
         Card("setNotify", DrawNotificationSettings);
         Card("setChat", DrawChatSettings);
-        Card("setCorner", () =>
-        {
-            ImGui.TextColored(Theme.Accent, "Corner screen");
-            DrawCornerScreenOptions(compact: false); // A90
-        });
         Card("setPrivacy", DrawPrivacySettings);
         Card("setAdvanced", () =>
         {
