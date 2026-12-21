@@ -9,12 +9,13 @@ namespace Cinema.Plugin.UI;
 /// <summary>
 /// A110: the Radio tab: listen to audio-only broadcasts, broadcast sound with no picture (music, DJ sets), and
 /// (later) a station. Audio-only sessions follow screen capture's rules: a source and a confirmation to start,
-/// the microphone's own confirmation every time, the indicator and the stop paths.
+/// the microphone's own confirmation every time, the indicator, the stop paths, and one media session at a time.
 /// </summary>
 internal sealed partial class MainWindow
 {
     private const string RadioConsentPopup = "Start audio capture?###CinemaRadioConsent";
     private const string RadioMicPopup = "Turn on the microphone?###CinemaRadioMic";
+    private const string SwitchPopup = "Switch capture?###CinemaSwitch";
 
     private static readonly (AudioChoice Choice, string Label, string Help)[] RadioChoices =
     [
@@ -33,6 +34,12 @@ internal sealed partial class MainWindow
     private bool openRadioMic;
     private string? radioMessage;
     private string? radioProblem;
+
+    // A111: the question asked before switching between a screen capture and audio only.
+    private string? switchQuestion;
+    private Action? switchThen;
+    private MediaKind switchTo;
+    private bool openSwitch;
 
     private AudioOptions RadioOptions(bool micOn) =>
         RadioAudio.Resolve(config.GetRadioPreferences(micOn), controller.AudioApps, out radioProblem);
@@ -186,10 +193,13 @@ internal sealed partial class MainWindow
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StartButtonHover);
             if (ImGui.Button("▶  Start audio", new Vector2(width, 32)))
             {
-                radioConsentChecked = false;
-                radioMicConsentChecked = false;
-                openRadioConsent = true;
-                controller.RefreshAudioSources();
+                AskToSwitch(MediaKind.AudioOnly, () =>
+                {
+                    radioConsentChecked = false;
+                    radioMicConsentChecked = false;
+                    openRadioConsent = true;
+                    controller.RefreshAudioSources();
+                });
             }
             ImGui.PopStyleColor(2);
             if (!canStart) ImGui.EndDisabled();
@@ -375,4 +385,49 @@ internal sealed partial class MainWindow
         ImGui.EndPopup();
     }
 
+    /// <summary>A111: runs <paramref name="then"/> now, or after the player agrees to stop the other media session.</summary>
+    private void AskToSwitch(MediaKind wanted, Action then)
+    {
+        var question = MediaSessions.SwitchQuestion(wanted, controller.IsActive, audioOnly.IsActive);
+        if (question is null)
+        {
+            then();
+            return;
+        }
+        switchQuestion = question;
+        switchThen = then;
+        switchTo = wanted;
+        openSwitch = true;
+    }
+
+    private void DrawSwitchModal()
+    {
+        if (openSwitch)
+        {
+            ImGui.OpenPopup(SwitchPopup);
+            openSwitch = false;
+        }
+        var open = true;
+        ImGui.SetNextWindowSize(new Vector2(400, 0), ImGuiCond.Always);
+        if (!ImGui.BeginPopupModal(SwitchPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        ImGui.TextWrapped(switchQuestion ?? "");
+        if (live.IsLive) ImGui.TextColored(Theme.Warn, "Your broadcast ends too.");
+        ImGui.TextColored(Theme.Muted, "KittyCast captures one thing at a time.");
+        ImGui.Spacing();
+        if (ImGui.Button("Yes, switch", new Vector2(120, 0)))
+        {
+            if (switchTo == MediaKind.AudioOnly) controller.RequestStop(); else audioOnly.RequestStop();
+            var then = switchThen;
+            switchThen = null;
+            ImGui.CloseCurrentPopup();
+            then?.Invoke();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new Vector2(120, 0)))
+        {
+            switchThen = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
+    }
 }

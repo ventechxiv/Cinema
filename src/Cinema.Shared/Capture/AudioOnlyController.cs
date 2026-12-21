@@ -15,14 +15,15 @@ public enum AudioOnlyState
 /// A110: plugin-side state of an audio-only session (Radio). The same rules as screen capture
 /// (<see cref="CaptureController"/>): it starts only through <see cref="RequestStart"/> with a picked source and the
 /// user's consent; the microphone needs its own consent every time and never carries over; every session has an id
-/// from the shared <see cref="MediaSessionIds"/>, so a late stop from an old session never ends a newer one.
-/// Pure logic, thread-safe, unit-tested.
+/// from the shared <see cref="MediaSessionIds"/>, so a late stop from an old session never ends a newer one; and it
+/// never starts while a screen capture runs (A111). Pure logic, thread-safe, unit-tested.
 /// </summary>
 public sealed class AudioOnlyController
 {
     private readonly object gate = new();
     private readonly Action<IpcMessage> send;
     private readonly MediaSessionIds ids;
+    private readonly Func<bool> otherMediaRunning;
     private readonly TimeProvider time;
 
     private AudioOnlyState state = AudioOnlyState.Offline;
@@ -33,10 +34,11 @@ public sealed class AudioOnlyController
     private AudioLevels? levels;
     private string? lastStop;
 
-    public AudioOnlyController(Action<IpcMessage> send, MediaSessionIds ids, TimeProvider? time = null)
+    public AudioOnlyController(Action<IpcMessage> send, MediaSessionIds ids, Func<bool>? otherMediaRunning = null, TimeProvider? time = null)
     {
         this.send = send;
         this.ids = ids;
+        this.otherMediaRunning = otherMediaRunning ?? (() => false);
         this.time = time ?? TimeProvider.System;
     }
 
@@ -97,6 +99,8 @@ public sealed class AudioOnlyController
     /// <param name="label">What is recorded, shown on the indicator.</param>
     public StartResult RequestStart(bool userConsented, bool micConsented, string label)
     {
+        // Asked outside our lock: the screen controller has its own.
+        if (otherMediaRunning()) return StartResult.OtherMediaRunning;
         StartAudioOnly message;
         lock (gate)
         {

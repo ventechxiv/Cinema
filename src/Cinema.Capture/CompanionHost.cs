@@ -26,7 +26,7 @@ internal sealed class CompanionHost : IAsyncDisposable
     private CaptureSession? session;
     private AudioSession? audio; // belongs to `session`; guarded by sessionGate
     private LiveBroadcaster? broadcaster; // publishes `session` or `audioOnly`; guarded by sessionGate
-    // A110: an audio-only session (Radio): sound with no screen capture.
+    // A110: an audio-only session (Radio): sound with no screen capture. Never runs together with `session` (A111).
     private AudioSession? audioOnly; // guarded by sessionGate
     private int audioOnlyId;
     private readonly SemaphoreSlim watchLock = new(1, 1);
@@ -124,6 +124,8 @@ internal sealed class CompanionHost : IAsyncDisposable
 
             case StartCapture start:
                 if (StopSession(null) is { } previous) await SendAsync(previous);
+                // A111: one media session at a time: a screen capture ends an audio-only session.
+                if (await StopAudioOnlyAsync(StopReason.UserRequested, "A screen capture started.") is { } replaced) await SendAsync(replaced);
                 CaptureSession? created = null;
                 created = CaptureSession.TryCreate(d3d!, start.SessionId, start.SourceId, start.Options,
                     surface => _ = SendAsync(surface),
@@ -334,9 +336,10 @@ internal sealed class CompanionHost : IAsyncDisposable
         _ = created.StartAsync();
     }
 
-    /// <summary>A110: starts sound capture with no screen.</summary>
+    /// <summary>A110: starts sound capture with no screen. Ends a running screen capture first (A111).</summary>
     private async Task StartAudioOnlyAsync(StartAudioOnly request)
     {
+        if (StopSession(StopReason.UserRequested, "Audio only started.") is { } screenEnded) await SendAsync(screenEnded);
         if (await StopAudioOnlyAsync(null) is { } old) await SendAsync(old);
         var created = new AudioSession(request.SessionId, parentPid, "");
         lock (sessionGate)

@@ -63,10 +63,11 @@ public sealed class Plugin : IDalamudPlugin
 
         var pluginDir = pi.AssemblyLocation.DirectoryName ?? throw new InvalidOperationException("No plugin directory.");
         companion = new CompanionClient(pluginDir, log);
-        // A110: screen captures and audio-only sessions share one id sequence.
+        // A110/A111: screen captures and audio-only sessions share one id sequence and never run together.
         var mediaIds = new MediaSessionIds();
-        controller = new CaptureController(companion.Send, null, mediaIds);
-        audioOnly = new AudioOnlyController(companion.Send, mediaIds);
+        AudioOnlyController? radio = null;
+        controller = new CaptureController(companion.Send, null, mediaIds, () => radio?.IsActive == true);
+        audioOnly = radio = new AudioOnlyController(companion.Send, mediaIds, () => controller.IsActive);
         controller.SetOptions(config.ToCaptureOptions(null));
         live = new LiveController(companion.Send);
         hosting = new Cinema.Shared.Hosting.HostController(companion.Send);

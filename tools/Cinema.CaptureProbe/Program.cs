@@ -530,7 +530,7 @@ unsafe
         Write(new StopWatch(2));
         Check(ReadUntil(m => m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "second watch stop acknowledged");
 
-        // ---- A110: audio-only sessions (Radio), through the same companion messages the plugin sends ----
+        // ---- A110/A111: audio-only sessions (Radio), through the same companion messages the plugin sends ----
         {
             Write(new StartAudioOnly(20, appAudio));
             Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 20 } or AudioOnlyStopped, 5000) is AudioOnlyStarted, "audio-only session started (no screen capture)");
@@ -565,9 +565,16 @@ unsafe
             Check(radioStop?.Reason == StopReason.EmergencyStop, $"emergency hotkey ends the audio-only session ({radioStop?.Reason})");
             Check(radioLiveOff, "emergency hotkey ends the audio-only broadcast");
 
+            // One at a time: a screen capture ends audio only, and audio only ends a screen capture.
+            Write(new StartAudioOnly(21, appAudio));
+            Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 21 }, 5000) is not null, "second audio-only session started");
+            Write(new StartCapture(22, primary.Id, new CaptureOptions(false, null, 30)));
+            Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: 21 }, 6000) is not null, "a screen capture started during audio only stops it");
+            Check(ReadUntil(m => m is CaptureSurface { SessionId: 22 }, 5000) is not null, "the screen capture runs after that");
             Write(new StartAudioOnly(23, appAudio));
-            Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 23 }, 5000) is not null, "a new audio-only session starts after that");
-            Write(new StopAudioOnly(20)); // late stop from an old session
+            Check(ReadUntil(m => m is CaptureStopped { SessionId: 22 }, 6000) is not null, "audio only started during a screen capture stops it");
+            Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 23 }, 5000) is not null, "the audio-only session runs after that");
+            Write(new StopAudioOnly(21)); // late stop from an old session
             Check(ReadUntil(m => m is AudioOnlyStopped, 1500) is null, "a stop for an old audio-only session is ignored");
             Write(new StopAudioOnly(23));
             Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: 23, Reason: StopReason.UserRequested }, 5000) is not null, "audio-only stop acknowledged");

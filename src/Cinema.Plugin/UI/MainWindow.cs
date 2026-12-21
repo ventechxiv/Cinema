@@ -75,6 +75,7 @@ internal sealed partial class MainWindow : Window
         ImGui.EndTabBar();
         DrawConsentModal();
         DrawRadioConsentModal(); // A110
+        DrawSwitchModal();       // A111
         DrawGoLiveModal();
     }
 
@@ -372,10 +373,14 @@ internal sealed partial class MainWindow : Window
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StartButtonHover);
             if (ImGui.Button("▶  Start preview", new Vector2(width, 34)))
             {
-                consentChecked = false;
-                micConsentChecked = false;
-                openConsent = true;
-                controller.RefreshAudioSources(); // the dialog names the audio; make sure the app list is current
+                // A111: one media session at a time; ask before ending audio only.
+                AskToSwitch(MediaKind.Screen, () =>
+                {
+                    consentChecked = false;
+                    micConsentChecked = false;
+                    openConsent = true;
+                    controller.RefreshAudioSources(); // the dialog names the audio; make sure the app list is current
+                });
             }
             ImGui.PopStyleColor(2);
             if (!canStart) ImGui.EndDisabled();
@@ -435,6 +440,7 @@ internal sealed partial class MainWindow : Window
         StartResult.ConsentRequired => "Capture needs your confirmation.",
         StartResult.InvalidOptions => "The capture options are invalid (check the region).",
         StartResult.MicConsentRequired => "The microphone needs its own confirmation.",
+        StartResult.OtherMediaRunning => "Stop the other capture first (one at a time).",
         _ => r.ToString(),
     };
 

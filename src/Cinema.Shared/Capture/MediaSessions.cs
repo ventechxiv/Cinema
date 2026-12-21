@@ -10,3 +10,22 @@ public sealed class MediaSessionIds
 
     public int Next() => Interlocked.Increment(ref last);
 }
+
+public enum MediaKind
+{
+    Screen,
+    AudioOnly,
+}
+
+/// <summary>A111: only one media session runs at a time; starting one asks to stop the other.</summary>
+public static class MediaSessions
+{
+
+    /// <summary>The question to ask before starting <paramref name="wanted"/>, or null when nothing else is running.</summary>
+    public static string? SwitchQuestion(MediaKind wanted, bool screenActive, bool audioOnlyActive) => wanted switch
+    {
+        MediaKind.AudioOnly when screenActive => "Stop the screen capture and start audio only?",
+        MediaKind.Screen when audioOnlyActive => "Stop audio only and start the screen capture?",
+        _ => null,
+    };
+}

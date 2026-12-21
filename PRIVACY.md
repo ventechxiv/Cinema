@@ -86,7 +86,8 @@ Privacy is a requirement, not an option.
   server, the sound, the quality and — if on — the microphone. The indicator (which stays visible when
   the game UI is hidden) shows "Capturing audio: <source>" and "ON AIR (audio)".
 - The broadcast is sound only: no picture is sent. It ends when the audio session ends for any reason
-  (Stop, `/kittycast stop`, Ctrl+Shift+F12, unload).
+  (Stop, `/kittycast stop`, Ctrl+Shift+F12, unload). Only one capture runs at a time: starting a screen
+  capture asks first and ends the audio session, and the other way round.
 - The same server, room, display name and invite rules as screen broadcasts apply (see above).
 - The upload speed you type is used for the listener estimate only and never sent anywhere.
 

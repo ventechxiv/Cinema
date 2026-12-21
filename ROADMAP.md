@@ -150,6 +150,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 |---|---|
 | Radio tab (Listen, Broadcast sound only, Station placeholder); Home's "Coming later" line removed (A110) | Built. In game: pending |
 | Audio-only sessions with screen capture's rules: source + consent, mic consent every time, shared session ids, indicator "Capturing audio" / "ON AIR (audio)", hotkey, `/kittycast stop` and stop buttons; one media-session rule for broadcasts (A110) | Tested (unit, probe). In game: pending |
+| One media session at a time, with a "Stop … and start …?" question (A111) | Tested (unit, probe). In game: pending |
 | Audio-only broadcasts: 48 kHz stereo Opus, Standard 128 / High 192 / Studio 256 kbps, DTX and RED off; music never processed; mic noise suppression optional (A108) | Tested (unit, probe with a real LiveKit server: unprocessed, but arrives mono; see AUDIT A108). In game: pending (music A/B) |
 | Talk-over ducking, 6–18 dB, smooth (A109) | Tested (unit). In game: pending |
 | "Listening: <room>" in the Watch view and corner screen; audio kbps and concealed % in stats; capacity hint from upload speed (A108) | Tested (unit, probe). In game: pending |

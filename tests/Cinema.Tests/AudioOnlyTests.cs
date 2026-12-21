@@ -6,7 +6,7 @@ using Cinema.Shared.Live;
 
 namespace Cinema.Tests;
 
-/// <summary>A110: audio-only sessions follow screen capture's rules, with one live rule for both kinds.</summary>
+/// <summary>A110/A111: audio-only sessions follow screen capture's rules, one media session at a time, one live rule.</summary>
 public class AudioOnlyTests
 {
     private readonly List<IpcMessage> sent = [];
@@ -19,8 +19,10 @@ public class AudioOnlyTests
 
     public AudioOnlyTests()
     {
-        screen = new CaptureController(sent.Add, null, ids);
-        audio = new AudioOnlyController(sent.Add, ids);
+        AudioOnlyController? a = null;
+        screen = new CaptureController(sent.Add, null, ids, () => a!.IsActive);
+        audio = new AudioOnlyController(sent.Add, ids, () => screen.IsActive);
+        a = audio;
         screen.OnConnected();
         audio.OnConnected();
         screen.Handle(new SourceList([new CaptureSourceInfo("monitor:DISPLAY1", CaptureSourceKind.Monitor, "Monitor 1", null, 1920, 1080, true, false)]));
@@ -97,6 +99,20 @@ public class AudioOnlyTests
         Assert.NotEqual(audioId, screenId);
         // Levels of the screen capture are not taken by the audio-only controller.
         Assert.False(audio.Handle(new AudioLevels(screenId, AudioMeterReading.Silent, AudioMeterReading.Silent, AudioMeterReading.Silent, 0, 0, 0, 0, 0)));
+    }
+
+    [Fact]
+    public void Only_one_media_session_at_a_time()
+    {
+        audio.SetOptions(Desktop);
+        Assert.Equal(StartResult.Sent, screen.RequestStart(true));
+        Assert.Equal(StartResult.OtherMediaRunning, audio.RequestStart(true, false, "a"));
+        Assert.Equal("Stop the screen capture and start audio only?", MediaSessions.SwitchQuestion(MediaKind.AudioOnly, screen.IsActive, audio.IsActive));
+        screen.RequestStop();
+        Assert.Null(MediaSessions.SwitchQuestion(MediaKind.AudioOnly, screen.IsActive, audio.IsActive));
+        Assert.Equal(StartResult.Sent, audio.RequestStart(true, false, "a"));
+        Assert.Equal(StartResult.OtherMediaRunning, screen.RequestStart(true));
+        Assert.Equal("Stop audio only and start the screen capture?", MediaSessions.SwitchQuestion(MediaKind.Screen, screen.IsActive, audio.IsActive));
     }
 
     [Fact]

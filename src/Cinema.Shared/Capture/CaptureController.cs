@@ -28,6 +28,8 @@ public enum StartResult
     InvalidOptions,
     /// <summary>The options include the microphone but the user has not consented to it separately.</summary>
     MicConsentRequired,
+    /// <summary>A111: the other kind of media session is running; stop it first (the UI asks).</summary>
+    OtherMediaRunning,
 }
 
 /// <summary>
@@ -41,6 +43,7 @@ public sealed class CaptureController
     private readonly Action<IpcMessage> send;
     private readonly TimeProvider time;
     private readonly MediaSessionIds? ids;
+    private readonly Func<bool> otherMediaRunning;
 
     private IReadOnlyList<CaptureSourceInfo> sources = [];
     private CaptureState state = CaptureState.Offline;
@@ -59,11 +62,13 @@ public sealed class CaptureController
     private AudioLevels? audioLevels;
 
     /// <param name="ids">A110: the id sequence shared with audio-only sessions (one per controller when null).</param>
-    public CaptureController(Action<IpcMessage> send, TimeProvider? time = null, MediaSessionIds? ids = null)
+    /// <param name="otherMediaRunning">A111: true while an audio-only session runs; a screen capture then does not start.</param>
+    public CaptureController(Action<IpcMessage> send, TimeProvider? time = null, MediaSessionIds? ids = null, Func<bool>? otherMediaRunning = null)
     {
         this.send = send;
         this.time = time ?? TimeProvider.System;
         this.ids = ids;
+        this.otherMediaRunning = otherMediaRunning ?? (() => false);
     }
 
     /// <summary>Raised (outside the lock) when capture stops for any reason other than the user pressing stop in the UI.</summary>
@@ -137,6 +142,7 @@ public sealed class CaptureController
     /// <param name="micConsented">The user separately confirmed the microphone (required when the options include it).</param>
     public StartResult RequestStart(bool userConsented, bool micConsented = false)
     {
+        if (otherMediaRunning()) return StartResult.OtherMediaRunning; // A111, asked outside our lock
         CaptureOptions opts;
         string id;
         int session;
