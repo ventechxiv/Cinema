@@ -181,6 +181,16 @@ public sealed class Configuration : IPluginConfiguration
     public bool CornerScreenLocked { get; set; }
     public float CornerScreenOpacity { get; set; } = 1f;
 
+    // A129: the media player window (its position is kept by ImGui, like the other windows')
+    /// <summary>Open it when a capture starts from an app with media controls, and close it after.</summary>
+    public bool PlayerAutoOpen { get; set; } = true;
+    public bool PlayerMinimised { get; set; }
+    /// <summary>Locked: it can't be dragged; the buttons still work.</summary>
+    public bool PlayerLocked { get; set; }
+    public bool PlayerWithHiddenUi { get; set; }
+    /// <summary>Two small ears on the player's top edge.</summary>
+    public bool CatEars { get; set; } = true;
+
     /// <summary>Creates the random install id on first use.</summary>
     public string EnsureLiveIdentity()
     {

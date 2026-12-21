@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Ipc;
+using Cinema.Shared.Player;
 using HostState = Cinema.Shared.Ipc.HostState;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
@@ -308,6 +309,7 @@ unsafe
     foreach (var a in audioList?.Apps ?? []) Console.WriteLine($"  app {a.ProcessId} {a.ProcessName}{(a.IsPlaying ? " (playing)" : "")}");
 
     BrowserSound();
+    MediaButtons();
 
     var appAudio = new Cinema.Shared.Audio.AudioOptions(Cinema.Shared.Audio.AudioCaptureMode.Application, probePid, 1f, false, false, null, 1f, false);
     Write(new StartCapture(3, primary.Id, new CaptureOptions(false, null, 30, appAudio)));
@@ -700,6 +702,42 @@ unsafe
     return failures.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // A129: the companion finds a media session of the probe's own as "the captured app", and its buttons work.
+    // Only ever presses the probe's own session: whatever else is playing on this PC is left alone.
+    void MediaButtons()
+    {
+        ProbeMediaSession own;
+        try { own = new ProbeMediaSession("Probe\u202e song", "Probe artist"); }
+        catch (Exception ex) { Console.WriteLine($"SKIP media buttons: Windows could not play the probe's silent track ({ex.GetType().Name}: {ex.Message})"); return; }
+        using (own)
+        {
+            var playingBy = DateTime.UtcNow.AddSeconds(5);
+            while (!own.IsPlaying && DateTime.UtcNow < playingBy) Thread.Sleep(50);
+            if (!own.IsPlaying) { Console.WriteLine("SKIP media buttons: the probe's silent track did not start (Windows media features missing?)"); return; }
+            Write(new WatchPlayer(true, null));
+            Write(new StartCapture(31, primary.Id, new CaptureOptions(false, null, 30, new Cinema.Shared.Audio.AudioOptions(Cinema.Shared.Audio.AudioCaptureMode.Application, probePid, 1f, false, false, null, 1f, false))));
+            var found = ReadUntil(m => m is PlayerStatus { Captured: true, State: PlayerPlayState.Playing, Title: not null }, 8000) as PlayerStatus;
+            Check(found is { Title: "Probe song", Artist: "Probe artist", CanPause: true, CanNext: true, CanPrevious: false }, $"the captured app's media session is found ({found?.AppName}, next {found?.CanNext}, previous {found?.CanPrevious})");
+            if (found is not null)
+            {
+                Write(new PlayerCommand(1, PlayerButton.Pause, found.AppId));
+                Check(ReadUntil(m => m is PlayerStatus { Captured: true, State: PlayerPlayState.Paused }, 5000) is not null && !own.IsPlaying, "Pause pauses it, and the new state is reported");
+                Write(new PlayerCommand(2, PlayerButton.PlayPause, found.AppId));
+                Check(ReadUntil(m => m is PlayerStatus { Captured: true, State: PlayerPlayState.Playing }, 5000) is not null, "Play/Pause plays it again");
+                Write(new PlayerCommand(3, PlayerButton.Next, found.AppId));
+                Check(ReadUntil(m => m is PlayerCommandResult { CommandId: 3 }, 5000) is PlayerCommandResult { Ok: true }, "Next is taken");
+                Thread.Sleep(300);
+                Check(own.NextPresses == 1, $"and pressed once ({own.NextPresses})");
+                Write(new PlayerCommand(4, PlayerButton.Previous, found.AppId));
+                Check(ReadUntil(m => m is PlayerCommandResult { CommandId: 4 }, 5000) is PlayerCommandResult { Ok: false, Detail: PlayerController.NoControls }, "Previous, which it doesn't have, is refused with a reason");
+            }
+            Write(new WatchPlayer(false, null));
+            Write(new StopCapture());
+            ReadUntil(m => m is CaptureStopped { SessionId: 31 }, 5000);
+        }
+        Check(ReadUntil(m => m is PlayerStatus, 1500) is null, "no media reports after the window is closed");
+    }
+
     // A128: a browser (Edge, with a throwaway profile) is listed before it plays anything, and choosing it then also
     // captures sound that starts later, from the helper process the browser starts for it.
     void BrowserSound()

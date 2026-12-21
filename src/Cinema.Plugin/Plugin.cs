@@ -5,6 +5,7 @@ using Cinema.Plugin.UI;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Ipc;
 using Cinema.Shared.Live;
+using Cinema.Shared.Player;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
@@ -32,6 +33,12 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windows = new("Cinema");
     // The capture indicator lives apart so it stays visible when the game UI is hidden (privacy).
     private readonly WindowSystem overlays = new("CinemaOverlays");
+    // A129: the media player, apart because a setting keeps it visible when the game UI is hidden.
+    private readonly WindowSystem playerWindows = new("CinemaPlayer");
+    private readonly PlayerController player;
+    private readonly PlayerWindow playerWindow;
+    private readonly PlayerWindowRules playerRules = new();
+    private int? playerCapture;
     private readonly WhatsNewWindow whatsNew;
     private readonly MainWindow main;
     private SharedTextureReceiver? receiver;
@@ -81,6 +88,10 @@ public sealed class Plugin : IDalamudPlugin
         companion.Connected += live.OnConnected;
         companion.Disconnected += _ => live.OnDisconnected();
         companion.Disconnected += _ => hosting.OnDisconnected();
+        player = new PlayerController(companion.Send);
+        companion.Connected += player.OnConnected;
+        companion.Disconnected += _ => player.OnDisconnected();
+        player.CommandFailed += OnPlayerCommandFailed;
         live.Notice += OnLiveNotice;
         companion.MessageReceived += OnCompanionMessage;
         controller.Stopped += OnCaptureStopped;
@@ -102,6 +113,11 @@ public sealed class Plugin : IDalamudPlugin
         // A90: the corner screen hides with the game's UI, like Cinema's other windows.
         windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));
 
+        playerWindow = new PlayerWindow(config, Save, player, PlayerRoleNow);
+        playerWindows.AddWindow(playerWindow);
+        main.PlayerOpen = () => playerWindow.IsOpen;
+        main.TogglePlayer = TogglePlayer;
+
         // World screens are part of the scene, so keep drawing when the player hides the UI or enters
         // group pose; Cinema's own window is then skipped by hand in OnDraw.
         pi.UiBuilder.DisableUserUiHide = true;
@@ -109,7 +125,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw += OnDraw;
         pi.UiBuilder.OpenMainUi += ToggleMain;
         pi.UiBuilder.OpenConfigUi += main.OpenSettings;
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open KittyCast. /kittycast stop — stop capturing immediately. /kittycast corner — corner screen on, unlock, off. /kittycast settings — settings. /kittycast changelog — what changed in each version." });
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open KittyCast. /kittycast stop — stop capturing immediately. /kittycast corner — corner screen on, unlock, off. /kittycast player — media player; play, pause, playpause, next and prev press its buttons. /kittycast settings — settings. /kittycast changelog — what changed in each version." });
         commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
     }
 
@@ -133,6 +149,45 @@ public sealed class Plugin : IDalamudPlugin
         else { config.CornerScreen = false; said = "Corner screen off."; }
         Save();
         chat.Print("[KittyCast] " + said);
+    }
+
+    private PlayerRole PlayerRoleNow() => PlayerWindowRules.RoleOf(controller.IsActive || audioOnly.IsActive, live.IsWatching);
+
+    private void TogglePlayer()
+    {
+        playerWindow.IsOpen = !playerWindow.IsOpen;
+        playerRules.ByHand();
+        if (playerWindow.IsOpen) StartCompanion();
+    }
+
+    /// <summary>A129: a button press typed as a command or from a macro. Only OnCommand calls this.</summary>
+    private void PlayerCommand(PlayerButton button)
+    {
+        if (PlayerRoleNow() == PlayerRole.Listener)
+        {
+            chat.Print("[KittyCast] No media controls while you're watching a room.");
+            return;
+        }
+        StartCompanion();
+        player.Press(button, command: true);
+    }
+
+    // May come from the companion's reader thread; chat is safe to print from there.
+    private void OnPlayerCommandFailed(string message) => chat.Print("[KittyCast] " + message + ".");
+
+    /// <summary>A129, once a frame: opens and closes the player with a capture, and looks at media apps only while needed.</summary>
+    private void UpdatePlayer()
+    {
+        var capture = controller.ActiveSessionId ?? audioOnly.ActiveSessionId;
+        if (capture != playerCapture)
+        {
+            playerCapture = capture;
+            if (capture is not null) player.Choose(null); // a new capture starts with its own app again
+        }
+        var sound = (controller.ActiveSessionId is not null ? controller.Options.Audio : audioOnly.Options)?.Mode ?? Cinema.Shared.Audio.AudioCaptureMode.Off;
+        if (playerRules.Update(config.PlayerAutoOpen, capture, sound, playerWindow.IsOpen, player.Status) is { } open) playerWindow.IsOpen = open;
+        player.SetWatching(playerWindow.IsOpen ? PlayerRoleNow() == PlayerRole.Host : playerRules.WantsStatus(config.PlayerAutoOpen, capture));
+        player.Tick();
     }
 
     private void ToggleMain() => main.Toggle();
@@ -215,6 +270,7 @@ public sealed class Plugin : IDalamudPlugin
         if (live.Handle(message)) return;
         if (hosting.Handle(message)) return;
         if (main.HandleRoomCode(message)) return;
+        if (player.Handle(message)) return; // A129
         if (audioOnly.Handle(message)) return; // A110: its own messages and its levels; the rest is the screen capture's
         controller.Handle(message);
     }
@@ -315,6 +371,14 @@ public sealed class Plugin : IDalamudPlugin
         invites.Draw();
         try
         {
+            UpdatePlayer();
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Media player update failed.");
+        }
+        try
+        {
             UpdateLiveNow();
         }
         catch (Exception ex)
@@ -322,7 +386,9 @@ public sealed class Plugin : IDalamudPlugin
             log.Error(ex, "Live-now update failed.");
         }
         // Hidden UI / group pose: screens and the capture indicator only.
-        if (!gameGui.GameUiHidden && !clientState.IsGPosing) windows.Draw();
+        var uiHidden = gameGui.GameUiHidden || clientState.IsGPosing;
+        if (!uiHidden) windows.Draw();
+        if (!uiHidden || config.PlayerWithHiddenUi) playerWindows.Draw();
         overlays.Draw();
     }
 
@@ -377,6 +443,25 @@ public sealed class Plugin : IDalamudPlugin
             case "pip":
                 ToggleCorner();
                 break;
+            case "player":
+                TogglePlayer();
+                break;
+            case "play":
+                PlayerCommand(PlayerButton.Play);
+                break;
+            case "pause":
+                PlayerCommand(PlayerButton.Pause);
+                break;
+            case "playpause":
+                PlayerCommand(PlayerButton.PlayPause);
+                break;
+            case "next":
+                PlayerCommand(PlayerButton.Next);
+                break;
+            case "prev":
+            case "previous":
+                PlayerCommand(PlayerButton.Previous);
+                break;
             case "settings":
                 main.OpenSettings();
                 break;
@@ -408,9 +493,11 @@ public sealed class Plugin : IDalamudPlugin
         controller.Stopped -= OnCaptureStopped;
         audioOnly.Stopped -= OnAudioOnlyStopped;
         live.Notice -= OnLiveNotice;
+        player.CommandFailed -= OnPlayerCommandFailed;
         companion.Dispose();
         windows.RemoveAllWindows();
         overlays.RemoveAllWindows();
+        playerWindows.RemoveAllWindows();
         screens.Dispose();
         receiver?.Dispose();
         receiver = null;

@@ -587,7 +587,8 @@ the Radio Part 1 checklist below.
 12. Settings: turn **Advanced** on: encoder, own server, developer tools and diagnostics appear, and frame
     rates show on Share. Off: they are gone.
 13. The corner screen, a chat Join prompt and `/kittycast changelog` open in the new colours and still work.
-
+    A127: Decorate has a Corner screen card with a description and a button that turns it on and off; Settings
+    no longer has it.
 14. A119: tick **Microphone** before a capture and turn it on during one: both dialogs say it is sent to everyone
     in the room while you're live and stays on this PC when you're not. Turned on while live, the dialog also
     warns that the room hears you at once. The join prompt says joining sends no picture or sound.
@@ -630,4 +631,27 @@ the Radio Part 1 checklist below.
 14. **A121:** the quality list says 96, 128 and 160 kbps and starts at Standard (96). Settings, Advanced,
     **Save upload**: the tooltip gives the cost per listener both ways, and turning it on raises the listener
     estimate on Share → Sound only. From the next Go live, "kbps sent" is about half.
+15. **A128:** with a browser open and nothing playing, Share → Sound only → One application lists it by name.
+    Pick it, start the audio, then play a YouTube video: the meter moves and a listener hears it. Pause, wait a
+    minute and play again: still heard.
+
+### Media player (A129), in game
+
+1. **Spotify app:** play a song, then Share → Sound only → One application → Spotify, and start. The player opens by
+   itself with Spotify, the song and the artist. Previous, Pause, Play and Next work, and the song name changes with the track.
+2. **YouTube in your browser:** capture the browser (window or sound only) while a video plays. The player shows the
+   browser and the video's title, and Play/Pause works. Previous and Next are greyed out when YouTube doesn't offer them.
+   With Spotify open too, the list icon lets you switch between them.
+3. **Minimise and expand:** the arrow shrinks it to the three buttons and a small arrow, which brings it back.
+4. **Dragging:** in both sizes it moves from anywhere that isn't a button. After `/xlplugins` off and on, or a game
+   restart, it is where you left it, in the same size.
+5. **Lock:** the padlock keeps it in place, the buttons still work, and it unlocks again.
+6. **Macro:** make a macro with `/kittycast playpause`, `/kittycast next`, `/kittycast prev`, `/kittycast play` and
+   `/kittycast pause` (one per macro) and press them from the hotbar. Chat stays quiet when they work. With every
+   media app closed it says "No media controls for this app".
+7. **Opens and closes:** it closes when the capture ends. Closed by hand (`/kittycast player`), it stays closed for
+   that capture. With "Open it when I share…" off in Settings it never opens by itself.
+8. **Game UI hidden:** it hides with the UI, and stays with "Keep it visible when the game UI is hidden" on.
+9. **A listener on a second PC** joins and types `/kittycast player`: they see "The buttons are for whoever is
+   sharing." and no buttons, in both sizes, and `/kittycast pause` on their PC does nothing to your music.
 

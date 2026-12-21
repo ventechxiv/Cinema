@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Ipc;
+using Cinema.Shared.Player;
 
 namespace Cinema.Tests;
 
@@ -34,6 +35,11 @@ public class IpcFramingTests
         new CaptureStats(7, 60, 30, 30, 2, 0.05),
         new IpcError("startFailed", "nope"),
         new Shutdown(),
+        new WatchPlayer(true, null), new WatchPlayer(false, @"C:\Program Files\App\app.exe"),
+        PlayerStatus.None,
+        new PlayerStatus(true, "Spotify.exe", "Spotify", true, PlayerPlayState.Playing, true, true, true, false, "Título 日本", "Artist", [new PlayerApp("Spotify.exe", "Spotify"), new PlayerApp("MSEdge", "Microsoft Edge")]),
+        new PlayerCommand(3, PlayerButton.PlayPause, "MSEdge"), new PlayerCommand(4, PlayerButton.Next, null),
+        new PlayerCommandResult(3, true, null), new PlayerCommandResult(4, false, "nope"),
     ];
 
     [Theory]
@@ -83,6 +89,15 @@ public class IpcFramingTests
     [InlineData("""{"type":"captureSurface","sourceId":"monitor:A","sharedTextureName":"CinemaCapture_AB","width":99999,"height":100,"generation":1}""")]
     [InlineData("""{"type":"captureStats","sourceFps":"NaN","deliveredFps":1,"framesSkipped":0,"framesDropped":0,"avgCopyMs":0}""")]
     [InlineData("""{"type":"captureStopped","reason":"explode"}""")]
+    [InlineData("""{"type":"playerCommand","commandId":1,"button":"format"}""")]
+    [InlineData("""{"type":"playerCommand","commandId":0,"button":"next"}""")]
+    [InlineData("""{"type":"playerCommand","commandId":1,"button":"next","chosenId":"a\nb"}""")]
+    [InlineData("""{"type":"playerCommandResult","commandId":-1,"ok":true}""")]
+    [InlineData("""{"type":"watchPlayer","on":true,"chosenId":""}""")]
+    [InlineData("""{"type":"playerStatus","available":true,"appId":"x","appName":"x","state":"playing","title":"a\u202eb","apps":[]}""")]
+    [InlineData("""{"type":"playerStatus","available":true,"appId":null,"appName":"x","state":"playing","apps":[]}""")]
+    [InlineData("""{"type":"playerStatus","available":false,"canNext":true,"state":"stopped","apps":[]}""")]
+    [InlineData("""{"type":"playerStatus","available":false,"state":"stopped"}""")]
     [InlineData("""{"type":"startCapture","sessionId":0,"sourceId":"monitor:A","options":{"showCursor":false,"maxFps":30}}""")]
     [InlineData("""{"type":"captureStopped","sessionId":-3,"reason":"error"}""")]
     public void Hostile_payloads_are_rejected(string json)

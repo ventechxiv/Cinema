@@ -13,6 +13,7 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Accent, "Settings");
         Card("setName", DrawNameSettings);
         Card("setHost", DrawHostSettings);
+        Card("setPlayer", DrawPlayerSettings);
         Card("setNotify", DrawNotificationSettings);
         Card("setChat", DrawChatSettings);
         Card("setPrivacy", DrawPrivacySettings);

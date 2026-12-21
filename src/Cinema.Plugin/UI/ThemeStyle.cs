@@ -111,6 +111,77 @@ internal static partial class Theme
         return pressed;
     }
 
+    /// <summary>A129: a round button with an icon; pink for the main one. Greyed out and not clickable when disabled.</summary>
+    public static bool RoundButton(string id, FontAwesomeIcon icon, float size, bool main, bool enabled)
+    {
+        if (!enabled) ImGui.BeginDisabled();
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, size / 2);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
+        ImGui.PushFont(UiBuilder.IconFont);
+        var label = icon.ToIconString() + "##" + id;
+        var clicked = main ? Coloured(label, new Vector2(size), Pink, PinkHover, PinkPressed) : Coloured(label, new Vector2(size), Lavender, LavenderHover, LavenderPressed);
+        ImGui.PopFont();
+        ImGui.PopStyleVar(2);
+        if (!enabled) ImGui.EndDisabled();
+        return clicked;
+    }
+
+    /// <summary>A129: a small quiet icon (minimise, lock) that lights up under the mouse.</summary>
+    public static bool IconButton(string id, FontAwesomeIcon icon, float size)
+    {
+        var at = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton(id, new Vector2(size));
+        var hovered = ImGui.IsItemHovered();
+        var draw = ImGui.GetWindowDrawList();
+        if (hovered) draw.AddRectFilled(at, at + new Vector2(size), ImGui.GetColorU32(BorderStrong), size / 2);
+        ImGui.PushFont(UiBuilder.IconFont);
+        var glyph = icon.ToIconString();
+        var font = ImGui.GetFontSize() * 0.75f;
+        var glyphSize = ImGui.CalcTextSize(glyph) * 0.75f;
+        draw.AddText(ImGui.GetFont(), font, at + (new Vector2(size) - glyphSize) / 2, ImGui.GetColorU32(hovered ? Text : Muted), glyph);
+        ImGui.PopFont();
+        return clicked;
+    }
+
+    /// <summary>
+    /// A129: two small ears just above the window's top edge. Drawn outside the window, so they cover nothing in it and
+    /// never take a click. Call in Draw; <paramref name="inset"/> is how far from each side they stand.
+    /// </summary>
+    public static void CatEars(Vector2 windowPosition, float width, float inset)
+    {
+        var s = Scale;
+        var (w, h) = (20 * s, 13 * s);
+        var draw = ImGui.GetWindowDrawList();
+        draw.PushClipRect(windowPosition - new Vector2(0, h + 2 * s), windowPosition + new Vector2(width, 1), false);
+        Ear(windowPosition + new Vector2(inset, 1), 0.3f);
+        Ear(windowPosition + new Vector2(width - inset - w, 1), 0.7f);
+        draw.PopClipRect();
+
+        void Ear(Vector2 corner, float tip)
+        {
+            Vector2 left = corner, right = corner + new Vector2(w, 0), top = corner + new Vector2(w * tip, -h);
+            var middle = (left + right) / 2;
+            draw.AddTriangleFilled(left, top, right, ImGui.GetColorU32(Pink));
+            // The inside of the ear, a little darker.
+            draw.AddTriangleFilled(Vector2.Lerp(middle, left, 0.5f), Vector2.Lerp(middle, top, 0.62f), Vector2.Lerp(middle, right, 0.5f), ImGui.GetColorU32(PinkPressed));
+        }
+    }
+
+    /// <summary>The text cut with "…" to fit <paramref name="width"/>.</summary>
+    public static string Ellipsis(string text, float width)
+    {
+        if (ImGui.CalcTextSize(text).X <= width) return text;
+        var (low, high) = (0, text.Length);
+        while (low < high)
+        {
+            var mid = (low + high + 1) / 2;
+            if (ImGui.CalcTextSize(text[..mid] + "…").X <= width) low = mid;
+            else high = mid - 1;
+        }
+        if (low > 0 && char.IsHighSurrogate(text[low - 1])) low--;
+        return text[..low].TrimEnd() + "…";
+    }
+
     private static bool Coloured(string label, Vector2? size, Vector4 normal, Vector4 hovered, Vector4 pressed)
     {
         ImGui.PushStyleColor(ImGuiCol.Button, normal);

@@ -29,7 +29,9 @@ internal sealed class AudioSession : IAsyncDisposable
     /// <summary>Set while broadcasting; receives every mixed 10 ms frame (on the mixer thread).</summary>
     public volatile LiveBroadcaster? Broadcaster;
 
-    private AudioOptions current = AudioOptions.Off;
+    private volatile AudioOptions current = AudioOptions.Off;
+    /// <summary>What is being captured now (A129 reads it to know which app is shared).</summary>
+    public AudioOptions Current => current;
     private WasapiRecorder? sourceRecorder;
     private WasapiRecorder? micRecorder;
     private (AudioCaptureMode Mode, int Pid) sourceKey = (AudioCaptureMode.Off, 0);

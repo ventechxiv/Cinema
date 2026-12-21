@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Cinema.Shared.Audio;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Live;
+using Cinema.Shared.Player;
 
 namespace Cinema.Shared.Ipc;
 
@@ -66,8 +67,26 @@ public static class IpcValidator
         StopAudioOnly s => s.SessionId <= 0 ? "sessionId" : null,
         AudioOnlyStarted s => s.SessionId <= 0 ? "sessionId" : null,
         AudioOnlyStopped s => s.SessionId is <= 0 ? "sessionId" : !Enum.IsDefined(s.Reason) ? "reason" : !IsShortOrNull(s.Detail) ? "detail" : null,
+        WatchPlayer w => IsAppIdOrNull(w.ChosenId) ? null : "chosenId",
+        PlayerCommand c => c.CommandId <= 0 ? "commandId" : !Enum.IsDefined(c.Button) ? "button" : IsAppIdOrNull(c.ChosenId) ? null : "chosenId",
+        PlayerCommandResult r => r.CommandId <= 0 ? "commandId" : IsShortOrNull(r.Detail) ? null : "detail",
+        PlayerStatus p => ValidatePlayer(p),
         _ => "unknown message",
     };
+
+    private static bool IsAppIdOrNull(string? id) => id is null || PlayerLimits.IsAppId(id);
+
+    private static bool IsAppName(string? name) => name is { Length: > 0 } && PlayerText.IsClean(name, PlayerLimits.MaxNameLength);
+
+    private static string? ValidatePlayer(PlayerStatus p)
+    {
+        if (!Enum.IsDefined(p.State)) return "state";
+        if (p.Apps is null || p.Apps.Count > PlayerLimits.MaxApps || p.Apps.Any(a => a is null || !PlayerLimits.IsAppId(a.Id) || !IsAppName(a.Name))) return "apps";
+        if (!PlayerText.IsClean(p.Title, PlayerLimits.MaxTextLength) || !PlayerText.IsClean(p.Artist, PlayerLimits.MaxTextLength)) return "track";
+        if (p.Available) return PlayerLimits.IsAppId(p.AppId) && IsAppName(p.AppName) ? null : "app";
+        return p.AppId is not null || p.AppName is not null || p.Title is not null || p.Artist is not null || p.Apps.Count > 0
+            || p.Captured || p.CanPlay || p.CanPause || p.CanNext || p.CanPrevious ? "unavailable" : null;
+    }
 
     private static bool IsServerUrl(string? url) => LiveText.IsServerUrl(url, out _);
 

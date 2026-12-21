@@ -30,7 +30,7 @@ public class RoomCodeTests
     public void Room_code_is_found_in_chat_and_damaged_codes_are_refused()
     {
         var code = RoomCode.Create(Url, "Movie Night", RoomCode.NewPassword());
-        Assert.Equal(code, RoomCode.Find($"[FC] Zoey: movie at 8! {code} see you there"));
+        Assert.Equal(code, RoomCode.Find($"[FC] Robin: movie at 8! {code} see you there"));
         Assert.Null(RoomCode.Find("no code here"));
         Assert.False(RoomCode.TryParse(code[..^4], out _, out var cut));
         Assert.Contains("cut off", cut);
@@ -51,25 +51,25 @@ public class RoomCodeTests
     public void Host_answers_only_the_right_password_and_room_with_a_watch_only_pass()
     {
         var password = RoomCode.NewPassword();
-        var ok = RoomCode.Answer(new("Movie Night", password, " Zoey "), "Movie Night", password, Key, Secret, Now);
+        var ok = RoomCode.Answer(new("Movie Night", password, " Robin "), "Movie Night", password, Key, Secret, Now);
         Assert.Null(ok.Error);
         var claims = Claims(ok.Token!);
-        Assert.Equal("Zoey", claims.GetProperty("name").GetString());
+        Assert.Equal("Robin", claims.GetProperty("name").GetString());
         Assert.StartsWith("room-", claims.GetProperty("sub").GetString());
         var video = claims.GetProperty("video");
         Assert.Equal("Movie Night", video.GetProperty("room").GetString());
         Assert.False(video.GetProperty("canPublish").GetBoolean());
         Assert.True(video.GetProperty("canSubscribe").GetBoolean());
         Assert.Equal(Now.Add(RoomCode.TokenLifetime).ToUnixTimeSeconds(), claims.GetProperty("exp").GetInt64());
-        Assert.Equal(DevToken.Mint(Key, Secret, "Movie Night", claims.GetProperty("sub").GetString()!, "Zoey", false, true, Now, RoomCode.TokenLifetime), ok.Token);
+        Assert.Equal(DevToken.Mint(Key, Secret, "Movie Night", claims.GetProperty("sub").GetString()!, "Robin", false, true, Now, RoomCode.TokenLifetime), ok.Token);
 
         // Every joiner gets their own identity, so nobody can push another viewer out.
-        var again = RoomCode.Answer(new("Movie Night", password, "Zoey"), "Movie Night", password, Key, Secret, Now);
+        var again = RoomCode.Answer(new("Movie Night", password, "Robin"), "Movie Night", password, Key, Secret, Now);
         Assert.NotEqual(claims.GetProperty("sub").GetString(), Claims(again.Token!).GetProperty("sub").GetString());
 
-        Assert.Contains("no longer works", RoomCode.Answer(new("Movie Night", RoomCode.NewPassword(), "Zoey"), "Movie Night", password, Key, Secret, Now).Error);
-        Assert.Contains("no longer works", RoomCode.Answer(new("Movie Night", null, "Zoey"), "Movie Night", password, Key, Secret, Now).Error);
-        Assert.Contains("not using now", RoomCode.Answer(new("Old Room", password, "Zoey"), "Movie Night", password, Key, Secret, Now).Error);
+        Assert.Contains("no longer works", RoomCode.Answer(new("Movie Night", RoomCode.NewPassword(), "Robin"), "Movie Night", password, Key, Secret, Now).Error);
+        Assert.Contains("no longer works", RoomCode.Answer(new("Movie Night", null, "Robin"), "Movie Night", password, Key, Secret, Now).Error);
+        Assert.Contains("not using now", RoomCode.Answer(new("Old Room", password, "Robin"), "Movie Night", password, Key, Secret, Now).Error);
         Assert.Contains("display name", RoomCode.Answer(new("Movie Night", password, "bad\u0007name"), "Movie Night", password, Key, Secret, Now).Error);
         Assert.Contains("display name", RoomCode.Answer(new("Movie Night", password, ""), "Movie Night", password, Key, Secret, Now).Error);
         Assert.NotNull(RoomCode.Answer(null, "Movie Night", password, Key, Secret, Now).Error);
@@ -91,7 +91,7 @@ public class RoomCodeTests
         IpcMessage[] good =
         [
             new RoomCodeOpen("Movie Night", password, Key, Secret), new RoomCodeClose(),
-            new RoomCodeStatus(true, null, 3, "Zoey"), new RoomCodeStatus(false, "Room codes are off.", 0, null),
+            new RoomCodeStatus(true, null, 3, "Robin"), new RoomCodeStatus(false, "Room codes are off.", 0, null),
         ];
         foreach (var m in good)
         {

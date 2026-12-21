@@ -109,6 +109,17 @@ Privacy is a requirement, not an option.
 - The upload speed you type is used for the listener estimate only and never sent anywhere.
 - Under Wine/Proton (Linux) nothing can be broadcast, audio included; listening works.
 
+## The media player (A129)
+
+- **What is read:** while the player window is open, or while you capture and it may open by itself, KittyCast asks
+  Windows which apps have media controls, what is playing (title and artist) and which buttons work. This is what
+  Windows itself shows next to the volume control. After you close the window it stops, unless you're capturing and
+  it may still open by itself.
+- **It stays on your PC.** Song titles and app names are never sent to the room, a server or anyone else, and are not
+  saved or written to the log.
+- **Only you can press the buttons**, by clicking them or with a `/kittycast` command. Nobody in the room can, and
+  people who watch or listen don't get them.
+
 ## My rooms on Home: saved rooms (A102–A105, A116)
 
 - **What is saved, on your PC only:** each room you joined, or kept with **Save for later** (the room code or invite itself, the room

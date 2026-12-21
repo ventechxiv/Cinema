@@ -32,6 +32,7 @@ internal sealed class CompanionHost : IAsyncDisposable
     private readonly SemaphoreSlim watchLock = new(1, 1);
     private LiveViewer? viewer; // guarded by watchLock
     private EmergencyHotkey? hotkey;
+    private readonly MediaControls media; // A129
 
     public CompanionHost(string pipeName, string token, int parentPid)
     {
@@ -40,6 +41,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         this.parentPid = parentPid;
         host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
         roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m), LiveFor);
+        media = new MediaControls(SendAsync, CapturedProcess, !D3DContext.IsWine);
     }
 
     public async Task<int> RunAsync()
@@ -98,6 +100,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         StopSession(null);
         await StopAudioOnlyAsync(null);
         await StopViewerAsync();
+        await media.DisposeAsync();
         await cts.CancelAsync();
         try { await statsLoop; } catch (OperationCanceledException) { }
         try { await levelsLoop; } catch (OperationCanceledException) { }
@@ -287,6 +290,14 @@ internal sealed class CompanionHost : IAsyncDisposable
                 await roomJoins.CloseAsync();
                 return true;
 
+            // A129: media buttons. The only way in is this pipe, and the plugin sends them only for the player's own presses.
+            case WatchPlayer watchPlayer:
+                media.Watch(watchPlayer);
+                return true;
+            case PlayerCommand playerCommand:
+                _ = Task.Run(() => media.RunAsync(playerCommand));
+                return true;
+
             case Shutdown:
                 return false;
 
@@ -403,6 +414,20 @@ internal sealed class CompanionHost : IAsyncDisposable
         catch (Exception ex) { Log.Error("Stopping audio-only capture failed", ex); }
         Log.Info($"Audio-only session {id} stopped{(reason is { } r ? $": {r}" : "")}.");
         return reason is { } why ? new AudioOnlyStopped(id, why, detail) : null;
+    }
+
+    /// <summary>A129: the process whose sound (else whose window) is captured; 0 when nothing is, or a whole monitor.</summary>
+    private int CapturedProcess()
+    {
+        string? sourceId;
+        AudioOptions? sound;
+        lock (sessionGate)
+        {
+            sourceId = session?.SourceId;
+            sound = (audioOnly ?? audio)?.Current;
+        }
+        if (sound is { Mode: AudioCaptureMode.Application }) return sound.ProcessId;
+        return sourceId is null ? 0 : SourceEnumerator.ProcessIdOf(sourceId);
     }
 
     /// <summary>A103: whether this PC is broadcasting live to <paramref name="room"/>, and how many watch.</summary>

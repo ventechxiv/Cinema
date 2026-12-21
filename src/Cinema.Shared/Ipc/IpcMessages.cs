@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Cinema.Shared.Audio;
 using Cinema.Shared.Capture;
 using Cinema.Shared.Live;
+using Cinema.Shared.Player;
 
 namespace Cinema.Shared.Ipc;
 
@@ -50,6 +51,10 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(StopAudioOnly), "stopAudioOnly")]
 [JsonDerivedType(typeof(AudioOnlyStarted), "audioOnlyStarted")]
 [JsonDerivedType(typeof(AudioOnlyStopped), "audioOnlyStopped")]
+[JsonDerivedType(typeof(WatchPlayer), "watchPlayer")]
+[JsonDerivedType(typeof(PlayerStatus), "playerStatus")]
+[JsonDerivedType(typeof(PlayerCommand), "playerCommand")]
+[JsonDerivedType(typeof(PlayerCommandResult), "playerCommandResult")]
 public abstract record IpcMessage;
 
 /// <summary>Companion → plugin. First message; proves the companion was launched by this plugin instance.</summary>
@@ -259,3 +264,23 @@ public sealed record AudioOnlyStarted(int SessionId) : IpcMessage;
 
 /// <summary>Companion → plugin. SessionId is null for an emergency stop while no audio-only session ran.</summary>
 public sealed record AudioOnlyStopped(int? SessionId, StopReason Reason, string? Detail) : IpcMessage;
+
+/// <summary>A129, plugin → companion. Report the media app to control and its changes (On), or stop looking at media apps (off).</summary>
+/// <param name="ChosenId">The app the player picked from the list, or null for automatic.</param>
+public sealed record WatchPlayer(bool On, string? ChosenId) : IpcMessage;
+
+/// <summary>A129, companion → plugin. The media app the buttons act on. Stays on this PC.</summary>
+/// <param name="Available">False: no app has media controls (or this is Wine/Proton), and everything else is empty.</param>
+/// <param name="Captured">The app is the one being captured.</param>
+/// <param name="Apps">Every app with media controls, to choose from.</param>
+public sealed record PlayerStatus(bool Available, string? AppId, string? AppName, bool Captured, PlayerPlayState State,
+    bool CanPlay, bool CanPause, bool CanNext, bool CanPrevious, string? Title, string? Artist, IReadOnlyList<PlayerApp> Apps) : IpcMessage
+{
+    public static PlayerStatus None { get; } = new(false, null, null, false, PlayerPlayState.Stopped, false, false, false, false, null, null, []);
+}
+
+/// <summary>A129, plugin → companion. Sent only for the local player's own click or command.</summary>
+public sealed record PlayerCommand(int CommandId, PlayerButton Button, string? ChosenId) : IpcMessage;
+
+/// <summary>A129, companion → plugin. Whether the app took the command.</summary>
+public sealed record PlayerCommandResult(int CommandId, bool Ok, string? Detail) : IpcMessage;

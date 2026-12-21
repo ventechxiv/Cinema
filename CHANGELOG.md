@@ -7,6 +7,7 @@
 - **Three tabs instead of many:** **Home** (watch and join), **Share** (your screen or just your sound)
   and **Decorate** (screens in your house). **Settings** opens from the gear in the title bar or with
   `/kittycast settings` (A115).
+- **Corner screen** has its own button on Decorate, with a short explanation, instead of a tick box in Settings (A127).
 - **Advanced** in Settings (off by default) shows the technical parts: frame rates, encoder,
   diagnostics, your own server and developer tools (A115).
 - **One paste box on Home** takes room codes and invites. **Save for later** keeps a room without
@@ -22,6 +23,12 @@
   nothing (A125).
 - **More private hosting:** friends who join a room you host from your PC no longer ask Twilio and Google for their
   internet address. If you run your own server, SELF_HOSTING.md says how to turn that off there too (A126).
+- **Media player:** a small window with Previous, Play/Pause and Next for the app you share, such as Spotify or YouTube
+  in your browser. It opens by itself when you share an app that has media controls. Drag it anywhere, lock it, or shrink
+  it to just the buttons. Only you see it. For macros and hotbars: `/kittycast player`, `play`, `pause`, `playpause`,
+  `next` and `prev`. Its options are in Settings (A129).
+- **Share your browser's sound:** browsers such as Edge, Chrome and Firefox are now always in the application list while
+  they're open, so you can play YouTube or anything else to your room. It shares every tab's sound (A128).
 - Host from this PC now also works when you go live with sound only (A118).
 - **Sound only** (on Share): broadcast sound without a picture, for music and DJ sets. Pick desktop audio (always without FFXIV
   and KittyCast) or one application, optionally your microphone (its own confirmation every time), a
