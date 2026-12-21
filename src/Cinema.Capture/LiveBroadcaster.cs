@@ -91,7 +91,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     }
 
     public int LiveId => start.LiveId;
-    public int CaptureSessionId => start.CaptureSessionId;
+    public int MediaSessionId => start.MediaSessionId;
+    public LiveMode Mode => start.Mode;
+    private bool AudioOnly => start.Mode == LiveMode.AudioOnly;
     private volatile int audioKbps;
     private ulong lastAudioBytes;
     private long lastAudioStatsTicks;
@@ -121,14 +123,23 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             {
                 audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
-                await room.LocalParticipant!.PublishTrackAsync(audioTrack,
-                    new TrackPublishOptions { Source = TrackSource.SourceScreenshareAudio }, stop.Token);
+                // A108: audio-only (Radio) uses its preset with DTX and RED off; video broadcasts keep LiveKit's defaults.
+                var options = AudioOnly
+                    ? new TrackPublishOptions
+                    {
+                        Source = TrackSource.SourceScreenshareAudio,
+                        AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)start.AudioBitrateKbps * 1000 },
+                        Dtx = RadioAudio.Dtx,
+                        Red = RadioAudio.Red,
+                    }
+                    : new TrackPublishOptions { Source = TrackSource.SourceScreenshareAudio };
+                await room.LocalParticipant!.PublishTrackAsync(audioTrack, options, stop.Token);
                 audioWorker = Task.Run(AudioLoopAsync);
             }
-            videoWorker = Task.Run(VideoLoopAsync);
+            if (!AudioOnly) videoWorker = Task.Run(VideoLoopAsync); // A110: no picture, no scaler, no encoder
             statusWorker = Task.Run(StatusLoopAsync);
             SetState(LiveState.Live, null);
-            Log.Info($"Live {start.LiveId}: connected and publishing.");
+            Log.Info($"Live {start.LiveId}: connected and publishing{(AudioOnly ? $" audio only ({start.AudioBitrateKbps} kbps max, DTX off, RED off)" : "")}.");
         }
         catch (Exception ex) when (!stop.IsCancellationRequested || ex is OperationCanceledException)
         {
@@ -146,7 +157,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     /// </summary>
     public unsafe void OnFrame(ID3D11ShaderResourceView* source, int width, int height)
     {
-        if (Volatile.Read(ref disposed) != 0 || state != LiveState.Live) return;
+        if (Volatile.Read(ref disposed) != 0 || state != LiveState.Live || AudioOnly) return;
 
         var now = Stopwatch.GetTimestamp();
         var crop = region is { } r ? r.ClampTo(width, height) : new CaptureRegion(0, 0, width, height);
@@ -550,7 +561,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         catch (Exception ex) { Log.Warn($"Live {start.LiveId}: stats unavailable ({ex.Message})"); }
     }
 
-    /// <summary>A108: audio sent over the last 5 s (kbps), for the stats line.</summary>
+    /// <summary>A108: audio sent over the last 5 s (kbps) and the codec as negotiated, for the stats line and the log.</summary>
     private async Task UpdateAudioStatsAsync()
     {
         var track = audioTrack;
@@ -558,8 +569,11 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         try
         {
             var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
+            string? codec = null;
             foreach (var s in stats)
             {
+                if (s.StatsCase == LiveKit.Proto.RtcStats.StatsOneofCase.Codec)
+                    codec = $"{s.Codec.Codec_.MimeType} {s.Codec.Codec_.ClockRate} Hz, {s.Codec.Codec_.Channels} ch, \"{s.Codec.Codec_.SdpFmtpLine}\"";
                 if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.OutboundRtp) continue;
                 var bytes = s.OutboundRtp.Sent.BytesSent;
                 var now = Stopwatch.GetTimestamp();
@@ -571,6 +585,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 lastAudioBytes = bytes;
                 lastAudioStatsTicks = now;
             }
+            if (AudioOnly) Log.Info($"Live {start.LiveId} audio: {audioKbps} kbps sent; {codec ?? "codec not reported"}; {TakeAudioQueueStats()}");
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log.Warn($"Live {start.LiveId}: audio stats unavailable ({ex.Message})"); }
@@ -632,7 +647,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         }
         catch (Exception) { viewers = 0; names = []; }
         report(new LiveStatus(start.LiveId, s, LiveText.ShortDetail(d), Math.Clamp(viewers, 0, LiveLimits.MaxViewers),
-            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H, LiveText.ShortDetail(encoderName.Length > 0 ? encoderName : null), names, audioKbps));
+            double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H,
+            LiveText.ShortDetail(AudioOnly ? "audio only" : encoderName.Length > 0 ? encoderName : null), names, audioKbps));
     }
 
     public async ValueTask DisposeAsync()

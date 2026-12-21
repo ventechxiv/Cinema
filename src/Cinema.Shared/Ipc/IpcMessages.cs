@@ -45,6 +45,11 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(RoomCodeOpen), "roomCodeOpen")]
 [JsonDerivedType(typeof(RoomCodeClose), "roomCodeClose")]
 [JsonDerivedType(typeof(RoomCodeStatus), "roomCodeStatus")]
+[JsonDerivedType(typeof(StartAudioOnly), "startAudioOnly")]
+[JsonDerivedType(typeof(UpdateAudioOnly), "updateAudioOnly")]
+[JsonDerivedType(typeof(StopAudioOnly), "stopAudioOnly")]
+[JsonDerivedType(typeof(AudioOnlyStarted), "audioOnlyStarted")]
+[JsonDerivedType(typeof(AudioOnlyStopped), "audioOnlyStopped")]
 public abstract record IpcMessage;
 
 /// <summary>Companion → plugin. First message; proves the companion was launched by this plugin instance.</summary>
@@ -131,8 +136,21 @@ public enum StopReason
 /// get; it is changed only through <see cref="UpdateLive"/>, never by the local region editor, so
 /// viewers keep the previous crop while the user edits it. The access token is never stored by the companion.
 /// </summary>
-public sealed record StartLive(int LiveId, int CaptureSessionId, string ServerUrl, string AccessToken,
-    LiveVideoSettings Video, CaptureRegion? Region, bool Audio) : IpcMessage;
+/// <param name="MediaSessionId">A110: the media session it publishes: a screen capture (<see cref="LiveMode.Video"/>) or an
+/// audio-only session (<see cref="LiveMode.AudioOnly"/>; then <paramref name="Video"/> and <paramref name="Region"/> are ignored).</param>
+/// <param name="AudioBitrateKbps">A108: Opus maximum bitrate for audio-only broadcasts (Radio presets); 0 for video broadcasts,
+/// which keep LiveKit's default audio settings.</param>
+public sealed record StartLive(int LiveId, int MediaSessionId, string ServerUrl, string AccessToken,
+    LiveVideoSettings Video, CaptureRegion? Region, bool Audio, LiveMode Mode = LiveMode.Video, int AudioBitrateKbps = 0) : IpcMessage;
+
+/// <summary>A110: what a broadcast publishes.</summary>
+public enum LiveMode
+{
+    /// <summary>A screen capture with its sound.</summary>
+    Video,
+    /// <summary>Radio: sound only, no picture, no encoder.</summary>
+    AudioOnly,
+}
 
 /// <summary>Plugin → companion. New crop for viewers (null = whole source).</summary>
 public sealed record UpdateLive(int LiveId, CaptureRegion? Region) : IpcMessage;
@@ -219,3 +237,24 @@ public sealed record RoomCodeClose : IpcMessage;
 
 /// <summary>Companion → plugin: whether joins are answered, and the last joiner's name.</summary>
 public sealed record RoomCodeStatus(bool Open, string? Detail, int Joined, string? LastJoiner) : IpcMessage;
+
+// ---------------- Audio-only sessions (A110, Radio) ----------------
+
+/// <summary>
+/// Plugin → companion. Capture sound without a screen: desktop audio (always without FFXIV and KittyCast),
+/// one application, and/or the microphone. Only sent after the user picked a source and confirmed (and, for the
+/// microphone, confirmed it separately). Starting one ends a running screen capture (one media session at a time).
+/// </summary>
+public sealed record StartAudioOnly(int SessionId, AudioOptions Audio) : IpcMessage;
+
+/// <summary>Plugin → companion. New volumes, mic or talk-over settings for the running audio-only session.</summary>
+public sealed record UpdateAudioOnly(int SessionId, AudioOptions Audio) : IpcMessage;
+
+/// <summary>Plugin → companion. Ignored unless <paramref name="SessionId"/> is the running session.</summary>
+public sealed record StopAudioOnly(int SessionId) : IpcMessage;
+
+/// <summary>Companion → plugin. The audio-only session is recording.</summary>
+public sealed record AudioOnlyStarted(int SessionId) : IpcMessage;
+
+/// <summary>Companion → plugin. SessionId is null for an emergency stop while no audio-only session ran.</summary>
+public sealed record AudioOnlyStopped(int? SessionId, StopReason Reason, string? Detail) : IpcMessage;

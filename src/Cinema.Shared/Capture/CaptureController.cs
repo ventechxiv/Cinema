@@ -40,6 +40,7 @@ public sealed class CaptureController
     private readonly object gate = new();
     private readonly Action<IpcMessage> send;
     private readonly TimeProvider time;
+    private readonly MediaSessionIds? ids;
 
     private IReadOnlyList<CaptureSourceInfo> sources = [];
     private CaptureState state = CaptureState.Offline;
@@ -57,10 +58,12 @@ public sealed class CaptureController
     private IReadOnlyList<AudioDeviceInfo> mics = [];
     private AudioLevels? audioLevels;
 
-    public CaptureController(Action<IpcMessage> send, TimeProvider? time = null)
+    /// <param name="ids">A110: the id sequence shared with audio-only sessions (one per controller when null).</param>
+    public CaptureController(Action<IpcMessage> send, TimeProvider? time = null, MediaSessionIds? ids = null)
     {
         this.send = send;
         this.time = time ?? TimeProvider.System;
+        this.ids = ids;
     }
 
     /// <summary>Raised (outside the lock) when capture stops for any reason other than the user pressing stop in the UI.</summary>
@@ -150,7 +153,7 @@ public sealed class CaptureController
             id = selectedSourceId;
             state = CaptureState.Starting;
             activeSourceId = id;
-            session = activeSession = ++sessionCounter;
+            session = activeSession = ids?.Next() ?? ++sessionCounter;
             lastStop = null;
             warning = null;
             stats = null;

@@ -7,7 +7,7 @@ public enum GoLiveResult
 {
     Sent,
     NotConnected,
-    /// <summary>Going live publishes the running capture: there must be one.</summary>
+    /// <summary>Going live publishes the running media session (screen capture or audio only): there must be one.</summary>
     NotCapturing,
     AlreadyLive,
     ConsentRequired,
@@ -25,8 +25,8 @@ public enum WatchResult
 /// <summary>
 /// Plugin-side state for broadcasting (going live) and watching. Pure logic, thread-safe, unit-tested.
 /// Rules enforced here rather than only in the UI: going live needs explicit consent and a running
-/// capture; a broadcast always ends when its capture ends or the companion disconnects; nothing
-/// reconnects or restarts on its own.
+/// media session; a broadcast always ends when its media session (screen capture or, A110, audio-only session)
+/// ends or the companion disconnects; nothing reconnects or restarts on its own.
 /// </summary>
 public sealed class LiveController
 {
@@ -37,7 +37,8 @@ public sealed class LiveController
     private int idCounter;
 
     private int liveId;
-    private int liveCaptureSession;
+    private int liveMediaSession;
+    private LiveMode liveMode;
     private LiveState liveState = LiveState.Off;
     private string? liveRoom;
     private LiveStatus? liveStatus;
@@ -65,8 +66,10 @@ public sealed class LiveController
     public WatchStatus? WatchStatus { get { lock (gate) return watchStatus; } }
     /// <summary>The shared texture with the broadcast being watched, once a picture arrives.</summary>
     public WatchSurface? WatchSurface { get { lock (gate) return watchSurface; } }
-    /// <summary>The capture session the broadcast is tied to, or null when not live.</summary>
-    public int? LiveCaptureSession { get { lock (gate) return IsLiveLocked ? liveCaptureSession : null; } }
+    /// <summary>The media session (screen capture or audio only) the broadcast is tied to, or null when not live.</summary>
+    public int? LiveMediaSession { get { lock (gate) return IsLiveLocked ? liveMediaSession : null; } }
+    /// <summary>A110: what the running broadcast publishes.</summary>
+    public LiveMode? LiveMode { get { lock (gate) return IsLiveLocked ? liveMode : null; } }
 
     public void OnConnected() { lock (gate) connected = true; }
 
@@ -87,21 +90,25 @@ public sealed class LiveController
 
     // ---------------- Broadcasting ----------------
 
-    public GoLiveResult RequestGoLive(bool consented, int? captureSessionId, string serverUrl, string accessToken, string room,
-        LiveVideoSettings video, CaptureRegion? region, bool audio)
+    /// <param name="mediaSessionId">The running screen capture (<see cref="Ipc.LiveMode.Video"/>) or audio-only session.</param>
+    /// <param name="audioBitrateKbps">A108: Radio's preset for audio-only broadcasts; 0 for video.</param>
+    public GoLiveResult RequestGoLive(bool consented, int? mediaSessionId, string serverUrl, string accessToken, string room,
+        LiveVideoSettings video, CaptureRegion? region, bool audio, LiveMode mode = Ipc.LiveMode.Video, int audioBitrateKbps = 0)
     {
         StartLive message;
         lock (gate)
         {
             if (!connected) return GoLiveResult.NotConnected;
             if (IsLiveLocked) return GoLiveResult.AlreadyLive;
-            if (captureSessionId is not > 0) return GoLiveResult.NotCapturing;
+            if (mediaSessionId is not > 0) return GoLiveResult.NotCapturing;
             if (!consented) return GoLiveResult.ConsentRequired;
             if (!LiveText.IsRoomName(room)) return GoLiveResult.InvalidSettings;
-            message = new StartLive(++idCounter, captureSessionId.Value, serverUrl.Trim(), accessToken, video, region, audio);
+            message = new StartLive(++idCounter, mediaSessionId.Value, serverUrl.Trim(), accessToken, video,
+                mode == Ipc.LiveMode.AudioOnly ? null : region, audio, mode, mode == Ipc.LiveMode.AudioOnly ? audioBitrateKbps : 0);
             if (IpcValidator.Validate(message) is not null) return GoLiveResult.InvalidSettings;
             liveId = message.LiveId;
-            liveCaptureSession = message.CaptureSessionId;
+            liveMediaSession = message.MediaSessionId;
+            liveMode = mode;
             liveState = LiveState.Connecting;
             liveRoom = room;
             liveStatus = null;
@@ -117,7 +124,7 @@ public sealed class LiveController
         UpdateLive? message = null;
         lock (gate)
         {
-            if (!IsLiveLocked || Equals(region, liveRegion)) return;
+            if (!IsLiveLocked || liveMode != Ipc.LiveMode.Video || Equals(region, liveRegion)) return;
             liveRegion = region;
             message = new UpdateLive(liveId, region);
         }
@@ -136,18 +143,31 @@ public sealed class LiveController
         send(new StopLive(id));
     }
 
-    /// <summary>The capture ended (any reason): a broadcast of it must end too.</summary>
-    public void OnCaptureEnded(int captureSessionId)
+    /// <summary>
+    /// A110: the one rule for both kinds of media session. Called every frame with the sessions that are running now
+    /// (the screen capture's and the audio-only session's ids); a broadcast whose session is not among them ends.
+    /// </summary>
+    public void EndIfMediaGone(params int?[] running)
     {
         int id;
+        LiveMode mode;
         lock (gate)
         {
-            if (!IsLiveLocked || liveCaptureSession != captureSessionId) return;
+            if (!IsLiveLocked || running.Contains(liveMediaSession)) return;
             id = liveId;
+            mode = liveMode;
             ResetLiveLocked();
         }
         send(new StopLive(id));
-        Notice?.Invoke("Broadcast ended because the capture stopped.");
+        Notice?.Invoke(mode == Ipc.LiveMode.AudioOnly ? "Broadcast ended because the audio capture stopped." : "Broadcast ended because the capture stopped.");
+    }
+
+    /// <summary>The media session ended (any reason): a broadcast of it must end too.</summary>
+    public void OnMediaEnded(int mediaSessionId)
+    {
+        bool ours;
+        lock (gate) ours = IsLiveLocked && liveMediaSession == mediaSessionId;
+        if (ours) EndIfMediaGone();
     }
 
     // ---------------- Watching ----------------
@@ -277,7 +297,7 @@ public sealed class LiveController
         liveRoom = null;
         liveStatus = null;
         liveRegion = null;
-        liveCaptureSession = 0;
+        liveMediaSession = 0;
     }
 
     private void ResetWatchLocked()

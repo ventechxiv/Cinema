@@ -48,4 +48,47 @@ public static class RadioAudio
         var usable = uploadMbps * 1000 * 0.8;
         return (int)Math.Floor(usable / (BitrateKbps(quality) + OverheadKbps));
     }
+
+    /// <summary>
+    /// A110: what a Radio session records. <paramref name="choice"/> is Desktop (everything except FFXIV and KittyCast),
+    /// Application, or Off (microphone only); Automatic means Desktop (there is no window to match).
+    /// <paramref name="problem"/> explains when the choice cannot be honoured; nothing broader is used instead.
+    /// </summary>
+    public static AudioOptions Resolve(RadioPreferences p, IReadOnlyList<AudioAppInfo> apps, out string? problem)
+    {
+        var basic = AudioResolver.Resolve(
+            new AudioPreferences(p.Choice == AudioChoice.Automatic ? AudioChoice.Desktop : p.Choice, p.ApplicationName, p.Volume, p.Muted,
+                p.MicOn, p.MicDeviceId, p.MicVolume, p.MicMuted),
+            null, apps, out problem);
+        var depth = float.IsFinite(p.TalkOverDepthDb) ? Math.Clamp(p.TalkOverDepthDb, Ducker.MinDepthDb, Ducker.MaxDepthDb) : Ducker.DefaultDepthDb;
+        if (problem is null && basic.IsSilent) problem = "Choose desktop audio or an application, or turn on the microphone.";
+        // Talk-over and noise suppression only mean something with the microphone on.
+        return basic with { TalkOver = p.TalkOver && p.MicOn, TalkOverDepthDb = depth, MicNoiseSuppression = p.MicNoiseSuppression && p.MicOn };
+    }
+
+    /// <summary>A110: the label on the capture indicator ("Capturing audio: …").</summary>
+    public static string Describe(AudioOptions o, IReadOnlyList<AudioAppInfo> apps)
+    {
+        var source = o.Mode switch
+        {
+            AudioCaptureMode.Desktop => "desktop audio",
+            AudioCaptureMode.Application => apps.FirstOrDefault(a => a.ProcessId == o.ProcessId)?.ProcessName ?? "an application",
+            _ => null,
+        };
+        return source is null ? (o.MicEnabled ? "microphone" : "nothing") : o.MicEnabled ? source + " + microphone" : source;
+    }
 }
+
+/// <summary>A110: the player's Radio settings (plugin side). The microphone is never saved on.</summary>
+public sealed record RadioPreferences(
+    AudioChoice Choice,
+    string? ApplicationName,
+    float Volume,
+    bool Muted,
+    bool MicOn,
+    string? MicDeviceId,
+    float MicVolume,
+    bool MicMuted,
+    bool TalkOver,
+    float TalkOverDepthDb,
+    bool MicNoiseSuppression);

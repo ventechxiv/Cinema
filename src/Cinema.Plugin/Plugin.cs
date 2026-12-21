@@ -26,6 +26,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Configuration config;
     private readonly CompanionClient companion;
     private readonly CaptureController controller;
+    private readonly AudioOnlyController audioOnly; // A110: Radio
     private readonly LiveController live;
     private readonly Cinema.Shared.Hosting.HostController hosting;
     private readonly WindowSystem windows = new("Cinema");
@@ -62,7 +63,10 @@ public sealed class Plugin : IDalamudPlugin
 
         var pluginDir = pi.AssemblyLocation.DirectoryName ?? throw new InvalidOperationException("No plugin directory.");
         companion = new CompanionClient(pluginDir, log);
-        controller = new CaptureController(companion.Send);
+        // A110: screen captures and audio-only sessions share one id sequence.
+        var mediaIds = new MediaSessionIds();
+        controller = new CaptureController(companion.Send, null, mediaIds);
+        audioOnly = new AudioOnlyController(companion.Send, mediaIds);
         controller.SetOptions(config.ToCaptureOptions(null));
         live = new LiveController(companion.Send);
         hosting = new Cinema.Shared.Hosting.HostController(companion.Send);
@@ -70,6 +74,9 @@ public sealed class Plugin : IDalamudPlugin
 
         companion.Connected += controller.OnConnected;
         companion.Disconnected += controller.OnDisconnected;
+        companion.Connected += audioOnly.OnConnected;
+        companion.Disconnected += audioOnly.OnDisconnected;
+        audioOnly.Stopped += OnAudioOnlyStopped;
         companion.Connected += live.OnConnected;
         companion.Disconnected += _ => live.OnDisconnected();
         companion.Disconnected += _ => hosting.OnDisconnected();
@@ -78,7 +85,7 @@ public sealed class Plugin : IDalamudPlugin
         controller.Stopped += OnCaptureStopped;
 
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
-        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting);
+        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting, audioOnly);
         MainWindow.DiagnosticLog = m => log.Warning(m); // A83
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
@@ -90,7 +97,7 @@ public sealed class Plugin : IDalamudPlugin
         invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config, condition);
         poller = new Community.LiveNowPoller(m => log.Warning(m)); // A104
         main.Poller = poller;
-        overlays.AddWindow(new CaptureIndicatorWindow(controller, live, config, StopCapture));
+        overlays.AddWindow(new CaptureIndicatorWindow(controller, audioOnly, live, config, StopCapture));
         // A90: the corner screen hides with the game's UI, like Cinema's other windows.
         windows.AddWindow(new CornerScreenWindow(config, Save, CornerSource, CornerWaiting));
 
@@ -141,7 +148,12 @@ public sealed class Plugin : IDalamudPlugin
         companion.Start(SharedTextureReceiver.GetAdapterLuid(pi.UiBuilder.DeviceHandle));
     }
 
-    private void StopCapture() => controller.RequestStop();
+    /// <summary>The stop button, the indicator and /kittycast stop: ends whichever media session runs (A110).</summary>
+    private void StopCapture()
+    {
+        controller.RequestStop();
+        audioOnly.RequestStop();
+    }
 
     // Pipe diagnostics (AUDIT A60: the watched picture took 76 s to reach the game; were messages queued?).
     // Reader thread only, so no locking.
@@ -202,6 +214,7 @@ public sealed class Plugin : IDalamudPlugin
         if (live.Handle(message)) return;
         if (hosting.Handle(message)) return;
         if (main.HandleRoomCode(message)) return;
+        if (audioOnly.Handle(message)) return; // A110: its own messages and its levels; the rest is the screen capture's
         controller.Handle(message);
     }
 
@@ -215,11 +228,10 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void UpdateLive()
     {
-        if (live.LiveCaptureSession is { } session)
-        {
-            if (controller.ActiveSessionId != session) live.OnCaptureEnded(session);
-            else live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
-        }
+        // A110: one rule for screen captures and audio-only sessions: a broadcast ends when its media session does.
+        live.EndIfMediaGone(controller.ActiveSessionId, audioOnly.ActiveSessionId);
+        if (live.LiveMode == LiveMode.Video && live.LiveMediaSession is not null)
+            live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
 
         main.UpdateFrame(); // A76: Go live through this PC waits for hosting, which stops after the broadcast
 
@@ -241,6 +253,9 @@ public sealed class Plugin : IDalamudPlugin
         // User-initiated stops from the UI don't come through here; everything else is worth a line in chat.
         chat.Print("[KittyCast] " + CaptureController.Describe(reason, detail));
     }
+
+    private void OnAudioOnlyStopped(StopReason reason, string? detail) =>
+        chat.Print("[KittyCast] Audio capture: " + CaptureController.Describe(reason, detail));
 
     /// <summary>A69: a texture the game cannot open is logged with what the game draws through.</summary>
     private void LogTextureFailure(string which, string message)
@@ -346,10 +361,11 @@ public sealed class Plugin : IDalamudPlugin
         switch (args.Trim().ToLowerInvariant())
         {
             case "stop":
-                if (controller.IsActive)
+                if (controller.IsActive || audioOnly.IsActive)
                 {
-                    controller.RequestStop();
-                    chat.Print("[KittyCast] Capture stopped.");
+                    var what = audioOnly.IsActive ? "Audio capture" : "Capture";
+                    StopCapture();
+                    chat.Print($"[KittyCast] {what} stopped.");
                 }
                 else
                 {
@@ -383,8 +399,10 @@ public sealed class Plugin : IDalamudPlugin
         live.StopLive();
         live.StopWatch();
         controller.RequestStop();
+        audioOnly.RequestStop();
         companion.MessageReceived -= OnCompanionMessage;
         controller.Stopped -= OnCaptureStopped;
+        audioOnly.Stopped -= OnAudioOnlyStopped;
         live.Notice -= OnLiveNotice;
         companion.Dispose();
         windows.RemoveAllWindows();

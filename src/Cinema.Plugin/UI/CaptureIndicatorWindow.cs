@@ -13,16 +13,18 @@ namespace Cinema.Plugin.UI;
 internal sealed class CaptureIndicatorWindow : Window
 {
     private readonly CaptureController controller;
+    private readonly AudioOnlyController audioOnly;
     private readonly LiveController live;
     private readonly Configuration config;
     private readonly Action stop;
 
-    public CaptureIndicatorWindow(CaptureController controller, LiveController live, Configuration config, Action stop)
+    public CaptureIndicatorWindow(CaptureController controller, AudioOnlyController audioOnly, LiveController live, Configuration config, Action stop)
         : base("KittyCast capture indicator###CinemaIndicator",
             ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoCollapse)
     {
         this.controller = controller;
+        this.audioOnly = audioOnly;
         this.live = live;
         this.config = config;
         this.stop = stop;
@@ -31,7 +33,7 @@ internal sealed class CaptureIndicatorWindow : Window
         ShowCloseButton = false;
     }
 
-    public override bool DrawConditions() => controller.IsActive || live.IsLive;
+    public override bool DrawConditions() => controller.IsActive || audioOnly.IsActive || live.IsLive;
 
     private bool positioned;
 
@@ -52,11 +54,15 @@ internal sealed class CaptureIndicatorWindow : Window
         var pulse = 0.55f + 0.45f * MathF.Abs(MathF.Sin((float)ImGui.GetTime() * 2.5f));
         ImGui.TextColored(Theme.Live with { W = pulse }, "●");
         ImGui.SameLine();
-        var source = controller.ActiveSource?.Name ?? "a source";
+        var audioOnlyActive = audioOnly.IsActive;
+        var source = audioOnlyActive ? audioOnly.SourceLabel ?? "audio" : controller.ActiveSource?.Name ?? "a source";
         source = MainWindow.SafeLabel(source);
         if (source.Length > 40) source = source[..40] + "…";
-        ImGui.TextUnformatted($"KittyCast is capturing {source} · {Theme.FormatDuration(controller.Duration)}");
-        if (controller.MicLive)
+        // A110: an audio-only session says so: "Capturing audio: <source>".
+        ImGui.TextUnformatted(audioOnlyActive
+            ? $"KittyCast · Capturing audio: {source} · {Theme.FormatDuration(audioOnly.Duration)}"
+            : $"KittyCast is capturing {source} · {Theme.FormatDuration(controller.Duration)}");
+        if (audioOnlyActive ? audioOnly.MicLive : controller.MicLive)
         {
             ImGui.SameLine();
             ImGui.TextColored(Theme.Live, "· MIC ON");
@@ -65,8 +71,10 @@ internal sealed class CaptureIndicatorWindow : Window
         {
             ImGui.SameLine();
             var status = live.BroadcastStatus;
+            var audioOnlyLive = live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly;
             var text = live.BroadcastState switch
             {
+                LiveState.Live when audioOnlyLive => $"· ON AIR (audio) ({status?.Viewers ?? 0} in room)",
                 LiveState.Live => $"· LIVE ({status?.Viewers ?? 0} in room)",
                 LiveState.Reconnecting => "· LIVE (reconnecting…)",
                 _ => "· GOING LIVE…",

@@ -36,9 +36,12 @@ public static class IpcValidator
         AudioLevels l => l.SessionId <= 0 ? "sessionId"
             : !IsMeter(l.Source) || !IsMeter(l.Mic) || !IsMeter(l.Mix) ? "meter"
             : !IsFinite(l.CaptureLatencyMs) || !double.IsFinite(l.VideoLatencyMs) || l.VideoLatencyMs is < -1_000 or > 10_000 || l.Underruns < 0 || l.Resyncs < 0 || l.ClippedSamples < 0 ? "levels" : null,
-        StartLive s => s.LiveId <= 0 ? "liveId" : s.CaptureSessionId <= 0 ? "sessionId"
+        StartLive s => s.LiveId <= 0 ? "liveId" : s.MediaSessionId <= 0 ? "sessionId"
             : !IsServerUrl(s.ServerUrl) ? "serverUrl" : !DevToken.LooksLikeToken(s.AccessToken) ? "accessToken"
-            : ValidateVideo(s.Video) ?? ValidateRegion(s.Region),
+            : !Enum.IsDefined(s.Mode) ? "mode"
+            : s.Mode == LiveMode.AudioOnly
+                ? (!s.Audio ? "audio" : s.AudioBitrateKbps is < Cinema.Shared.Audio.RadioAudio.MinBitrateKbps or > Cinema.Shared.Audio.RadioAudio.MaxBitrateKbps ? "audioBitrate" : null)
+                : s.AudioBitrateKbps != 0 ? "audioBitrate" : ValidateVideo(s.Video) ?? ValidateRegion(s.Region),
         UpdateLive u => u.LiveId <= 0 ? "liveId" : ValidateRegion(u.Region),
         StopLive s => s.LiveId <= 0 ? "liveId" : null,
         LiveStatus s => s.LiveId <= 0 ? "liveId" : !Enum.IsDefined(s.State) ? "state" : !IsShortOrNull(s.Detail) ? "detail" : !IsShortOrNull(s.Encoder) ? "encoder"
@@ -58,6 +61,11 @@ public static class IpcValidator
             : !IsDimension(w.Width) || !IsDimension(w.Height) ? "size" : w.Generation < 0 ? "generation" : !IsNameOrNull(w.MemoryName) ? "memoryName" : null,
         UseFrameMemory u => u.WatchId <= 0 ? "watchId" : null,
         UseCaptureFrameMemory u => u.SessionId <= 0 ? "sessionId" : null,
+        StartAudioOnly s => s.SessionId <= 0 ? "sessionId" : ValidateAudioOnly(s.Audio),
+        UpdateAudioOnly u => u.SessionId <= 0 ? "sessionId" : ValidateAudioOnly(u.Audio),
+        StopAudioOnly s => s.SessionId <= 0 ? "sessionId" : null,
+        AudioOnlyStarted s => s.SessionId <= 0 ? "sessionId" : null,
+        AudioOnlyStopped s => s.SessionId is <= 0 ? "sessionId" : !Enum.IsDefined(s.Reason) ? "reason" : !IsShortOrNull(s.Detail) ? "detail" : null,
         _ => "unknown message",
     };
 
@@ -93,6 +101,10 @@ public static class IpcValidator
         if (!float.IsFinite(a.TalkOverDepthDb) || a.TalkOverDepthDb is < Ducker.MinDepthDb or > Ducker.MaxDepthDb) return "talkOver";
         return null;
     }
+
+    /// <summary>A110: an audio-only session records something, and never "the captured window's app" (there is no window).</summary>
+    public static string? ValidateAudioOnly(AudioOptions? a) =>
+        a is null ? "audio" : a.IsSilent ? "audioSilent" : a.Mode == AudioCaptureMode.CapturedWindow ? "audioMode" : ValidateAudio(a);
 
     private static string? ValidateAudioSources(AudioSourceList list)
     {

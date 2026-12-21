@@ -15,6 +15,8 @@ internal sealed partial class MainWindow
 
     private bool goLiveChecked;
     private bool openGoLive;
+    /// <summary>A110: the Go live dialog is for the audio-only session (Radio tab), not the screen capture.</summary>
+    private bool goLiveAudioOnly;
     private string? liveMessage;
     private string? watchMessage;
     private bool showSecret;
@@ -230,6 +232,7 @@ internal sealed partial class MainWindow
         if (ImGui.Button("●  Go live…", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
         {
             goLiveChecked = false;
+            goLiveAudioOnly = false;
             openGoLive = true;
         }
         ImGui.PopStyleColor(2);
@@ -419,6 +422,12 @@ internal sealed partial class MainWindow
         var source = controller.ActiveSource;
         Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri);
         var host = config.LiveEasyHost ? "this PC" : uri?.Authority ?? "?";
+        if (goLiveAudioOnly)
+        {
+            DrawGoLiveAudioOnly(host, uri);
+            ImGui.EndPopup();
+            return;
+        }
         var preset = QualityPresets.Get(config.QualityPresetId);
         var region = config.ToCaptureOptions(source).Region;
         ImGui.TextWrapped($"Everyone who joins room \"{config.LiveRoom}\" on {host} will see and hear:");

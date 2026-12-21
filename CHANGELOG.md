@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+- **Radio tab:** broadcast sound only, for music and DJ sets. Pick desktop audio (always without FFXIV
+  and KittyCast) or one application, optionally your microphone (its own confirmation every time), a
+  quality (Standard 128, High 192 or Studio 256 kbps, stereo), and go live in your room. Music is sent
+  untouched; only the microphone can have background noise reduced (A108, A110).
+- **Talk-over:** while you speak, the music goes down by 6–18 dB and comes back smoothly (A109).
 - Listeners see "Listening: <room>" in the Watch view and the corner screen, with the audio rate and
   how much was lost on the way (A108).
+- Enter your upload speed on the Radio tab to see roughly how many listeners it carries (A108).
+- Ctrl+Shift+F12, `/kittycast stop` and the Stop buttons end audio only too, and the indicator says
+  "Capturing audio" and "ON AIR (audio)" (A110).
 - **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20). Each shows
   whether it's live now and how many are watching, with Rejoin, Notify and Forget buttons (A101–A104).
 - **Live notifications:** turn on Notify for a room and KittyCast tells you when it goes live, with a
@@ -11,7 +19,6 @@
 - If a host made a new room code, the join error now offers **Remove this room**.
 - Hosts: saved rooms ask your KittyCast whether you're live. Host from this PC handles it by itself; if
   you run your own server, add the `/cinema/status` route (see SELF_HOSTING.md) (A103).
-- The Radio placeholder tab is gone; the Home tab says what's coming instead.
 - **Router ports close themselves:** when you host from your PC, the router ports now expire after an
   hour unless KittyCast renews them, so a crash or power cut can't leave them open. Ports left over
   from an earlier session are cleaned up when you start (A93).

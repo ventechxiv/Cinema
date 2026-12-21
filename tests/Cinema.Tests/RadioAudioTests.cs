@@ -144,6 +144,36 @@ public class RadioAudioTests
     }
 
     [Fact]
+    public void Radio_sources_resolve_without_falling_back_to_something_broader()
+    {
+        var apps = new List<AudioAppInfo> { new(42, "musicplayer", true, false) };
+        RadioPreferences P(AudioChoice c, string? app = null, bool mic = false) => new(c, app, 1f, false, mic, null, 1f, false, true, 30f, true);
+
+        var desktop = RadioAudio.Resolve(P(AudioChoice.Desktop), apps, out var problem);
+        Assert.Equal(AudioCaptureMode.Desktop, desktop.Mode);
+        Assert.Null(problem);
+        Assert.False(desktop.TalkOver);             // no mic, no talk-over
+        Assert.False(desktop.MicNoiseSuppression);
+        Assert.Equal(AudioCaptureMode.Desktop, RadioAudio.Resolve(P(AudioChoice.Automatic), apps, out _).Mode); // no window to match
+
+        var app = RadioAudio.Resolve(P(AudioChoice.Application, "musicplayer", mic: true), apps, out problem);
+        Assert.Equal((AudioCaptureMode.Application, 42), (app.Mode, app.ProcessId));
+        Assert.True(app.TalkOver && app.MicNoiseSuppression);
+        Assert.Equal(Ducker.MaxDepthDb, app.TalkOverDepthDb); // clamped
+        Assert.Null(Cinema.Shared.Ipc.IpcValidator.ValidateAudioOnly(app));
+        Assert.Equal("musicplayer + microphone", RadioAudio.Describe(app, apps));
+
+        var missing = RadioAudio.Resolve(P(AudioChoice.Application, "gone"), apps, out problem);
+        Assert.True(missing.IsSilent);
+        Assert.NotNull(problem);
+
+        var micOnly = RadioAudio.Resolve(P(AudioChoice.Off, mic: true), apps, out problem);
+        Assert.Equal((AudioCaptureMode.Off, true), (micOnly.Mode, micOnly.MicEnabled));
+        Assert.Equal("microphone", RadioAudio.Describe(micOnly, apps));
+        Assert.NotNull(RadioAudio.Resolve(P(AudioChoice.Off), apps, out problem) is { IsSilent: true } ? problem : null);
+    }
+
+    [Fact]
     public void Listening_label_only_for_sound_without_picture()
     {
         var radio = new Cinema.Shared.Ipc.WatchStatus(1, Cinema.Shared.Live.LiveState.Live, null, "DJ", 0, true, null, HasVideo: false);

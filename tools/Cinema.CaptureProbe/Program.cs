@@ -530,6 +530,50 @@ unsafe
         Write(new StopWatch(2));
         Check(ReadUntil(m => m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "second watch stop acknowledged");
 
+        // ---- A110: audio-only sessions (Radio), through the same companion messages the plugin sends ----
+        {
+            Write(new StartAudioOnly(20, appAudio));
+            Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 20 } or AudioOnlyStopped, 5000) is AudioOnlyStarted, "audio-only session started (no screen capture)");
+            var radioLevel = Levels(20, 1500, l => l.Source);
+            Check(radioLevel.Active && Math.Abs(radioLevel.PeakDb - -20f) < 3, $"audio-only session has meters at the tone's level (peak {radioLevel.PeakDb:0.0} dBFS, expected -20)");
+
+            Write(new StartLive(10, 20, liveUrl, pubToken, video, null, true, LiveMode.AudioOnly, 192));
+            var radioLive = ReadUntil(m => m is LiveStatus { LiveId: 10, State: Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed }, 20000) as LiveStatus;
+            Check(radioLive?.State == Cinema.Shared.Live.LiveState.Live, $"audio-only broadcast live ({radioLive?.Detail ?? "no detail"}, {radioLive?.Encoder})");
+            Check(radioLive is { Width: 0, Height: 0, Encoder: "audio only" }, "audio-only broadcast has no picture and no encoder");
+
+            Write(new StartWatch(3, watchUrl, subToken, 1f, true));
+            var radioWatch = ReadUntil(m => m is WatchStatus { WatchId: 3, Broadcaster: not null, HasAudio: true }, 15000) as WatchStatus;
+            Check(radioWatch is { HasVideo: false }, $"probe listener receives sound and no picture (broadcaster {radioWatch?.Broadcaster}, picture {radioWatch?.HasVideo})");
+            Check(ReadUntil(m => m is WatchSurface { WatchId: 3 }, 3000) is null, "no picture surface is announced to the listener");
+            var radioRate = ReadUntil(m => m is LiveStatus { LiveId: 10, AudioKbps: > 0 }, 12000) as LiveStatus;
+            var listenRate = ReadUntil(m => m is WatchStatus { WatchId: 3, AudioKbps: > 0 }, 12000) as WatchStatus;
+            Check(radioRate is not null && listenRate is not null,
+                $"audio rates reported (sent {radioRate?.AudioKbps} kbps, received {listenRate?.AudioKbps} kbps, {listenRate?.AudioConcealedPercent:0.0}% concealed, {radioRate?.Viewers} listening)");
+
+            // The emergency hotkey ends the audio-only session and its broadcast.
+            // The companion ends the broadcast first, then reports the session stopped: watch for both in one pass.
+            EmergencyKeys.Press();
+            AudioOnlyStopped? radioStop = null;
+            var radioLiveOff = false;
+            ReadUntil(m =>
+            {
+                if (m is LiveStatus { LiveId: 10, State: Cinema.Shared.Live.LiveState.Off }) radioLiveOff = true;
+                if (m is AudioOnlyStopped { SessionId: 20 } s) radioStop = s;
+                return radioStop is not null && radioLiveOff;
+            }, 8000);
+            Check(radioStop?.Reason == StopReason.EmergencyStop, $"emergency hotkey ends the audio-only session ({radioStop?.Reason})");
+            Check(radioLiveOff, "emergency hotkey ends the audio-only broadcast");
+
+            Write(new StartAudioOnly(23, appAudio));
+            Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 23 }, 5000) is not null, "a new audio-only session starts after that");
+            Write(new StopAudioOnly(20)); // late stop from an old session
+            Check(ReadUntil(m => m is AudioOnlyStopped, 1500) is null, "a stop for an old audio-only session is ignored");
+            Write(new StopAudioOnly(23));
+            Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: 23, Reason: StopReason.UserRequested }, 5000) is not null, "audio-only stop acknowledged");
+            Write(new StopWatch(3));
+            ReadUntil(m => m is WatchStatus { WatchId: 3, State: Cinema.Shared.Live.LiveState.Off }, 6000);
+        }
         player.Stop();
 
         // A108: Radio's audio-only path: is music sent through the server untouched, and in stereo?
@@ -1007,5 +1051,25 @@ static class RadioAnalysis
         var r = Rms(ls + rate / 2, rate * 5, 1);
         Console.WriteLine($"  left-only tone: L {l:0.0} dBFS, R {r:0.0} dBFS");
         check(r <= l - 30, $"a left-only tone stays in the left channel (L {l:0.0}, R {r:0.0} dBFS){(Math.Abs(l - r) < 3 ? ": it arrived as MONO" : "")}");
+    }
+}
+
+/// <summary>A110: presses Ctrl+Shift+F12 like a player would, to test the companion's emergency hotkey.</summary>
+static partial class EmergencyKeys
+{
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial void keybd_event(byte vk, byte scan, uint flags, nuint extra);
+
+    private const uint KeyUp = 2;
+
+    public static void Press()
+    {
+        const byte ctrl = 0x11, shift = 0x10, f12 = 0x7B;
+        keybd_event(ctrl, 0, 0, 0);
+        keybd_event(shift, 0, 0, 0);
+        keybd_event(f12, 0, 0, 0);
+        keybd_event(f12, 0, KeyUp, 0);
+        keybd_event(shift, 0, KeyUp, 0);
+        keybd_event(ctrl, 0, KeyUp, 0);
     }
 }

@@ -74,6 +74,22 @@ Privacy is a requirement, not an option.
 - Media goes through the server (SFU), so other participants don't get your IP address from KittyCast;
   the server operator does. Cinema does not record; viewers could still record their own screen.
 
+## Radio: audio-only broadcasts (A108–A112)
+
+- An audio-only session records only what you pick on the Radio tab: everything your PC plays except
+  FFXIV and KittyCast itself, one application, and/or your microphone. It starts only after a
+  confirmation that names that sound; starting it sends nothing anywhere (meters only).
+- **Microphone:** off by default, its own confirmation every time (at the start or when turned on
+  later), off again after every stop, and shown as **MIC ON** on the indicator. Optional noise
+  reduction runs on your PC on the microphone only; the music is never processed.
+- Nothing is broadcast until **Go live (audio)** and a separate confirmation naming the room, the
+  server, the sound, the quality and — if on — the microphone. The indicator (which stays visible when
+  the game UI is hidden) shows "Capturing audio: <source>" and "ON AIR (audio)".
+- The broadcast is sound only: no picture is sent. It ends when the audio session ends for any reason
+  (Stop, `/kittycast stop`, Ctrl+Shift+F12, unload).
+- The same server, room, display name and invite rules as screen broadcasts apply (see above).
+- The upload speed you type is used for the listener estimate only and never sent anywhere.
+
 ## Community tab: saved rooms (A102–A105)
 
 - **What is saved, on your PC only:** each room you joined with a room code (the code itself, the room

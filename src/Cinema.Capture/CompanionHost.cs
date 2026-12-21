@@ -25,7 +25,10 @@ internal sealed class CompanionHost : IAsyncDisposable
     private D3DContext? d3d;
     private CaptureSession? session;
     private AudioSession? audio; // belongs to `session`; guarded by sessionGate
-    private LiveBroadcaster? broadcaster; // publishes `session`; guarded by sessionGate
+    private LiveBroadcaster? broadcaster; // publishes `session` or `audioOnly`; guarded by sessionGate
+    // A110: an audio-only session (Radio): sound with no screen capture.
+    private AudioSession? audioOnly; // guarded by sessionGate
+    private int audioOnlyId;
     private readonly SemaphoreSlim watchLock = new(1, 1);
     private LiveViewer? viewer; // guarded by watchLock
     private EmergencyHotkey? hotkey;
@@ -68,6 +71,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         d3d = new D3DContext(welcome.AdapterLuid);
         Log.Info($"Capture device ready on {d3d.AdapterName}{(D3DContext.IsWine ? " (Wine/Proton: watching only, pictures through shared memory)" : "")}.");
         _ = Task.Run(Host.ReportNow); // A76: tell the plugin whether hosting is set up
+        CheckDesktopAudioExclusion();
 
         hotkey = new EmergencyHotkey(() => _ = EmergencyStopAsync());
         if (!await hotkey.Registered)
@@ -92,6 +96,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         catch (InvalidDataException ex) { Log.Error("Protocol error from plugin", ex); }
 
         StopSession(null);
+        await StopAudioOnlyAsync(null);
         await StopViewerAsync();
         await cts.CancelAsync();
         try { await statsLoop; } catch (OperationCanceledException) { }
@@ -187,6 +192,20 @@ internal sealed class CompanionHost : IAsyncDisposable
                 await StartLiveAsync(startLive);
                 return true;
 
+            case StartAudioOnly startAudio:
+                await StartAudioOnlyAsync(startAudio);
+                return true;
+
+            case UpdateAudioOnly updateAudio:
+                AudioSession? running;
+                lock (sessionGate) running = audioOnlyId == updateAudio.SessionId ? audioOnly : null;
+                if (running is not null) await ApplyAudioOnlyAsync(running, updateAudio.Audio);
+                return true;
+
+            case StopAudioOnly stopAudio:
+                if (await StopAudioOnlyAsync(StopReason.UserRequested, null, stopAudio.SessionId) is { } ended) await SendAsync(ended);
+                return true;
+
             case UpdateLive updateLive:
                 lock (sessionGate)
                     if (broadcaster?.LiveId == updateLive.LiveId) broadcaster.UpdateRegion(updateLive.Region);
@@ -275,19 +294,27 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
     }
 
-    /// <summary>Publishes the running capture. Refused unless it is the capture the plugin named.</summary>
+    /// <summary>
+    /// Publishes the running media session: the screen capture (video) or the audio-only session (A110).
+    /// Refused unless it is the session the plugin named.
+    /// </summary>
     private async Task StartLiveAsync(StartLive request)
     {
-        LiveBroadcaster? previous;
-        LiveBroadcaster created;
+        LiveBroadcaster? previous = null;
+        LiveBroadcaster? created = null;
         lock (sessionGate)
         {
-            if (session is null || session.SessionId != request.CaptureSessionId)
+            if (request.Mode == LiveMode.AudioOnly)
             {
-                previous = null;
-                created = null!;
+                if (audioOnly is not null && audioOnlyId == request.MediaSessionId)
+                {
+                    previous = DetachBroadcasterLocked();
+                    created = new LiveBroadcaster(d3d!, request, m => _ = SendAsync(m));
+                    broadcaster = created;
+                    audioOnly.Broadcaster = created;
+                }
             }
-            else
+            else if (session is not null && session.SessionId == request.MediaSessionId)
             {
                 previous = DetachBroadcasterLocked();
                 created = new LiveBroadcaster(d3d!, request, m => _ = SendAsync(m));
@@ -299,11 +326,73 @@ internal sealed class CompanionHost : IAsyncDisposable
         if (previous is not null) await previous.DisposeAsync();
         if (created is null)
         {
-            await SendAsync(new LiveStatus(request.LiveId, Cinema.Shared.Live.LiveState.Failed, "The capture it was meant to broadcast is no longer running.", 0, 0, 0, 0));
+            await SendAsync(new LiveStatus(request.LiveId, Cinema.Shared.Live.LiveState.Failed,
+                request.Mode == LiveMode.AudioOnly ? "The audio it was meant to broadcast is no longer being captured." : "The capture it was meant to broadcast is no longer running.", 0, 0, 0, 0));
             return;
         }
-        Log.Info($"Live {request.LiveId}: going live with capture {request.CaptureSessionId}.");
+        Log.Info($"Live {request.LiveId}: going live with {(request.Mode == LiveMode.AudioOnly ? "audio-only session" : "capture")} {request.MediaSessionId}.");
         _ = created.StartAsync();
+    }
+
+    /// <summary>A110: starts sound capture with no screen.</summary>
+    private async Task StartAudioOnlyAsync(StartAudioOnly request)
+    {
+        if (await StopAudioOnlyAsync(null) is { } old) await SendAsync(old);
+        var created = new AudioSession(request.SessionId, parentPid, "");
+        lock (sessionGate)
+        {
+            audioOnly = created;
+            audioOnlyId = request.SessionId;
+        }
+        Log.Info($"Audio-only session {request.SessionId} started ({request.Audio.Mode}{(request.Audio.MicEnabled ? " + microphone" : "")}).");
+        await ApplyAudioOnlyAsync(created, request.Audio);
+        bool stillOurs;
+        lock (sessionGate) stillOurs = ReferenceEquals(audioOnly, created);
+        if (stillOurs) await SendAsync(new AudioOnlyStarted(request.SessionId));
+    }
+
+    private async Task ApplyAudioOnlyAsync(AudioSession target, AudioOptions options)
+    {
+        // Never the "captured window" mode (there is no window); the validator already refused it.
+        try
+        {
+            await target.ApplyAsync(options);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Applying audio-only options failed", ex);
+            await SendAsync(new IpcError("audioUnavailable", $"Audio could not be set up ({ex.Message})."));
+        }
+    }
+
+    /// <summary>
+    /// Ends the audio-only session (only <paramref name="expectedId"/>, when given) and a broadcast of it.
+    /// Returns an AudioOnlyStopped to send, or null if none ran or no reason was given.
+    /// </summary>
+    private async Task<AudioOnlyStopped?> StopAudioOnlyAsync(StopReason? reason, string? detail = null, int? expectedId = null)
+    {
+        AudioSession? old;
+        int id;
+        LiveBroadcaster? oldLive = null;
+        lock (sessionGate)
+        {
+            if (audioOnly is null || (expectedId is { } e && audioOnlyId != e)) return null;
+            if (broadcaster?.Mode == LiveMode.AudioOnly) oldLive = DetachBroadcasterLocked();
+            old = audioOnly;
+            id = audioOnlyId;
+            audioOnly = null;
+            audioOnlyId = 0;
+        }
+        // The broadcast first, then the recorders (the microphone is closed before we report "stopped").
+        if (oldLive is not null)
+        {
+            try { await oldLive.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception ex) { Log.Error("Stopping the audio-only broadcast failed", ex); }
+        }
+        try { await old.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (Exception ex) { Log.Error("Stopping audio-only capture failed", ex); }
+        Log.Info($"Audio-only session {id} stopped{(reason is { } r ? $": {r}" : "")}.");
+        return reason is { } why ? new AudioOnlyStopped(id, why, detail) : null;
     }
 
     /// <summary>A103: whether this PC is broadcasting live to <paramref name="room"/>, and how many watch.</summary>
@@ -321,6 +410,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         broadcaster = null;
         if (session is not null) session.Broadcaster = null;
         if (audio is not null) audio.Broadcaster = null;
+        if (audioOnly is not null) audioOnly.Broadcaster = null;
         return old;
     }
 
@@ -357,7 +447,11 @@ internal sealed class CompanionHost : IAsyncDisposable
         // Always notify, even when idle, so the plugin can also stop anything it owns.
         var stopped = StopSession(StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).")
                       ?? new CaptureStopped(null, StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).");
+        // A110: the hotkey ends audio-only sessions (and their broadcast) too; always notify, like captures.
+        var audioStopped = await StopAudioOnlyAsync(StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).")
+                           ?? new AudioOnlyStopped(null, StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).");
         await SendAsync(stopped);
+        await SendAsync(audioStopped);
     }
 
     /// <summary>
@@ -372,7 +466,8 @@ internal sealed class CompanionHost : IAsyncDisposable
         lock (sessionGate)
         {
             if (expected is not null && !ReferenceEquals(session, expected)) return null;
-            oldLive = DetachBroadcasterLocked();
+            // A110: only a broadcast of the screen capture ends with it; an audio-only broadcast has its own session.
+            oldLive = broadcaster?.Mode == LiveMode.AudioOnly ? null : DetachBroadcasterLocked();
             old = session;
             oldAudio = audio;
             session = null;
@@ -440,10 +535,19 @@ internal sealed class CompanionHost : IAsyncDisposable
         {
             CaptureSession? current;
             AudioSession? currentAudio;
+            AudioSession? radio;
             lock (sessionGate)
             {
                 current = session;
                 currentAudio = audio;
+                radio = audioOnly;
+            }
+            if (radio is not null)
+            {
+                // A110: audio-only sessions have meters too (no picture, so no video latency).
+                while (radio.TryTakeProblem(out var problem))
+                    await SendAsync(new IpcError(problem.Code, problem.Message));
+                if (!radio.IsSilent) await SendAsync(radio.TakeLevels(0));
             }
             if (current is null || currentAudio is null) continue;
             while (currentAudio.TryTakeProblem(out var problem))
@@ -451,6 +555,23 @@ internal sealed class CompanionHost : IAsyncDisposable
             if (!currentAudio.IsSilent)
                 await SendAsync(currentAudio.TakeLevels(current.TakeVideoLatencyMs()));
         }
+    }
+
+    /// <summary>
+    /// A110 (no feedback): desktop audio is "every process except the game's process tree". KittyCast's companion plays
+    /// watched broadcasts, so it must be inside that tree: it is, because the plugin starts it from the game. Checked
+    /// here so a different launch (a debugger, a wrapper) is visible in the log and to the player instead of looping back.
+    /// </summary>
+    private void CheckDesktopAudioExclusion()
+    {
+        var parent = ParentProcessId.Of(Environment.ProcessId);
+        if (parent == parentPid)
+        {
+            Log.Info($"Desktop audio excludes the game (process {parentPid}) and its children, which include this companion.");
+            return;
+        }
+        Log.Warn($"The companion's parent is process {parent}, not the game ({parentPid}): desktop audio would include KittyCast's own playback.");
+        _ = SendAsync(new IpcError("audioLoopback", "KittyCast's helper was not started by the game, so desktop audio could include what you are watching. Pick one application's audio instead."));
     }
 
     private async Task StatsLoopAsync(PeriodicTimer timer, CancellationToken ct)
@@ -530,6 +651,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         await host.DisposeAsync(); // ends the server programs and closes the router ports
         await roomJoins.DisposeAsync();
         StopSession(null);
+        await StopAudioOnlyAsync(null);
         await StopViewerAsync();
         hotkey?.Dispose();
         d3d?.Dispose();

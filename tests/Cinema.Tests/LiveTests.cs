@@ -132,7 +132,7 @@ public class LiveControllerTests
 
         Assert.Equal(GoLiveResult.Sent, GoLive());
         var start = Assert.IsType<StartLive>(Assert.Single(sent));
-        Assert.Equal(7, start.CaptureSessionId);
+        Assert.Equal(7, start.MediaSessionId);
         Assert.Equal(LiveState.Connecting, live.BroadcastState);
         Assert.Equal(GoLiveResult.AlreadyLive, GoLive());
     }
@@ -140,12 +140,12 @@ public class LiveControllerTests
     [Fact]
     public void Live_capture_session_is_known_only_while_live()
     {
-        Assert.Null(live.LiveCaptureSession);
+        Assert.Null(live.LiveMediaSession);
         GoLive(session: 9);
-        Assert.Equal(9, live.LiveCaptureSession);
+        Assert.Equal(9, live.LiveMediaSession);
         // The plugin ends the broadcast when the active capture is no longer this session.
-        live.OnCaptureEnded(9);
-        Assert.Null(live.LiveCaptureSession);
+        live.OnMediaEnded(9);
+        Assert.Null(live.LiveMediaSession);
         Assert.IsType<StopLive>(sent[^1]);
         // A final "Off" from the companion after that is stale and changes nothing.
         Assert.True(live.Handle(new LiveStatus(((StartLive)sent[0]).LiveId, LiveState.Off, null, 0, 0, 0, 0)));
@@ -200,9 +200,9 @@ public class LiveControllerTests
     public void Capture_ending_stops_the_broadcast()
     {
         GoLive();
-        live.OnCaptureEnded(captureSessionId: 99); // a different capture: no effect
+        live.OnMediaEnded(mediaSessionId: 99); // a different capture: no effect
         Assert.True(live.IsLive);
-        live.OnCaptureEnded(captureSessionId: 7);
+        live.OnMediaEnded(mediaSessionId: 7);
         Assert.False(live.IsLive);
         Assert.IsType<StopLive>(sent[^1]);
         Assert.Single(notices);

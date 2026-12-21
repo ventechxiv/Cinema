@@ -53,7 +53,10 @@ internal sealed partial class MainWindow
         var region = config.ToCaptureOptions(controller.ActiveSource).Region;
         var result = token is null
             ? GoLiveResult.InvalidSettings
-            : live.RequestGoLive(true, controller.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), region, controller.Options.Audio is not null);
+            : goLiveAudioOnly // A110: Radio publishes the audio-only session at its preset, no picture
+                ? live.RequestGoLive(true, audioOnly.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), null, true,
+                    Cinema.Shared.Ipc.LiveMode.AudioOnly, Cinema.Shared.Audio.RadioAudio.BitrateKbps(config.RadioQuality))
+                : live.RequestGoLive(true, controller.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), region, controller.Options.Audio is not null);
         liveMessage = result == GoLiveResult.Sent ? null : Describe(result);
         if (result != GoLiveResult.Sent) AutoRun.GoLiveFailed();
     }

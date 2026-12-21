@@ -89,6 +89,22 @@ public sealed class Configuration : IPluginConfiguration
     public float MicVolume { get; set; } = 1f;
     public bool MicMuted { get; set; }
 
+    // Radio (A108–A110). The microphone's on/off state is NOT saved: it needs its own consent every time.
+    public AudioChoice RadioChoice { get; set; } = AudioChoice.Desktop;
+    public string? RadioApplication { get; set; }
+    public float RadioVolume { get; set; } = 1f;
+    public bool RadioMuted { get; set; }
+    public RadioQuality RadioQuality { get; set; } = RadioQuality.Standard;
+    public bool RadioTalkOver { get; set; } = true;
+    public float RadioTalkOverDepthDb { get; set; } = Ducker.DefaultDepthDb;
+    public bool RadioMicNoiseSuppression { get; set; } = true;
+    /// <summary>Upload speed in Mbps for the listener estimate (0 = not set). Never sent anywhere.</summary>
+    public double RadioUploadMbps { get; set; }
+
+    public RadioPreferences GetRadioPreferences(bool micOn) =>
+        new(RadioChoice, RadioApplication, RadioVolume, RadioMuted, micOn, MicDeviceId, MicVolume, MicMuted,
+            RadioTalkOver, RadioTalkOverDepthDb, RadioMicNoiseSuppression);
+
     // World screens (Phase 3). Local only: never sent anywhere.
     /// <summary>Screens per location (key: <see cref="GameLocation.Key"/>).</summary>
     public Dictionary<string, List<StoredScreen>> Screens { get; set; } = new();

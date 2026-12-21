@@ -25,6 +25,7 @@ internal sealed partial class MainWindow : Window
     private readonly Action startCompanion;
     private readonly Action stopCapture;
     private readonly Cinema.Shared.Hosting.HostController hosting;
+    private readonly AudioOnlyController audioOnly; // A110: Radio
 
     private readonly RegionEditor regionEditor = new();
     private volatile bool restarting;
@@ -34,7 +35,8 @@ internal sealed partial class MainWindow : Window
 
     public MainWindow(CaptureController controller, LiveController live, CompanionClient companion, Func<SharedTextureReceiver?> receiver,
         Func<SharedTextureReceiver?> watchReceiver, ScreenService screens,
-        Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting)
+        Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting,
+        AudioOnlyController audioOnly)
         : base("KittyCast###CinemaMain")
     {
         this.controller = controller;
@@ -48,6 +50,7 @@ internal sealed partial class MainWindow : Window
         this.startCompanion = startCompanion;
         this.stopCapture = stopCapture;
         this.hosting = hosting;
+        this.audioOnly = audioOnly;
         Size = new Vector2(560, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(420, 420), MaximumSize = new Vector2(4000, 4000) };
@@ -66,10 +69,12 @@ internal sealed partial class MainWindow : Window
         showWatchTab = false;
         if (ImGui.BeginTabItem("Watch", watchFlags)) { DrawWatch(); ImGui.EndTabItem(); }
         if (ImGui.BeginTabItem("Screens")) { DrawScreens(); ImGui.EndTabItem(); }
+        if (ImGui.BeginTabItem("Radio")) { DrawRadio(); ImGui.EndTabItem(); } // A110
         if (ImGui.BeginTabItem("Community")) { DrawCommunity(); ImGui.EndTabItem(); } // A101
         if (ImGui.BeginTabItem("Settings")) { DrawSettings(); ImGui.EndTabItem(); }
         ImGui.EndTabBar();
         DrawConsentModal();
+        DrawRadioConsentModal(); // A110
         DrawGoLiveModal();
     }
 
@@ -87,7 +92,8 @@ internal sealed partial class MainWindow : Window
             CaptureState.Connecting => ("Connecting…", Theme.Warn),
             _ => ("Offline", Theme.Muted),
         };
-        if (live.IsLive) (label, color) = ("● LIVE", Theme.Live);
+        if (audioOnly.IsActive) (label, color) = ("● AUDIO", Theme.Live);
+        if (live.IsLive) (label, color) = live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? ("● ON AIR (audio)", Theme.Live) : ("● LIVE", Theme.Live);
         else if (live.IsWatching) (label, color) = ("Watching", Theme.Good);
         ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - ImGui.CalcTextSize(label).X);
         ImGui.TextColored(color, label);
@@ -119,8 +125,6 @@ internal sealed partial class MainWindow : Window
         ImGui.Separator();
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "Rooms you join with a room code are kept on the Community tab, with a dot when they're live.");
-        // A101: what is planned (see the roadmap).
-        ImGui.TextColored(Theme.Muted, "Coming later: Radio (audio-only broadcasts for music and DJ sets). See ROADMAP.md on the plugin's page.");
         ImGui.PopTextWrapPos();
     }
 
