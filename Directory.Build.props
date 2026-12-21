@@ -5,7 +5,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
     <!-- A99: one version for the plugin, the companion and everything else; bump it here for a release. -->
-    <Version>0.1.0.18</Version>
+    <Version>0.1.0.19</Version>
     <!-- Published builds must not carry this PC's folder names (PDB paths, source paths). -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <!-- The SDK's Source Link would embed the master repo's local path and private URL in every PDB (A58). -->

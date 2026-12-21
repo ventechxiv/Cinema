@@ -517,7 +517,7 @@ description and lease). **2nd PC** = needs a second PC or a friend running Kitty
 the Radio Part 1 checklist below.
 
 **A. Your PC: start-up and settings**
-1. A99: the companion's log line says "Cinema.Capture 0.1.0.18 starting." and matches the plugin version.
+1. A99: the companion's log line says "Cinema.Capture 0.1.0.19 starting." and matches the plugin version.
 2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
    `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
 3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server
@@ -635,7 +635,7 @@ the Radio Part 1 checklist below.
     Pick it, start the audio, then play a YouTube video: the meter moves and a listener hears it. Pause, wait a
     minute and play again: still heard.
 
-### Media player (A129), in game
+### Media player (A129), in game — the user reported "it all works" on 2026-12-20
 
 1. **Spotify app:** play a song, then Share → Sound only → One application → Spotify, and start. The player opens by
    itself with Spotify, the song and the artist. Previous, Pause, Play and Next work, and the song name changes with the track.
