@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
 
         switch (AutoRun.Update(live.IsLive, out var failure))
         {
-            case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow when controller.ActiveSessionId is null:
+            case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow when (goLiveAudioOnly ? audioOnly.ActiveSessionId : controller.ActiveSessionId) is null: // A118
                 liveMessage = "The capture stopped before hosting was ready.";
                 AutoRun.GoLiveFailed();
                 break;

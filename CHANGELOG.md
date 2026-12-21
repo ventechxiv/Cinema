@@ -9,6 +9,7 @@
 - Screen-share broadcasts send their sound at up to 96 kbps with silence suppression off, so quiet
   passages and fade-outs come through cleanly, and with a backup copy of each packet, so brief
   network losses are not heard (A114).
+- Host from this PC now also works when you go live with sound only (A118).
 - **Talk-over:** while you speak, the music goes down by 6–18 dB and comes back smoothly (A109).
 - Listeners see "Listening: <room>" in the Watch view and the corner screen, with the audio rate and
   how much was lost on the way (A108).
