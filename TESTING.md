@@ -41,6 +41,34 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20 (unreleased, AUDIT A93–A112; Radio Part 1)
+
+- Unit: 428/428.
+- **Probe** (real LiveKit 1.13.11 server on this PC; game closed): 102 PASS, 1 FAIL.
+  - Earlier checks all pass, including A103's status endpoint (live with 1 viewer, 403 on a wrong
+    password, not live after the broadcast ends).
+  - Audio-only (A110/A111): session starts with no screen capture; meters at the tone's level
+    (−20.0 dBFS); goes live in AudioOnly mode (no picture, no encoder, "audio only"); a probe listener
+    gets sound and no picture and is told the broadcaster; 191 kbps sent and received at the High
+    preset, 0.0% concealed; Ctrl+Shift+F12 (pressed by the probe) ends the session and its broadcast;
+    a screen capture started during audio only ends it, and audio only ends a screen capture; a stop
+    for an old session is ignored.
+  - Radio sound (`RadioAnalysis`, Studio 256 kbps, DTX off, RED off):
+    - 30 s 1 kHz tone: −15.05 dBFS received for −15.05 sent; spread 0.09 dB over 27 s. **No AGC.**
+    - Steady noise: −25.58 dBFS received for −24.77 sent (0.8 dB below, as Opus codes noise);
+      spread 0.04 dB over 8 s. **No noise suppression.**
+    - Tone after each of four 2 s silences: first 100 ms −15.0, steady −15.0, silence −100 dBFS.
+      **No gating or pumping.**
+    - **FAIL, left-only tone:** L −21.1, R −21.1 dBFS: the stream is **mono** (each side 6 dB down,
+      the two channels averaged).
+    - Negotiated: sender `audio/opus 48000 Hz, 2 ch, fmtp "minptime=10;useinbandfec=1"` (no
+      `stereo=1`); listener `fmtp "minptime=10;stereo=1;useinbandfec=1"`; 205 kbps average, target
+      256 kbps; 384 of 3,265,920 samples concealed.
+- **Hosting probe** (server stopped): 22/22 PASS, including A95 (Stop during Start ends in 39 ms),
+  A96 and A106 (old install records count as set up; the next start updates the programs once,
+  then records carry the program hash), invites and room codes over the public address.
+- **In game (pending):** the Radio Part 1 checklist below; A93–A107 items as listed in AUDIT.md.
+
 ### Last results — 2026-12-15 (0.1.0.18, AUDIT A92)
 
 - Plugin-only change (Settings buttons); the companion is unchanged since 0.1.0.16, so its probe
@@ -383,3 +411,34 @@ Results (user, 2026-12-07, one PC, local dev server):
 8. Software fallback: "encoder: software (OpenH264)", picture arrives (21–22 FPS to the encoder,
    22 ms per frame). Pass.
 9. Log: no encoder errors; the only software line is item 8's. Pass.
+
+## In-game checklist (Radio Part 1, AUDIT A108–A112) — pending
+
+1. Home has no "Coming later: Radio" line; a **Radio** tab sits between Screens and Community, with
+   Listen, Broadcast sound only and Station (placeholder) sections.
+2. Pick "One application" (a music player that is playing) and press **Start audio**: the dialog is
+   about sound ("KittyCast will record: <app>"), and nothing starts until you tick the box.
+3. The indicator says "KittyCast · Capturing audio: <app> · 0:05" and stays with the game UI hidden
+   (Scroll Lock); the header says "● AUDIO"; the meters move.
+4. Tick **Microphone** before starting: the start dialog asks for it separately. After Stop, the
+   Microphone box is clear again. Turning it on during a session opens its own confirmation.
+5. With the microphone on and **Talk-over** on, speak: the music dips smoothly by the chosen depth and
+   comes back about half a second after you stop. With Talk-over off it never dips.
+6. **Go live (audio)…**: the dialog lists the sound, the quality, "Picture: none" and the microphone
+   if on. Live: the indicator says "ON AIR (audio)", the Radio tab shows listeners and kbps sent.
+7. A second PC (or a friend) joins the room: the Watch view and the corner screen say
+   "♪ Listening: <room>" with "Audio N kbps · clean".
+8. Ctrl+Shift+F12, `/kittycast stop` and the indicator's Stop each end the audio session **and** the
+   broadcast (try each once).
+9. While audio only runs, press **Start preview** on the Broadcast tab: it asks "Stop audio only and
+   start the screen capture?". The other way round asks "Stop the screen capture and start audio
+   only?". Cancel leaves the running one alone.
+10. **Music A/B:** play the same 30 s of a stereo track (one with clear left/right placement) on the
+    host directly, then as a listener at Standard, High and Studio. Note any difference in
+    clarity, pumping or dropouts, and whether left/right placement survives (the probe says it
+    arrives mono; see the stereo note in AUDIT A108).
+11. Linux (Wine): Start audio fails with "Broadcasting does not work under Wine/Proton (Linux): you
+    can watch and listen to broadcasts, but not broadcast."; listening works.
+12. Desktop audio while listening to another room: the listener's sound is not sent back (the log
+    says "Desktop audio excludes the game … which include this companion").
+

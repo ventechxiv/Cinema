@@ -20,6 +20,8 @@ public enum MediaKind
 /// <summary>A111: only one media session runs at a time; starting one asks to stop the other.</summary>
 public static class MediaSessions
 {
+    /// <summary>A112: under Wine/Proton nothing is broadcast (screen or audio only); watching and listening work.</summary>
+    public const string WineBroadcastBlocked = "Broadcasting does not work under Wine/Proton (Linux): you can watch and listen to broadcasts, but not broadcast.";
 
     /// <summary>The question to ask before starting <paramref name="wanted"/>, or null when nothing else is running.</summary>
     public static string? SwitchQuestion(MediaKind wanted, bool screenActive, bool audioOnlyActive) => wanted switch

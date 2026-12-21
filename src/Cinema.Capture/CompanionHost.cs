@@ -339,6 +339,13 @@ internal sealed class CompanionHost : IAsyncDisposable
     /// <summary>A110: starts sound capture with no screen. Ends a running screen capture first (A111).</summary>
     private async Task StartAudioOnlyAsync(StartAudioOnly request)
     {
+        if (D3DContext.IsWine)
+        {
+            // A112: like screen broadcasting, audio-only broadcasting stays off under Wine/Proton (watching only).
+            await SendAsync(new IpcError("startFailed", MediaSessions.WineBroadcastBlocked));
+            await SendAsync(new AudioOnlyStopped(request.SessionId, StopReason.Error, MediaSessions.WineBroadcastBlocked));
+            return;
+        }
         if (StopSession(StopReason.UserRequested, "Audio only started.") is { } screenEnded) await SendAsync(screenEnded);
         if (await StopAudioOnlyAsync(null) is { } old) await SendAsync(old);
         var created = new AudioSession(request.SessionId, parentPid, "");

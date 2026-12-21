@@ -90,6 +90,7 @@ Privacy is a requirement, not an option.
   capture asks first and ends the audio session, and the other way round.
 - The same server, room, display name and invite rules as screen broadcasts apply (see above).
 - The upload speed you type is used for the listener estimate only and never sent anywhere.
+- Under Wine/Proton (Linux) nothing can be broadcast, audio included; listening works.
 
 ## Community tab: saved rooms (A102–A105)
 

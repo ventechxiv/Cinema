@@ -13,6 +13,7 @@
 - One thing at a time: starting a screen capture during audio only (or the other way round) asks
   first and stops the other. Ctrl+Shift+F12, `/kittycast stop` and the Stop buttons end audio only
   too, and the indicator says "Capturing audio" and "ON AIR (audio)" (A110, A111).
+- On Linux (Wine/Proton) Radio can listen but not broadcast, like screen sharing (A112).
 - **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20). Each shows
   whether it's live now and how many are watching, with Rejoin, Notify and Forget buttons (A101–A104).
 - **Live notifications:** turn on Notify for a room and KittyCast tells you when it goes live, with a

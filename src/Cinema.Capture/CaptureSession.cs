@@ -97,7 +97,7 @@ internal sealed unsafe class CaptureSession : IDisposable
         if (d3d.WinRtDevice is null)
         {
             error = D3DContext.IsWine
-                ? "Screen capture does not work under Wine/Proton (Linux): you can watch broadcasts, but not broadcast."
+                ? Cinema.Shared.Capture.MediaSessions.WineBroadcastBlocked
                 : "Screen capture is not available on this system: you can watch broadcasts, but not broadcast.";
             return null;
         }
