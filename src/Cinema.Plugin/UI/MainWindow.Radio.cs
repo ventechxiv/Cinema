@@ -264,7 +264,7 @@ internal sealed partial class MainWindow
         ImGui.BulletText("Picture: none");
         ImGui.Spacing();
         ImGui.TextColored(Theme.Warn, "Everything this sound source plays is broadcast, including notification sounds and voices in it.");
-        ImGui.TextWrapped("KittyCast does not record. The server only forwards the stream, but anyone listening could record it.");
+        ImGui.TextWrapped("KittyCast does not record. The server only forwards the stream, but anyone listening could record what they hear.");
         if (!config.LiveEasyHost && !LiveText.IsLocal(config.LiveServerUrl) && uri?.Scheme == "ws")
             ImGui.TextColored(Theme.Warn, "This server address is not encrypted (ws://). Use wss:// for servers outside your PC.");
         ImGui.Spacing();
@@ -294,18 +294,18 @@ internal sealed partial class MainWindow
         if (!BeginDialog(RadioConsentPopup, 440)) return;
 
         var options = RadioOptions(micOn: false);
-        ImGui.TextWrapped("KittyCast will record: " + SafeLabel(RadioAudio.Describe(options, controller.AudioApps)) + ".");
+        ImGui.TextWrapped("KittyCast will capture: " + SafeLabel(RadioAudio.Describe(options, controller.AudioApps)) + ".");
         ImGui.Spacing();
         ImGui.TextWrapped("Starting only shows the sound on the meters: nothing is sent anywhere. Going live is a separate step with its own confirmation.");
-        ImGui.TextColored(Theme.Warn, "Everything this source plays is recorded, including notification sounds and voices in it.");
+        ImGui.TextColored(Theme.Warn, "Everything this source plays will be captured, including notification sounds and voices in it.");
         if (radioMicWanted)
         {
             ImGui.Spacing();
-            ImGui.Checkbox($"Also record my microphone ({MicName()})", ref radioMicConsentChecked);
+            ImGui.Checkbox($"Also capture my microphone ({MicName()})", ref radioMicConsentChecked);
             ImGui.TextWrapped(MicGoesWhere);
         }
         ImGui.Spacing();
-        ImGui.Checkbox("I understand, start recording this sound", ref radioConsentChecked);
+        ImGui.Checkbox("I understand, start capturing this sound", ref radioConsentChecked);
         ImGui.Spacing();
         if (!radioConsentChecked) ImGui.BeginDisabled();
         if (Theme.Button("Start", new Vector2(120, 0)))
@@ -333,7 +333,7 @@ internal sealed partial class MainWindow
             openRadioMic = false;
         }
         if (!BeginDialog(RadioMicPopup, 400)) return;
-        ImGui.TextWrapped($"Your microphone ({MicName()}) will be recorded{(live.IsLive && live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? " and broadcast at once" : "")}.");
+        ImGui.TextWrapped($"Your microphone ({MicName()}) will be captured{(live.IsLive && live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? " and shared at once" : "")}.");
         ImGui.TextWrapped(MicGoesWhere + " It turns off when the audio stops.");
         ImGui.Checkbox("Turn on my microphone", ref radioMicConsentChecked);
         if (!radioMicConsentChecked) ImGui.BeginDisabled();

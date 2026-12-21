@@ -564,13 +564,15 @@ the Radio Part 1 checklist below.
     in the room while you're live and stays on this PC when you're not. Turned on while live, the dialog also
     warns that the room hears you at once. The join prompt says joining sends no picture or sound.
 15. A120: Settings, Advanced, "Your own server" says the keys are stored encrypted.
+16. A125: the Sound only start dialog and its microphone dialog say "capture", never "record"; the go-live dialogs
+    still say KittyCast does not record.
 
 ## In-game checklist (Radio Part 1, AUDIT A108–A114, A121) — pending
 
 1. Home has no "Coming later: Radio" line; **Share → Sound only** has the sound source, quality and
    Go live (the separate Radio tab is gone since A115).
 2. Pick "One application" (a music player that is playing) and press **Start audio**: the dialog is
-   about sound ("KittyCast will record: <app>"), and nothing starts until you tick the box.
+   about sound ("KittyCast will capture: <app>"), and nothing starts until you tick the box.
 3. The indicator says "KittyCast · Capturing audio: <app> · 0:05" and stays with the game UI hidden
    (Scroll Lock); the header says "● AUDIO"; the meters move.
 4. Tick **Microphone** before starting: the start dialog asks for it separately. After Stop, the

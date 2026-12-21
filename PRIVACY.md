@@ -89,7 +89,7 @@ Privacy is a requirement, not an option.
 
 ## Radio: audio-only broadcasts (A108–A112)
 
-- An audio-only session records only what you pick under Share → Sound only: everything your PC plays except
+- An audio-only session captures only what you pick under Share → Sound only: everything your PC plays except
   FFXIV and KittyCast itself, one application, and/or your microphone. It starts only after a
   confirmation that names that sound; starting it sends nothing anywhere (meters only).
 - **Microphone:** off by default, its own confirmation every time (at the start or when turned on

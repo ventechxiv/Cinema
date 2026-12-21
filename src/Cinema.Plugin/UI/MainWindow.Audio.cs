@@ -150,7 +150,7 @@ internal sealed partial class MainWindow
         ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X));
         if (ImGui.BeginCombo("##micDevice", label))
         {
-            if (ImGui.Selectable("Default recording device", config.MicDeviceId is null))
+            if (ImGui.Selectable("Default microphone", config.MicDeviceId is null))
             {
                 config.MicDeviceId = null;
                 ApplyAudioChange();
@@ -244,7 +244,7 @@ internal sealed partial class MainWindow
     {
         var mics = controller.Microphones;
         var m = mics.FirstOrDefault(x => x.Id == config.MicDeviceId) ?? mics.FirstOrDefault(x => x.IsDefault);
-        return m is null ? "the default recording device" : SafeLabel(m.Name);
+        return m is null ? "the default microphone" : SafeLabel(m.Name);
     }
 
     /// <summary>Audio lines for the start-capture consent dialog. Returns whether the mic was requested.</summary>
