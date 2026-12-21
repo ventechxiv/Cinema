@@ -13,6 +13,7 @@ namespace Cinema.Plugin.UI;
 internal sealed class WhatsNewWindow : Window
 {
     private readonly Configuration config;
+    private readonly Theme.Scope theme = new();
     private readonly Action save;
     private readonly Lazy<IReadOnlyList<ReleaseNotesEntry>> all = new(ReleaseNotes.LoadEmbedded);
     private IReadOnlyList<ReleaseNotesEntry> shown = [];
@@ -59,6 +60,10 @@ internal sealed class WhatsNewWindow : Window
         }
     }
 
+    public override void PreDraw() => theme.Push();
+
+    public override void PostDraw() => theme.Pop();
+
     public override void Draw()
     {
         if (onlyNew)
@@ -86,11 +91,11 @@ internal sealed class WhatsNewWindow : Window
         ImGui.EndChild();
 
         var more = onlyNew && shown.Count < all.Value.Count;
-        if (more && ImGui.Button("Show all versions"))
+        if (more && Theme.Button("Show all versions"))
             ShowAll();
         if (more)
             ImGui.SameLine();
-        if (ImGui.Button("Close"))
+        if (Theme.Button("Close"))
             IsOpen = false;
         ImGui.SameLine();
         ImGui.TextColored(Theme.Muted, "Open this again any time with /kittycast changelog");

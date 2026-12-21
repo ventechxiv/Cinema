@@ -41,6 +41,14 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20, restyle Part 1 (unreleased, AUDIT A115–A118)
+
+- Unit: 439/439. Build: no warnings. Plugin-only change, so no probe run.
+- Windows drawn outside the game with Dalamud's own ImGui and fonts: every view and the start-capture,
+  go-live and start-audio dialogs; the ImGui style was unchanged after each window's PostDraw.
+- Not covered there: the capture indicator, the corner screen, the remaining dialogs, any view during a
+  running capture or broadcast, the gear button (Dalamud draws it), world screens, real chat.
+
 ### Last results — 2026-12-20, night (unreleased, AUDIT A114 final: 96 kbps, RED on)
 
 - Unit: 429/429.
@@ -451,10 +459,33 @@ Results (user, 2026-12-07, one PC, local dev server):
    22 ms per frame). Pass.
 9. Log: no encoder errors; the only software line is item 8's. Pass.
 
+## In-game checklist (restyle Part 1, AUDIT A115–A118) — pending
+
+1. **No leaks:** open another plugin's window and a game window (inventory) next to KittyCast's. Both look
+   exactly as before while KittyCast is open, after closing it, and while a KittyCast dialog is open.
+2. Title bar: the paw after the name, and a gear with the tooltip "Settings". The gear opens Settings and a
+   second press goes back. `/kittycast settings` and the plugin installer's settings button open it too.
+3. Home, Share and Decorate each show their cat; text is readable, nothing is cut off, also with the window
+   made narrow and at your usual Dalamud font size.
+4. Home: "Watch with friends" takes you to the paste box; "Share my screen" opens Share.
+5. Paste a room code and press **Save for later**: it appears once in My rooms as "Saved for later, not
+   joined yet" and you are not joined. Do it again: still one row.
+6. Join a room code: "Now watching" is at the top with the picture, volume, mute, who is watching and Leave.
+7. Join an invite: it is in My rooms with "valid until"; after that time the row goes away by itself.
+8. While you host, your room is pinned at the top of My rooms with Copy code and the viewer count.
+9. Share: switch between Screen + sound and Sound only. Start and go live once with each; with Sound only
+   also use **Host from this PC** (A118).
+10. The start and go-live dialogs, the ON AIR indicator and the emergency stop read as before, and stopping
+    works by button, `/kittycast stop` and Ctrl+Shift+F12.
+11. Decorate: add, move, undo and delete a screen; copy and paste a screen code.
+12. Settings: turn **Advanced** on: encoder, own server, developer tools and diagnostics appear, and frame
+    rates show on Share. Off: they are gone.
+13. The corner screen, a chat Join prompt and `/kittycast changelog` open in the new colours and still work.
+
 ## In-game checklist (Radio Part 1, AUDIT A108–A114) — pending
 
-1. Home has no "Coming later: Radio" line; a **Radio** tab sits between Screens and Community, with
-   Listen, Broadcast sound only and Station (placeholder) sections.
+1. Home has no "Coming later: Radio" line; **Share → Sound only** has the sound source, quality and
+   Go live (the separate Radio tab is gone since A115).
 2. Pick "One application" (a music player that is playing) and press **Start audio**: the dialog is
    about sound ("KittyCast will record: <app>"), and nothing starts until you tick the box.
 3. The indicator says "KittyCast · Capturing audio: <app> · 0:05" and stays with the game UI hidden
@@ -464,18 +495,18 @@ Results (user, 2026-12-07, one PC, local dev server):
 5. With the microphone on and **Talk-over** on, speak: the music dips smoothly by the chosen depth and
    comes back about half a second after you stop. With Talk-over off it never dips.
 6. **Go live (audio)…**: the dialog lists the sound, the quality, "Picture: none" and the microphone
-   if on. Live: the indicator says "ON AIR (audio)", the Radio tab shows listeners and kbps sent.
+   if on. Live: the indicator says "ON AIR (audio)", Share shows listeners and kbps sent.
 7. A second PC (or a friend) joins the room: the Watch view and the corner screen say
    "♪ Listening: <room>" with "Audio N kbps · clean".
 8. Ctrl+Shift+F12, `/kittycast stop` and the indicator's Stop each end the audio session **and** the
    broadcast (try each once).
-9. While audio only runs, press **Start preview** on the Broadcast tab: it asks "Stop audio only and
+9. While audio only runs, press **Start preview** under Share → Screen + sound: it asks "Stop audio only and
    start the screen capture?". The other way round asks "Stop the screen capture and start audio
    only?". Cancel leaves the running one alone.
 10. **Music A/B:** play the same 30 s of a stereo track (one with clear left/right placement) on the
     host directly, then as a listener at Standard, High and Studio. Note any difference in
     clarity, pumping or dropouts. Left/right placement is expected to be lost: listeners get mono
-    (AUDIT A113), and the Radio tab now says "mono".
+    (AUDIT A113), and Share → Sound only says "mono".
 11. Linux (Wine): Start audio fails with "Broadcasting does not work under Wine/Proton (Linux): you
     can watch and listen to broadcasts, but not broadcast."; listening works.
 12. Desktop audio while listening to another room: the listener's sound is not sent back (the log

@@ -7,7 +7,7 @@ using Dalamud.Bindings.ImGui;
 
 namespace Cinema.Plugin.UI;
 
-/// <summary>Going live (Broadcast tab), the Watch tab and the streaming-server settings (Phase 4).</summary>
+/// <summary>Going live (Share), the watched picture and the streaming-server settings (Phase 4).</summary>
 internal sealed partial class MainWindow
 {
     private const string GoLivePopup = "Go live?###CinemaGoLive";
@@ -15,7 +15,7 @@ internal sealed partial class MainWindow
 
     private bool goLiveChecked;
     private bool openGoLive;
-    /// <summary>A110: the Go live dialog is for the audio-only session (Radio tab), not the screen capture.</summary>
+    /// <summary>A110: the Go live dialog is for the audio-only session (Share, Sound only), not the screen capture.</summary>
     private bool goLiveAudioOnly;
     private string? liveMessage;
     private string? watchMessage;
@@ -112,7 +112,7 @@ internal sealed partial class MainWindow
     private void DrawForgetOwnServer()
     {
         if (!HasOwnServerSettings) return;
-        if (ImGui.SmallButton("Forget my own server##liveForget"))
+        if (Theme.SmallButton("Forget my own server##liveForget"))
         {
             config.LiveServerUrl = "";
             config.ClearOwnServerKeys();
@@ -133,8 +133,8 @@ internal sealed partial class MainWindow
         {
             var keys = ReadHostKeys(fresh);
             (key, secret) = keys ?? ("", "");
-            problem = keys is null ? "Hosting from this PC is not set up yet (Settings tab)." : null;
-            if (keys is not null && hosting.Status is { FirewallReady: false }) problem = "Hosting from this PC: allow it through the firewall first (Settings tab).";
+            problem = keys is null ? "Hosting from this PC is not set up yet (Settings)." : null;
+            if (keys is not null && hosting.Status is { FirewallReady: false }) problem = "Hosting from this PC: allow it through the firewall first (Settings).";
             if (problem is not null) return false;
             return keys is not null;
         }
@@ -142,18 +142,23 @@ internal sealed partial class MainWindow
         {
             var server = ReadLocalServer(fresh, out problem);
             (key, secret) = server is null ? ("", "") : (server.Key, server.Secret);
-            if (server is null) problem ??= "Could not read this PC's KittyCast server keys (Settings tab).";
+            if (server is null) problem ??= "Could not read this PC's KittyCast server keys (Settings, Advanced).";
             return server is not null;
         }
         (key, secret) = (config.LiveApiKey, config.LiveApiSecret);
-        problem = key.Length == 0 || secret.Length == 0 ? "Enter your test server's API key and secret in the Settings tab." : null;
+        problem = key.Length == 0 || secret.Length == 0 ? "Set up Host from this PC in Settings, or enter your own server's API key and secret there under Advanced." : null;
         return problem is null;
     }
 
     /// <summary>Server address and keys are filled in and well-formed.</summary>
     private bool ServerReady(out string? problem)
     {
-        if (!LiveText.IsServerUrl(ConnectUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings tab)"; return false; }
+        if (!config.LiveEasyHost && config.LiveServerUrl.Trim().Length == 0)
+        {
+            problem = "Set up Host from this PC in Settings first (or your own server, under Advanced there).";
+            return false;
+        }
+        if (!LiveText.IsServerUrl(ConnectUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings, Advanced)"; return false; }
         return TryGetKeys(fresh: false, out _, out _, out problem);
     }
 
@@ -179,12 +184,10 @@ internal sealed partial class MainWindow
         return new LiveVideoSettings(preset.Width, preset.Height, fps, preset.TargetKbps, config.LiveHardwareEncoder);
     }
 
-    // ---------------- Go live (Broadcast tab) ----------------
+    // ---------------- Go live (Share) ----------------
 
     private void DrawGoLive()
     {
-        ImGui.Spacing();
-        ImGui.Separator();
         ImGui.TextColored(Theme.Accent, "Go live");
 
         if (live.IsLive)
@@ -200,17 +203,14 @@ internal sealed partial class MainWindow
             if (status is not null && live.BroadcastState == LiveState.Live)
             {
                 var size = status.Width > 0 ? $"{status.Width}×{status.Height}" : "starting";
-                ImGui.TextColored(Theme.Muted, $"{status.Viewers} watching · {size} · {status.SentFps:0} FPS sent");
+                ImGui.TextColored(Theme.Muted, $"{status.Viewers} watching" + (config.ShowAdvanced ? $" · {size} · {status.SentFps:0} FPS sent" : ""));
                 DrawViewerNames(status);
             }
             if (status?.Detail is { } detail) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
             if (regionEditor.IsEditing)
                 ImGui.TextColored(Theme.Muted, "Viewers keep seeing your saved region until you apply the new one.");
 
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-            if (ImGui.Button("■  Stop broadcast", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopLive();
-            ImGui.PopStyleColor(2);
+            if (Theme.StopWide("■  Stop broadcast")) live.StopLive();
             ImGui.TextColored(Theme.Muted, "Stopping the capture also ends the broadcast.");
             DrawInvite(live.BroadcastRoom ?? config.LiveRoom);
             return;
@@ -227,19 +227,16 @@ internal sealed partial class MainWindow
 
         var canGo = ready && roomOk && controller.IsActive && controller.ActiveSessionId is not null && !AutoRun.IsWaiting;
         if (!canGo) ImGui.BeginDisabled();
-        ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-        if (ImGui.Button("●  Go live…", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+        if (Theme.MainButton("●  Go live…"))
         {
             goLiveChecked = false;
             goLiveAudioOnly = false;
             openGoLive = true;
         }
-        ImGui.PopStyleColor(2);
         if (!canGo) ImGui.EndDisabled();
         if (AutoRun.IsWaiting)
             ImGui.TextColored(Theme.Warn, "Starting hosting on this PC… " + SafeLabel(hosting.Status?.Detail ?? ""));
-        else         if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
+        else if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
         else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why)
             ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(LiveText.Explain(why, watching: false)));
         DrawInvite(config.LiveRoom);
@@ -256,7 +253,7 @@ internal sealed partial class MainWindow
     /// <summary>True when an invite can be made now (server, keys and room set).</summary>
     public bool CanInvite => ServerReady(out _) && LiveText.IsRoomName(InviteRoom);
 
-    /// <summary>A74: a short invite for <paramref name="guest"/>, valid for the lifetime chosen on the Live tab.</summary>
+    /// <summary>A74: a short invite for <paramref name="guest"/>, valid for the lifetime chosen under Share.</summary>
     public string? CreateInvite(string guest, out string? problem, out DateTimeOffset validUntil)
     {
         validUntil = default;
@@ -265,7 +262,7 @@ internal sealed partial class MainWindow
         try
         {
             if (!ServerReady(out problem)) return null;
-            if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name on KittyCast's Live tab first."; return null; }
+            if (!LiveText.IsRoomName(InviteRoom)) { problem = "Set a room name under Share in KittyCast first."; return null; }
             if (!TryGetKeys(fresh: true, out var key, out var secret, out problem)) return null;
             if (!LiveText.IsServerUrl(InviteServerUrl, out _)) { problem = "Go live once with hosting so KittyCast learns your internet address, then invite."; return null; }
             var code = InviteCode.Create(key, secret, InviteServerUrl, InviteRoom, guest, lifetime, DateTimeOffset.UtcNow);
@@ -279,84 +276,13 @@ internal sealed partial class MainWindow
         }
     }
 
-    /// <summary>A74: the player accepted an invite that arrived by /tell: save it and join.</summary>
-    public void AcceptInvite(string code)
-    {
-        if (code.StartsWith(RoomCode.Prefix, StringComparison.Ordinal))
-        {
-            // A81: a room code from chat: save it and ask the host for a pass once the companion is ready.
-            if (RoomCode.TryParse(code, out var info, out var roomProblem))
-            {
-                config.WatchInvite = code;
-                save();
-                pendingRoomJoin = info;
-                pendingJoinSince = Environment.TickCount64;
-                watchMessage = "Joining…";
-            }
-            else watchMessage = roomProblem;
-            showWatchTab = true;
-            IsOpen = true;
-            if (controller.State == Cinema.Shared.Capture.CaptureState.Offline) startCompanion();
-            return;
-        }
-        if (!InviteCode.TryParse(code, DateTimeOffset.UtcNow, out var invite, out var problem))
-        {
-            watchMessage = problem;
-        }
-        else
-        {
-            config.WatchInvite = code;
-            save();
-            // A78: Cinema may have been closed, so its companion may not be running yet: join once it is.
-            pendingJoin = invite;
-            pendingJoinSince = Environment.TickCount64;
-            watchMessage = "Joining…";
-        }
-        showWatchTab = true;
-        IsOpen = true; // starts the companion when the window opens
-        if (controller.State == Cinema.Shared.Capture.CaptureState.Offline) startCompanion(); // window already open, companion not running
-        if (pendingJoin is not null) TryPendingJoin();
-    }
-
-    private Invite? pendingJoin;
-    private long pendingJoinSince;
-    private bool showWatchTab;
-
-    /// <summary>A78: joins an accepted invite as soon as the companion is ready (gives up after 30 s).</summary>
-    private void TryPendingJoin()
-    {
-        if (pendingRoomJoin is { } roomInfo)
-        {
-            if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
-            {
-                if (Environment.TickCount64 - pendingJoinSince < 30000) return;
-                pendingRoomJoin = null;
-                watchMessage = "KittyCast's capture companion did not start, so the room was not joined. Press Join below to try again.";
-                return;
-            }
-            pendingRoomJoin = null;
-            StartRoomJoin(roomInfo);
-            return;
-        }
-        if (pendingJoin is not { } invite) return;
-        if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
-        {
-            if (Environment.TickCount64 - pendingJoinSince < 30000) return;
-            pendingJoin = null;
-            watchMessage = "KittyCast's capture companion did not start, so the invite was not joined. Press Join below to try again.";
-            return;
-        }
-        pendingJoin = null;
-        watchMessage = Describe(live.RequestWatch(invite.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
-    }
-
     private void DrawInvite(string room)
     {
         DrawRoomCode(); // A81: one code for the whole group
         ImGui.Spacing();
         if (!ImGui.CollapsingHeader("Invite a viewer##invite")) return;
         ImGui.TextWrapped($"Makes a code that lets one person watch room \"{room}\" on your server until it expires. "
-            + "They paste it on their Watch tab and never see your server keys.");
+            + "They paste it on Home and never see your server keys.");
 
         ImGui.SetNextItemWidth(200);
         ImGui.InputTextWithHint("Their name##inviteGuest", "shown in the room", ref inviteGuest, LiveLimits.MaxNameLength);
@@ -384,7 +310,7 @@ internal sealed partial class MainWindow
             ImGui.TextColored(Theme.Muted, "Go live once so KittyCast learns your internet address; then you can invite.");
 
         if (!ok) ImGui.BeginDisabled();
-        if (ImGui.Button("Copy invite to clipboard##inviteCopy"))
+        if (Theme.Button("Copy invite to clipboard##inviteCopy"))
         {
             try
             {
@@ -415,9 +341,7 @@ internal sealed partial class MainWindow
             ImGui.OpenPopup(GoLivePopup);
             openGoLive = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(460, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(GoLivePopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(GoLivePopup, 460)) return;
 
         var source = controller.ActiveSource;
         Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri);
@@ -425,7 +349,7 @@ internal sealed partial class MainWindow
         if (goLiveAudioOnly)
         {
             DrawGoLiveAudioOnly(host, uri);
-            ImGui.EndPopup();
+            EndDialog();
             return;
         }
         var preset = QualityPresets.Get(config.QualityPresetId);
@@ -447,15 +371,15 @@ internal sealed partial class MainWindow
         ImGui.Checkbox("I understand, go live", ref goLiveChecked);
         ImGui.Spacing();
         if (!goLiveChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Go live", new Vector2(120, 0)))
+        if (Theme.Button("Go live", new Vector2(120, 0)))
         {
             ConfirmGoLive(); // A76: starts hosting first when broadcasting through this PC
             ImGui.CloseCurrentPopup();
         }
         if (!goLiveChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        EndDialog();
     }
 
     private static string Describe(GoLiveResult r) => r switch
@@ -468,129 +392,30 @@ internal sealed partial class MainWindow
         _ => r.ToString(),
     };
 
-    // ---------------- Watch tab ----------------
+    // ---------------- Watching ----------------
 
-    private void DrawWatch()
+    /// <summary>Settings, Advanced: watch a room on the server set up here, with its own keys.</summary>
+    private void DrawOwnServerWatch()
     {
-        if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
-        {
-            DrawCompanionOffline();
-            return;
-        }
-
-        DrawWatchPicture();
-        ImGui.Spacing();
-
-        if (live.IsWatching)
-        {
-            var status = live.WatchStatus;
-            var text = live.WatchState switch
-            {
-                LiveState.Live when status?.Broadcaster is { } b => $"Watching {MainWindow.SafeLabel(b)} in room \"{live.WatchRoom}\"",
-                LiveState.Live => $"In room \"{live.WatchRoom}\": waiting for a broadcast…",
-                LiveState.Reconnecting => "Connection lost; reconnecting…",
-                _ => "Connecting to the server…",
-            };
-            ImGui.TextColored(live.WatchState == LiveState.Live ? Theme.Good : Theme.Warn, text);
-            if (status?.Detail is { } detail && status.Broadcaster is not null) ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(detail));
-            if (status is not null && (status.ViewerNames is { Count: > 0 } || status.Broadcaster is not null)) // A80, A91: the host first
-                DrawPeople("In the room", status.ViewerNames ?? [], status.ViewerNames?.Count ?? 0, status.Broadcaster);
-
-            var volume = config.WatchVolume;
-            var muted = config.WatchMuted;
-            DrawVolumeRow("watch", volume, muted, v => config.WatchVolume = v, m => config.WatchMuted = m, null);
-            if (volume != config.WatchVolume || muted != config.WatchMuted)
-            {
-                live.SetWatchVolume(config.WatchVolume, config.WatchMuted);
-                save();
-            }
-            if (status is { HasAudio: false } && status.Broadcaster is not null) ImGui.TextColored(Theme.Muted, "This broadcast has no sound.");
-            else if (status is { HasAudio: true, Broadcaster: not null } && status.AudioKbps > 0)
-                ImGui.TextColored(status.AudioConcealedPercent >= 2 ? Theme.Warn : Theme.Muted, LiveText.AudioHealth(status.AudioKbps, status.AudioConcealedPercent));
-
-            DrawCornerScreenOptions(compact: true); // A90
-            if (ImGui.Button("Leave", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopWatch();
-            ImGui.TextColored(Theme.Muted, "While you watch, your world screens show this broadcast instead of your own preview.");
-            return;
-        }
-
-        // An invite from a host: server, room and a watch-only token, no keys needed (M3).
-        if (config.WatchInvite.Length > 0)
-        {
-            // A81: a saved room code asks the host for a pass on each Join.
-            if (config.WatchInvite.StartsWith(RoomCode.Prefix, StringComparison.Ordinal))
-            {
-                if (RoomCode.TryParse(config.WatchInvite, out var roomInfo, out var roomProblem)) DrawSavedRoomCode(roomInfo!);
-                else ImGui.TextColored(Theme.Warn, roomProblem!);
-            }
-            else             if (InviteCode.TryParse(config.WatchInvite, DateTimeOffset.UtcNow, out var invite, out var inviteProblem))
-            {
-                var host = Uri.TryCreate(invite!.ServerUrl, UriKind.Absolute, out var inviteUri) ? inviteUri.Authority : "?";
-                ImGui.TextColored(Theme.Good, $"Invite: room \"{invite.Room}\" on {host}");
-                ImGui.TextColored(Theme.Muted, $"You appear as \"{invite.GuestName}\". Valid until {invite.Expires.ToLocalTime():g}.");
-                // A65: a saved invite outlives the room it was made for; the host watching their own broadcast
-                // through an old one sits in an empty room "waiting for a broadcast".
-                if (live.IsLive && live.BroadcastRoom is { } broadcasting && !string.Equals(broadcasting, invite.Room, StringComparison.Ordinal))
-                    ImGui.TextColored(Theme.Warn, $"You are broadcasting in room \"{MainWindow.SafeLabel(broadcasting)}\", but this invite is for \"{MainWindow.SafeLabel(invite.Room)}\". Forget it and paste a new one to watch yourself.");
-                if (ImGui.Button("Join", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
-                    watchMessage = Describe(live.RequestWatch(invite.ServerUrl, invite.Token, invite.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
-            }
-            else
-            {
-                ImGui.TextColored(Theme.Warn, inviteProblem!);
-            }
-            if (ImGui.SmallButton("Forget this invite##forgetInvite"))
-            {
-                config.WatchInvite = "";
-                watchMessage = null;
-                save();
-            }
-            DrawWatchFooter(invited: !config.WatchInvite.StartsWith(RoomCode.Prefix, StringComparison.Ordinal)); // A83: room codes use the Settings name
-            return;
-        }
-
-        if (ImGui.Button("Paste invite##pasteInvite", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
-        {
-            var text = ImGui.GetClipboardText();
-            if (RoomCode.Find(text) is { } pastedRoom && RoomCode.TryParse(pastedRoom, out _, out var roomPasteProblem))
-            {
-                config.WatchInvite = pastedRoom; // A81
-                watchMessage = null;
-                save();
-            }
-            else             if (InviteCode.TryParse(text, DateTimeOffset.UtcNow, out _, out var pasteProblem))
-            {
-                config.WatchInvite = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
-                watchMessage = null;
-                save();
-            }
-            else
-            {
-                watchMessage = pasteProblem;
-            }
-        }
-        ImGui.TextColored(Theme.Muted, "Copy the invite or room code someone sent you, then press Paste invite.");
-        ImGui.Spacing();
-        ImGui.TextColored(Theme.Muted, "Or, on a server you run yourself (keys in Settings):");
-
+        ImGui.TextColored(Theme.Accent, "Watch a room on your own server");
+        ImGui.TextColored(Theme.Muted, "Joins with your server's keys, without a room code.");
         var room = config.WatchRoom;
-        ImGui.SetNextItemWidth(220);
+        ImGui.SetNextItemWidth(220 * Theme.Scale);
         if (ImGui.InputText("Room##watchRoom", ref room, LiveLimits.MaxRoomLength)) config.WatchRoom = room;
         if (ImGui.IsItemDeactivatedAfterEdit()) save();
-        var roomOk = LiveText.IsRoomName(config.WatchRoom);
         var ready = ServerReady(out var problem);
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
 
-        if (!ready || !roomOk) ImGui.BeginDisabled();
-        if (ImGui.Button("Join##joinOwn", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+        ImGui.BeginDisabled(!ready || !LiveText.IsRoomName(config.WatchRoom) || !CanJoinNow);
+        if (Theme.Button("Join##joinOwn"))
         {
             var token = MintToken(config.WatchRoom, publish: false);
             watchMessage = token is null
                 ? Describe(WatchResult.InvalidSettings)
                 : Describe(live.RequestWatch(ConnectUrl, token, config.WatchRoom, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+            Show(MainView.Home);
         }
-        if (!ready || !roomOk) ImGui.EndDisabled();
-        DrawWatchFooter(invited: false);
+        ImGui.EndDisabled();
     }
 
     private static string? Describe(WatchResult r) => r switch
@@ -604,13 +429,13 @@ internal sealed partial class MainWindow
     private void DrawWatchFooter(bool invited)
     {
         if (watchMessage is not null) ImGui.TextColored(Theme.Warn, watchMessage);
-        if (watchMessage is not null && staleRoomCode is { } stale && ImGui.SmallButton("Remove this room##staleRoom"))
+        if (watchMessage is not null && staleRoomKey is { } stale && Theme.SmallButton("Remove this room##staleRoom"))
         {
             // A102: the host made a new room code, so this saved room can't be joined any more.
-            Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, Cinema.Shared.Community.SavedRooms.KeyOf(stale));
+            Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, stale);
             save();
             savedRoomsChanged = true;
-            staleRoomCode = null;
+            staleRoomKey = null;
             watchMessage = "Removed from My rooms. Ask the host for the new room code.";
         }
         if (watchMessage is null && live.WatchStatus is { State: LiveState.Failed or LiveState.Off, Detail: { } why }) ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
@@ -623,10 +448,10 @@ internal sealed partial class MainWindow
     {
         var r = watchReceiver();
         var avail = ImGui.GetContentRegionAvail().X;
-        var height = MathF.Min(avail * 9f / 16f, MathF.Max(160, ImGui.GetContentRegionAvail().Y * 0.5f));
+        var height = MathF.Min(avail * 9f / 16f, MathF.Max(160, viewHeight * 0.45f));
         var origin = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(origin, origin + new Vector2(avail, height), ImGui.GetColorU32(Theme.PreviewBg), 6f);
+        draw.AddRectFilled(origin, origin + new Vector2(avail, height), ImGui.GetColorU32(Theme.PreviewBg), 12f * Theme.Scale);
         if (live.IsWatching && r is not null && !r.TextureId.IsNull && r.Width > 0)
         {
             var aspect = (float)r.Width / r.Height;
@@ -636,15 +461,14 @@ internal sealed partial class MainWindow
         }
         else
         {
-            var text = !live.IsWatching ? "Paste an invite, or enter a room, then press Join."
-                : live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…"
+            var text = live.WatchStatus?.Broadcaster is null ? "Waiting for a broadcast…"
                 : LiveText.Listening(live.WatchStatus, SafeLabel(live.WatchRoom ?? "")) is { } listening ? "♪ " + listening // A108: Radio
                 : r?.Error ?? "Waiting for the picture…";
             var ts = ImGui.CalcTextSize(text);
             draw.AddText(origin + (new Vector2(avail, height) - ts) / 2, ImGui.GetColorU32(Theme.Muted), text);
         }
         ImGui.Dummy(new Vector2(avail, height));
-        if (live.IsWatching && r is { Width: > 0 })
+        if (config.ShowAdvanced && live.IsWatching && r is { Width: > 0 })
         {
             var info = $"{r.Width}×{r.Height} · {live.WatchStatus?.Fps ?? 0:0} FPS";
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - ImGui.CalcTextSize(info).X);
@@ -654,12 +478,9 @@ internal sealed partial class MainWindow
 
     // ---------------- Settings ----------------
 
-    private void DrawServerSettings()
+    /// <summary>Settings, Advanced.</summary>
+    private void DrawOwnServer()
     {
-        DrawHostSettings();
-
-        ImGui.Spacing();
-        ImGui.Separator();
         ImGui.TextColored(Theme.Accent, "Your own server (advanced)");
         ImGui.TextWrapped("Or point KittyCast at a LiveKit server you run yourself (see SELF_HOSTING.md).");
 
@@ -683,7 +504,7 @@ internal sealed partial class MainWindow
                 var server = ReadLocalServer(fresh: false, out var serverProblem);
                 if (server is not null) ImGui.TextColored(Theme.Good, $"Keys: this PC's KittyCast server (key {server.Key}), read from its folder each time.");
                 else ImGui.TextColored(Theme.Warn, serverProblem!);
-                if (ImGui.SmallButton("Enter keys by hand instead##liveManualKeys"))
+                if (Theme.SmallButton("Enter keys by hand instead##liveManualKeys"))
                 {
                     config.LiveUseThisPc = false;
                     save();
@@ -720,7 +541,7 @@ internal sealed partial class MainWindow
                 ImGui.Checkbox("Show##showSecret", ref showSecret);
             }
 
-            if (ImGui.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
+            if (Theme.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
             if (HasOwnServerSettings)
             {
@@ -745,7 +566,7 @@ internal sealed partial class MainWindow
             // A92: a developer shortcut, folded away so players don't pick it by accident.
             if (ImGui.TreeNode("Developer tools##liveDev"))
             {
-                if (ImGui.SmallButton("Use local dev-server keys"))
+                if (Theme.SmallButton("Use local dev-server keys"))
                 {
                     // `livekit-server --dev` always uses these well-known keys; they only work on such a server.
                     config.LiveUseThisPc = false;
@@ -758,15 +579,22 @@ internal sealed partial class MainWindow
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Fills in the keys a LiveKit server started with --dev uses. Only for testing KittyCast itself.");
                 ImGui.TreePop();
             }
-
         }
+    }
 
+    private void DrawNameSettings()
+    {
+        ImGui.TextColored(Theme.Accent, "Your name");
         var name = config.LiveDisplayName;
         ImGui.SetNextItemWidth(200);
         if (ImGui.InputTextWithHint("Display name##liveName", DefaultDisplayName, ref name, LiveLimits.MaxNameLength)) config.LiveDisplayName = name;
         if (ImGui.IsItemDeactivatedAfterEdit()) save();
         ImGui.TextColored(Theme.Muted, "Shown to others in the room. Your character name is never sent.");
+    }
 
+    private void DrawChatSettings()
+    {
+        ImGui.TextColored(Theme.Accent, "Invites and chat");
         var firstName = config.InviteUsesFirstName;
         if (ImGui.Checkbox("Use the player's first name in right-click invites##inviteFirstName", ref firstName))
         {
@@ -788,14 +616,20 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Muted, "Group chats are Free Company, party, alliance and linkshells. Prompts wait until combat or a duty is over, "
             + "and each person can open at most one every 30 seconds.");
         ImGui.PopTextWrapPos();
+    }
 
+    private void DrawEncoderSettings()
+    {
+        ImGui.TextColored(Theme.Accent, "Video encoder");
         var hardware = config.LiveHardwareEncoder;
         if (ImGui.Checkbox("Encode on the graphics card (recommended)##liveHw", ref hardware))
         {
             config.LiveHardwareEncoder = hardware;
             save();
         }
+        ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "Uses the graphics card's video encoder, which barely affects the game's frame rate. "
             + "If it can't be used, KittyCast encodes on the processor instead. Applies from the next Go live.");
+        ImGui.PopTextWrapPos();
     }
 }

@@ -16,9 +16,9 @@ In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, 
 
 ## Watching a friend's broadcast
 
-1. Ask them for an invite (they make it on their Broadcast tab → **Invite a viewer**). One code per
-   person; it expires after the time they chose.
-2. Copy the whole code, then in KittyCast's **Watch** tab press **Paste invite**, then **Join**.
+1. Ask them for an invite (they make it on their **Share** tab, once their room is set up) or a room code. An invite is
+   for one person and expires after the time they chose.
+2. Copy the whole code, then on KittyCast's **Home** press **Paste**, then **Join**.
 
 Watching only receives: nothing is sent from your PC, and others see the name in the invite. Invites
 made by right-clicking a player say "Guest", unless the host turned on **Use the player's first name in
@@ -36,14 +36,14 @@ Broadcasting works two ways:
 
 ## What works today
 
-- `/kittycast` opens the window (`/cinema` still works). **Broadcast** tab: pick a monitor or application, confirm, and see a
+- `/kittycast` opens the window (`/cinema` still works). **Share** tab: pick a monitor or application, confirm, and see a
   live preview. Cursor on/off, FPS cap, crop to a region (applied live).
 - A capture indicator stays on screen while capturing. Stop with the button, `/kittycast stop`, or
   **Ctrl+Shift+F12** from anywhere (even with the game unfocused).
 - Capture stops by itself if the window/monitor goes away, and the companion exits with the game.
 - Audio: the captured window's app, one app you choose, or everything except FFXIV; optional
   microphone (off by default, asked for separately each time). Volume, mute and meters per input.
-- **Screens** tab (experimental, checked in game): place screens in the world that show
+- **Decorate** tab (experimental, checked in game): place screens in the world that show
   your capture preview, with a move/rotate/size editor, presets and undo; saved per zone or house.
 
 ## How it works

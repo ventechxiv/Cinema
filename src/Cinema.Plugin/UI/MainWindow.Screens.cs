@@ -5,7 +5,7 @@ using Dalamud.Bindings.ImGui;
 
 namespace Cinema.Plugin.UI;
 
-/// <summary>Screens tab: place, move, rotate and size world screens for the current location.</summary>
+/// <summary>Decorate: place, move, rotate and size world screens for the current location.</summary>
 internal sealed partial class MainWindow
 {
     private Guid selectedScreen;
@@ -18,38 +18,47 @@ internal sealed partial class MainWindow
     private void DrawScreens()
     {
         screens.KeepEmptyScreensVisible(); // empty screens show only while placing them (A67)
-        ImGui.Spacing();
-        ImGui.TextColored(Theme.Warn, "Experimental");
-        ImGui.SameLine();
-        ImGui.TextColored(Theme.Muted, "· only you can see these screens; nothing is changed in your house or sent to anyone.");
-        ImGui.TextWrapped("Screens show what you capture or watch. With nothing playing they are hidden, except while this tab is open, when they show as dark panels so you can arrange them.");
-        ImGui.Spacing();
-        DrawCornerScreenOptions(compact: false); // A90: works anywhere, not tied to this place
-        ImGui.Separator();
-        ImGui.TextColored(Theme.Accent, "Here:");
-        ImGui.SameLine();
-        ImGui.TextUnformatted(screens.LocationLabel);
-        if (screens.StorageProblem is { } problem) ImGui.TextColored(Theme.Warn, problem);
+        PictureCard("decorateHeader", Cat.HeadphoneKitten, "Decorate", "Put screens in your house, or anywhere you go.");
+        Card("screensAbout", () =>
+        {
+            ImGui.TextColored(Theme.Warn, "Experimental");
+            ImGui.TextWrapped("Only you can see these screens; nothing is changed in your house or sent to anyone.");
+            ImGui.TextWrapped("Screens show what you capture or watch. With nothing playing they are hidden, except while this tab is open, when they show as dark panels so you can arrange them.");
+        });
 
         if (screens.Layout is not { } layout)
         {
-            ImGui.TextColored(Theme.Muted, "Log in and enter a zone to place screens.");
+            screens.View.CollectMaskNames = false;
+            Card("screensHere", () =>
+            {
+                DrawLocation();
+                ImGui.TextColored(Theme.Muted, "Log in and enter a zone to place screens.");
+            });
             return;
         }
 
-        DrawAddScreen(layout);
-        ImGui.Separator();
-        DrawScreenList(layout);
-        ImGui.Separator();
-        DrawScreenSharing(layout);
-        if (layout.Screens.FirstOrDefault(s => s.Id == selectedScreen) is { } screen)
+        Card("screensHere", () =>
         {
-            ImGui.Separator();
-            DrawScreenEditor(layout, screen);
-        }
-        ImGui.Separator();
-        DrawScreenDisplayOptions();
-        DrawScreenDiagnostics();
+            DrawLocation();
+            DrawAddScreen(layout);
+            DrawScreenList(layout);
+        });
+        if (layout.Screens.FirstOrDefault(s => s.Id == selectedScreen) is { } screen) Card("screenEdit", () => DrawScreenEditor(layout, screen));
+        Card("screenShare", () => DrawScreenSharing(layout));
+        Card("screenDisplay", () =>
+        {
+            DrawScreenDisplayOptions();
+            if (config.ShowAdvanced) DrawScreenDiagnostics();
+            else screens.View.CollectMaskNames = false;
+        });
+    }
+
+    private void DrawLocation()
+    {
+        ImGui.TextColored(Theme.Accent, "Here:");
+        ImGui.SameLine();
+        ImGui.TextWrapped(screens.LocationLabel);
+        if (screens.StorageProblem is { } problem) ImGui.TextColored(Theme.Warn, problem);
     }
 
     private void DrawAddScreen(ScreenLayout layout)
@@ -66,7 +75,7 @@ internal sealed partial class MainWindow
         ImGui.SameLine();
         var canAdd = screens.CanAddHere;
         if (!canAdd) ImGui.BeginDisabled();
-        if (ImGui.Button("Add screen in front of me") && screens.TryGetPlayer(out var pos, out var rot))
+        if (Theme.Button("Add screen in front of me") && screens.TryGetPlayer(out var pos, out var rot))
         {
             var preset = presets[presetIndex];
             var distance = Math.Max(2f, preset.Width * 0.9f);
@@ -75,14 +84,13 @@ internal sealed partial class MainWindow
         }
         if (!canAdd) ImGui.EndDisabled();
         if (!layout.CanAdd) ImGui.TextColored(Theme.Muted, $"Up to {ScreenLimits.MaxScreensPerLocation} screens per place.");
-
-        ImGui.SameLine();
+        else NextOnLine("Undo");
         if (!layout.CanUndo) ImGui.BeginDisabled();
-        if (ImGui.Button("Undo")) { layout.Undo(); editInProgress = false; }
+        if (Theme.Button("Undo")) { layout.Undo(); editInProgress = false; }
         if (!layout.CanUndo) ImGui.EndDisabled();
         ImGui.SameLine();
         if (!layout.CanRedo) ImGui.BeginDisabled();
-        if (ImGui.Button("Redo")) { layout.Redo(); editInProgress = false; }
+        if (Theme.Button("Redo")) { layout.Redo(); editInProgress = false; }
         if (!layout.CanRedo) ImGui.EndDisabled();
     }
 
@@ -90,10 +98,11 @@ internal sealed partial class MainWindow
     private void DrawScreenSharing(ScreenLayout layout)
     {
         ImGui.TextColored(Theme.Accent, "Share screens");
-        ImGui.SameLine();
-        ImGui.TextColored(Theme.Muted, "· a code with where your screens are here, so friends get the same ones");
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "A code with where your screens are here, so friends get the same ones.");
+        ImGui.PopTextWrapPos();
         ImGui.BeginDisabled(layout.Screens.Count == 0 || screens.Location is null);
-        if (ImGui.Button("Copy screen code") && screens.Location is { } here)
+        if (Theme.Button("Copy screen code") && screens.Location is { } here)
         {
             try
             {
@@ -111,7 +120,7 @@ internal sealed partial class MainWindow
         }
         ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Paste screen code"))
+        if (Theme.Button("Paste screen code"))
         {
             if (ScreenCode.TryParse(ImGui.GetClipboardText(), out var info, out var problem))
             {
@@ -129,13 +138,13 @@ internal sealed partial class MainWindow
             var (label, note) = DescribeScreenCode(pending);
             ImGui.TextColored(Theme.Good, label);
             ImGui.TextColored(Theme.Muted, note);
-            if (ImGui.Button("Use these screens"))
+            if (Theme.Button("Use these screens"))
             {
                 screenShareNote = UseScreenCode(pending);
                 pendingScreens = null;
             }
             ImGui.SameLine();
-            if (ImGui.Button("Cancel##screencode")) pendingScreens = null;
+            if (Theme.Button("Cancel##screencode")) pendingScreens = null;
         }
         if (screenShareNote.Length > 0) ImGui.TextWrapped(screenShareNote);
     }
@@ -211,12 +220,13 @@ internal sealed partial class MainWindow
             Live(layout, s with { Width = snap ? Math.Max(ScreenLimits.MinWidth, ScreenMath.Snap(width, 0.25f)) : width });
         TrackEdit();
 
+        var first = true;
         foreach (var preset in ScreenLimits.Presets)
         {
-            if (ImGui.SmallButton(preset.Label)) layout.Update(s with { Width = preset.Width });
-            ImGui.SameLine();
+            if (!first) NextOnLine(preset.Label);
+            first = false;
+            if (Theme.SmallButton(preset.Label)) layout.Update(s with { Width = preset.Width });
         }
-        ImGui.NewLine();
 
         if (ImGui.Checkbox("Snap", ref snap)) { config.ScreenSnap = snap; save(); }
         if (snap)
@@ -235,30 +245,27 @@ internal sealed partial class MainWindow
 
         var hasPlayer = screens.TryGetPlayer(out var playerPos, out var playerRot);
         if (!hasPlayer) ImGui.BeginDisabled();
-        if (ImGui.Button("Face me"))
+        if (Theme.Button("Face me"))
             layout.Update(s with { Yaw = ScreenMath.YawToward(s.Position, playerPos), Pitch = 0, Roll = 0 });
         ImGui.SameLine();
-        if (ImGui.Button("Move in front of me"))
+        if (Theme.Button("Move in front of me"))
         {
             var moved = ScreenMath.InFrontOf(playerPos, playerRot, Math.Max(2f, s.Width * 0.9f), s.Width, s.Name);
             layout.Update(s with { Position = moved.Position, Yaw = moved.Yaw, Pitch = 0, Roll = 0 });
         }
         if (!hasPlayer) ImGui.EndDisabled();
-        ImGui.SameLine();
+        NextOnLine("Forward 5 cm");
         // Off a wall: a screen just behind the wall surface is hidden by the depth check.
-        if (ImGui.Button("Forward 5 cm")) layout.Update(ScreenMath.MoveForward(s, 0.05f));
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Moves the screen out of its front face. Use it if a screen on a wall is hidden (all red in the depth check).");
-        ImGui.SameLine();
-        if (ImGui.Button("Back 5 cm")) layout.Update(ScreenMath.MoveForward(s, -0.05f));
-        ImGui.SameLine();
-        ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-        if (ImGui.Button("Delete"))
+        if (Theme.Button("Forward 5 cm")) layout.Update(ScreenMath.MoveForward(s, 0.05f));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Moves the screen out of its front face. Use it if a screen on a wall is hidden (all red in the depth check, under Advanced in Settings).");
+        NextOnLine("Back 5 cm");
+        if (Theme.Button("Back 5 cm")) layout.Update(ScreenMath.MoveForward(s, -0.05f));
+        NextOnLine("Delete");
+        if (Theme.StopButton("Delete"))
         {
             layout.Remove(s.Id);
             selectedScreen = Guid.Empty;
         }
-        ImGui.PopStyleColor(2);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Undo brings it back.");
     }
 
@@ -292,7 +299,7 @@ internal sealed partial class MainWindow
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses the game's depth buffer. Turn off if screens vanish or flicker.");
         var mask = config.ScreenUiMask;
         if (ImGui.Checkbox("Hide under game windows", ref mask)) { config.ScreenUiMask = mask; save(); }
-        if (screens.Renderer is { } r)
+        if (config.ShowAdvanced && screens.Renderer is { } r)
         {
             var debug = r.DebugDepth;
             if (ImGui.Checkbox("Show hidden parts in red (depth check)", ref debug)) r.DebugDepth = debug;

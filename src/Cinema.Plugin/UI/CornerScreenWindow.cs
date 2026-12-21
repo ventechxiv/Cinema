@@ -23,7 +23,7 @@ internal sealed class CornerScreenWindow : Window
     private readonly Func<SharedTextureReceiver?> source;
     private readonly Func<string?> waiting;
     private bool placed;
-    private int styleVars;
+    private readonly Theme.Scope theme = new();
 
     /// <param name="source">The picture to show: the watched broadcast, else your own capture, else null.</param>
     /// <param name="waiting">What to say while there is no picture yet, or null when there is nothing to show at all.</param>
@@ -61,16 +61,13 @@ internal sealed class CornerScreenWindow : Window
         Flags = config.CornerScreenLocked
             ? BaseFlags | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMouseInputs
             : BaseFlags;
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, config.CornerScreenLocked ? 0f : 1f);
-        styleVars = 2;
+        theme.Push();
+        theme.Var(ImGuiStyleVar.WindowRounding, 0); // the picture has square corners
+        theme.Var(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        theme.Var(ImGuiStyleVar.WindowBorderSize, config.CornerScreenLocked ? 0f : 1f);
     }
 
-    public override void PostDraw()
-    {
-        if (styleVars > 0) ImGui.PopStyleVar(styleVars);
-        styleVars = 0;
-    }
+    public override void PostDraw() => theme.Pop();
 
     public override void Draw()
     {
@@ -106,15 +103,15 @@ internal sealed class CornerScreenWindow : Window
         var hideSize = ImGui.CalcTextSize("Hide") + style.FramePadding * 2;
         var y = 6f;
         ImGui.SetCursorScreenPos(origin + new Vector2(box.X - lockSize.X - hideSize.X - 6 - style.ItemSpacing.X, y));
-        if (ImGui.SmallButton("Lock##corner"))
+        if (Theme.SmallButton("Lock##corner"))
         {
             config.CornerScreenLocked = true;
             save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Keep it where it is and let clicks pass through to the game.\nUnlock it on KittyCast's Watch tab or with /kittycast corner.");
+            ImGui.SetTooltip("Keep it where it is and let clicks pass through to the game.\nUnlock it in KittyCast's Settings or with /kittycast corner.");
         ImGui.SameLine();
-        if (ImGui.SmallButton("Hide##corner"))
+        if (Theme.SmallButton("Hide##corner"))
         {
             config.CornerScreen = false;
             save();
@@ -123,12 +120,11 @@ internal sealed class CornerScreenWindow : Window
 
         const string hint = "Drag to move · drag an edge to resize";
         var hs = ImGui.CalcTextSize(hint);
-        if (hs.X + 12 < box.X && box.Y > 70)
+        if (hs.X + 28 * Theme.Scale < box.X && box.Y > 70)
         {
             var draw = ImGui.GetWindowDrawList();
-            var at = origin + new Vector2(8, box.Y - hs.Y - 8);
-            draw.AddRectFilled(at - new Vector2(4, 2), at + hs + new Vector2(4, 2), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.6f)), 4f);
-            draw.AddText(at, ImGui.GetColorU32(Theme.Muted), hint);
+            var at = origin + new Vector2(10, box.Y - hs.Y - 10);
+            Theme.TextOnPicture(draw, at, Theme.Muted, hint);
         }
     }
 }

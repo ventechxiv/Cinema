@@ -7,8 +7,8 @@ using Dalamud.Bindings.ImGui;
 namespace Cinema.Plugin.UI;
 
 /// <summary>
-/// A110: the Radio tab: listen to audio-only broadcasts, broadcast sound with no picture (music, DJ sets), and
-/// (later) a station. Audio-only sessions follow screen capture's rules: a source and a confirmation to start,
+/// A110 (Radio): Share's "Sound only": broadcast sound with no picture (music, DJ sets). Listening is on Home.
+/// Audio-only sessions follow screen capture's rules: a source and a confirmation to start,
 /// the microphone's own confirmation every time, the indicator, the stop paths, and one media session at a time.
 /// </summary>
 internal sealed partial class MainWindow
@@ -44,50 +44,16 @@ internal sealed partial class MainWindow
     private AudioOptions RadioOptions(bool micOn) =>
         RadioAudio.Resolve(config.GetRadioPreferences(micOn), controller.AudioApps, out radioProblem);
 
-    private void DrawRadio()
-    {
-        if (controller.State is CaptureState.Offline or CaptureState.Connecting)
-        {
-            DrawCompanionOffline();
-            return;
-        }
-        DrawRadioListen();
-        ImGui.Spacing();
-        ImGui.Separator();
-        DrawRadioBroadcast();
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextColored(Theme.Accent, "Station");
-        ImGui.TextColored(Theme.Muted, "Coming in a later update: your room as a station, with what's playing now.");
-    }
-
-    // ---------------- Listen ----------------
-
-    private void DrawRadioListen()
-    {
-        ImGui.TextColored(Theme.Accent, "Listen");
-        ImGui.PushTextWrapPos(0);
-        if (live.IsWatching && live.WatchStatus is { } status)
-        {
-            var listening = LiveText.Listening(status, SafeLabel(live.WatchRoom ?? ""));
-            ImGui.TextColored(Theme.Good, listening is not null ? "♪ " + listening + (status.Broadcaster is { } b ? $" (from {SafeLabel(b)})" : "")
-                : status.Broadcaster is { } host ? $"Watching {SafeLabel(host)} in room \"{SafeLabel(live.WatchRoom ?? "")}\"" : $"In room \"{SafeLabel(live.WatchRoom ?? "")}\": waiting for a broadcast…");
-            if (status is { HasAudio: true, AudioKbps: > 0 })
-                ImGui.TextColored(status.AudioConcealedPercent >= 2 ? Theme.Warn : Theme.Muted, LiveText.AudioHealth(status.AudioKbps, status.AudioConcealedPercent));
-            if (ImGui.Button("Leave##radioListen")) live.StopWatch();
-            ImGui.SameLine();
-        }
-        else
-        {
-            ImGui.TextColored(Theme.Muted, "Join a room on the Watch tab (an invite or a room code). A Radio broadcast plays sound with no picture: the Watch view and the corner screen say \"Listening\".");
-        }
-        if (ImGui.Button("Open the Watch tab")) showWatchTab = true;
-        ImGui.PopTextWrapPos();
-    }
-
     // ---------------- Broadcast ----------------
 
     private void DrawRadioBroadcast()
+    {
+        Card("radioSound", DrawRadioSound);
+        Card("radioLive", DrawRadioGoLive);
+        DrawRadioMicModal();
+    }
+
+    private void DrawRadioSound()
     {
         ImGui.TextColored(Theme.Accent, "Broadcast sound only");
         var active = audioOnly.IsActive;
@@ -109,7 +75,7 @@ internal sealed partial class MainWindow
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        if (ImGui.Button("Refresh##radioAudio")) controller.RefreshAudioSources();
+        if (Theme.Button("Refresh##radioAudio")) controller.RefreshAudioSources();
 
         if (config.RadioChoice == AudioChoice.Application) DrawRadioApplicationPicker();
         if (config.RadioChoice != AudioChoice.Off)
@@ -177,21 +143,15 @@ internal sealed partial class MainWindow
         if (radioProblem is not null) ImGui.TextColored(Theme.Warn, radioProblem);
 
         ImGui.Spacing();
-        var width = ImGui.GetContentRegionAvail().X;
         if (active)
         {
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-            if (ImGui.Button("■  Stop audio", new Vector2(width, 32))) stopCapture();
-            ImGui.PopStyleColor(2);
+            if (Theme.StopWide("■  Stop audio")) stopCapture();
         }
         else
         {
             var canStart = !resolved.IsSilent;
             if (!canStart) ImGui.BeginDisabled();
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StartButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StartButtonHover);
-            if (ImGui.Button("▶  Start audio", new Vector2(width, 32)))
+            if (Theme.MainButton("▶  Start audio"))
             {
                 AskToSwitch(MediaKind.AudioOnly, () =>
                 {
@@ -201,15 +161,11 @@ internal sealed partial class MainWindow
                     controller.RefreshAudioSources();
                 });
             }
-            ImGui.PopStyleColor(2);
             if (!canStart) ImGui.EndDisabled();
         }
         if (radioMessage is not null) ImGui.TextColored(Theme.Warn, radioMessage);
         else if (!active && audioOnly.LastStopMessage is { } stop) ImGui.TextColored(Theme.Muted, stop);
         ImGui.TextColored(Theme.Muted, "Emergency stop: Ctrl+Shift+F12 (works anywhere) · /kittycast stop");
-
-        DrawRadioGoLive();
-        DrawRadioMicModal();
     }
 
     private void DrawRadioApplicationPicker()
@@ -233,7 +189,7 @@ internal sealed partial class MainWindow
 
     private void DrawRadioGoLive()
     {
-        ImGui.Spacing();
+        ImGui.TextColored(Theme.Accent, "Go live");
         if (live.IsLive && live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly)
         {
             var status = live.BroadcastStatus;
@@ -245,21 +201,19 @@ internal sealed partial class MainWindow
             });
             if (status is { State: LiveState.Live })
             {
-                ImGui.TextColored(Theme.Muted, $"{status.Viewers} listening · {(status.AudioKbps > 0 ? $"{status.AudioKbps} kbps sent" : "measuring…")} · {RadioAudio.Label(config.RadioQuality)}");
+                ImGui.TextColored(Theme.Muted, $"{status.Viewers} listening"
+                    + (config.ShowAdvanced ? $" · {(status.AudioKbps > 0 ? $"{status.AudioKbps} kbps sent" : "measuring…")} · {RadioAudio.Label(config.RadioQuality)}" : ""));
                 DrawViewerNames(status);
             }
             if (status?.Detail is { } detail && detail != "audio only") ImGui.TextColored(Theme.Warn, SafeLabel(detail));
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-            if (ImGui.Button("■  Stop broadcast##radio", new Vector2(ImGui.GetContentRegionAvail().X, 30))) live.StopLive();
-            ImGui.PopStyleColor(2);
+            if (Theme.StopWide("■  Stop broadcast##radio")) live.StopLive();
             ImGui.TextColored(Theme.Muted, "Stopping the audio also ends the broadcast.");
             DrawInvite(live.BroadcastRoom ?? config.LiveRoom);
             return;
         }
         if (live.IsLive)
         {
-            ImGui.TextColored(Theme.Muted, "You are live with a screen capture (Broadcast tab).");
+            ImGui.TextColored(Theme.Muted, "You are live with a screen capture (Screen + sound, above).");
             return;
         }
 
@@ -271,17 +225,14 @@ internal sealed partial class MainWindow
         if (!ready) ImGui.TextColored(Theme.Muted, problem!);
         var canGo = ready && LiveText.IsRoomName(config.LiveRoom) && audioOnly.ActiveSessionId is not null && !AutoRun.IsWaiting;
         if (!canGo) ImGui.BeginDisabled();
-        ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-        if (ImGui.Button("●  Go live (audio)…", new Vector2(ImGui.GetContentRegionAvail().X, 30)))
+        if (Theme.MainButton("●  Go live (audio)…"))
         {
             goLiveChecked = false;
             goLiveAudioOnly = true;
             openGoLive = true;
         }
-        ImGui.PopStyleColor(2);
         if (!canGo) ImGui.EndDisabled();
-        if (!audioOnly.IsActive) ImGui.TextColored(Theme.Muted, "Start the audio first; going live shares it. Uses the server and room from the Broadcast tab.");
+        if (!audioOnly.IsActive) ImGui.TextColored(Theme.Muted, "Start the audio first; going live shares it. It uses the same server and room as Screen + sound.");
         if (AutoRun.IsWaiting) ImGui.TextColored(Theme.Warn, "Starting hosting on this PC… " + SafeLabel(hosting.Status?.Detail ?? ""));
         else if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
     }
@@ -305,14 +256,14 @@ internal sealed partial class MainWindow
         ImGui.Checkbox("I understand, go live with this sound", ref goLiveChecked);
         ImGui.Spacing();
         if (!goLiveChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Go live", new Vector2(120, 0)))
+        if (Theme.Button("Go live", new Vector2(120, 0)))
         {
             ConfirmGoLive();
             ImGui.CloseCurrentPopup();
         }
         if (!goLiveChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
     }
 
     // ---------------- Dialogs ----------------
@@ -325,9 +276,7 @@ internal sealed partial class MainWindow
             ImGui.OpenPopup(RadioConsentPopup);
             openRadioConsent = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(440, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(RadioConsentPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(RadioConsentPopup, 440)) return;
 
         var options = RadioOptions(micOn: false);
         ImGui.TextWrapped("KittyCast will record: " + SafeLabel(RadioAudio.Describe(options, controller.AudioApps)) + ".");
@@ -343,7 +292,7 @@ internal sealed partial class MainWindow
         ImGui.Checkbox("I understand, start recording this sound", ref radioConsentChecked);
         ImGui.Spacing();
         if (!radioConsentChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Start", new Vector2(120, 0)))
+        if (Theme.Button("Start", new Vector2(120, 0)))
         {
             var withMic = radioMicWanted && radioMicConsentChecked;
             var chosen = RadioOptions(micOn: withMic);
@@ -356,8 +305,8 @@ internal sealed partial class MainWindow
         }
         if (!radioConsentChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        EndDialog();
     }
 
     private void DrawRadioMicModal()
@@ -367,13 +316,11 @@ internal sealed partial class MainWindow
             ImGui.OpenPopup(RadioMicPopup);
             openRadioMic = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(400, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(RadioMicPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(RadioMicPopup, 400)) return;
         ImGui.TextWrapped($"Your microphone ({MicName()}) will be recorded{(live.IsLive && live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? " and broadcast at once" : "")}.");
         ImGui.Checkbox("Turn on my microphone", ref radioMicConsentChecked);
         if (!radioMicConsentChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Turn on", new Vector2(120, 0)))
+        if (Theme.Button("Turn on", new Vector2(120, 0)))
         {
             if (!audioOnly.SetOptions(RadioOptions(micOn: true), micConsented: radioMicConsentChecked))
                 radioMessage = "The microphone could not be turned on.";
@@ -381,8 +328,8 @@ internal sealed partial class MainWindow
         }
         if (!radioMicConsentChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        EndDialog();
     }
 
     /// <summary>A111: runs <paramref name="then"/> now, or after the player agrees to stop the other media session.</summary>
@@ -407,14 +354,12 @@ internal sealed partial class MainWindow
             ImGui.OpenPopup(SwitchPopup);
             openSwitch = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(400, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(SwitchPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(SwitchPopup, 400)) return;
         ImGui.TextWrapped(switchQuestion ?? "");
         if (live.IsLive) ImGui.TextColored(Theme.Warn, "Your broadcast ends too.");
         ImGui.TextColored(Theme.Muted, "KittyCast captures one thing at a time.");
         ImGui.Spacing();
-        if (ImGui.Button("Yes, switch", new Vector2(120, 0)))
+        if (Theme.Button("Yes, switch", new Vector2(120, 0)))
         {
             if (switchTo == MediaKind.AudioOnly) controller.RequestStop(); else audioOnly.RequestStop();
             var then = switchThen;
@@ -423,11 +368,11 @@ internal sealed partial class MainWindow
             then?.Invoke();
         }
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0)))
+        if (Theme.Button("Cancel", new Vector2(120, 0)))
         {
             switchThen = null;
             ImGui.CloseCurrentPopup();
         }
-        ImGui.EndPopup();
+        EndDialog();
     }
 }

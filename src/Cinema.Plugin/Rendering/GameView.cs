@@ -45,7 +45,7 @@ internal sealed unsafe class GameView
         this.objects = objects;
     }
 
-    /// <summary>Plain-language state for the Screens tab diagnostics.</summary>
+    /// <summary>Plain-language state for the diagnostics under Decorate.</summary>
     public string Status { get; private set; } = "Not started.";
     public string DepthInfo { get; private set; } = "–";
     public float LastMatchError { get; private set; } = float.NaN;
@@ -68,7 +68,7 @@ internal sealed unsafe class GameView
 
     private static string Format(Vector3 v) => $"({v.X:0.0}, {v.Y:0.0}, {v.Z:0.0})";
 
-    /// <summary>Occlusion by the game's depth buffer. Experimental: can be switched off in the Screens tab.</summary>
+    /// <summary>Occlusion by the game's depth buffer. Experimental: can be switched off under Decorate.</summary>
     public bool UseDepth { get; set; } = true;
 
     /// <summary>Hide screen pixels under game UI windows.</summary>

@@ -26,6 +26,7 @@ internal sealed partial class MainWindow : Window
     private readonly Action stopCapture;
     private readonly Cinema.Shared.Hosting.HostController hosting;
     private readonly AudioOnlyController audioOnly; // A110: Radio
+    private readonly Mascots mascots; // A117
 
     private readonly RegionEditor regionEditor = new();
     private volatile bool restarting;
@@ -36,8 +37,8 @@ internal sealed partial class MainWindow : Window
     public MainWindow(CaptureController controller, LiveController live, CompanionClient companion, Func<SharedTextureReceiver?> receiver,
         Func<SharedTextureReceiver?> watchReceiver, ScreenService screens,
         Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting,
-        AudioOnlyController audioOnly)
-        : base("KittyCast###CinemaMain")
+        AudioOnlyController audioOnly, Mascots mascots)
+        : base(Title + "###CinemaMain")
     {
         this.controller = controller;
         this.live = live;
@@ -51,6 +52,9 @@ internal sealed partial class MainWindow : Window
         this.stopCapture = stopCapture;
         this.hosting = hosting;
         this.audioOnly = audioOnly;
+        this.mascots = mascots;
+        AddSettingsButton();
+        MigrateWatchInvite();
         Size = new Vector2(560, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(420, 420), MaximumSize = new Vector2(4000, 4000) };
@@ -58,103 +62,43 @@ internal sealed partial class MainWindow : Window
 
     public override void OnOpen() => startCompanion();
 
-    public override void Draw()
-    {
-        DrawHeader();
-        if (!ImGui.BeginTabBar("##cinemaTabs")) return;
-        if (ImGui.BeginTabItem("Home")) { DrawHome(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Broadcast")) { DrawBroadcast(); ImGui.EndTabItem(); }
-        // A78: an accepted invite brings the Watch tab forward once.
-        var watchFlags = showWatchTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-        showWatchTab = false;
-        if (ImGui.BeginTabItem("Watch", watchFlags)) { DrawWatch(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Screens")) { DrawScreens(); ImGui.EndTabItem(); }
-        if (ImGui.BeginTabItem("Radio")) { DrawRadio(); ImGui.EndTabItem(); } // A110
-        if (ImGui.BeginTabItem("Community")) { DrawCommunity(); ImGui.EndTabItem(); } // A101
-        if (ImGui.BeginTabItem("Settings")) { DrawSettings(); ImGui.EndTabItem(); }
-        ImGui.EndTabBar();
-        DrawConsentModal();
-        DrawRadioConsentModal(); // A110
-        DrawSwitchModal();       // A111
-        DrawGoLiveModal();
-    }
+    // ---------------- Share ----------------
 
-    private void DrawHeader()
+    /// <summary>A115: sharing the screen with its sound, or sound only (Radio, A110).</summary>
+    private void DrawShare()
     {
-        ImGui.TextColored(Theme.Accent, "KittyCast");
+        if (shareSoundOnly) PictureCard("shareHeader", Cat.HeadphoneKitten, "Share your sound", "Music or a DJ set, with no picture.");
+        else PictureCard("shareHeader", Cat.CameraCat, "Share your screen", "Show a window or a monitor to your friends, with its sound.");
+
+        var half = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2;
+        if (Theme.Pill("Screen + sound", !shareSoundOnly, half)) shareSoundOnly = false;
         ImGui.SameLine();
-        ImGui.TextColored(Theme.Muted, "· early build (capture, world screens, test streaming)");
-        var state = controller.State;
-        var (label, color) = state switch
-        {
-            CaptureState.Capturing => ("● CAPTURING", Theme.Live),
-            CaptureState.Starting => ("● STARTING", Theme.Warn),
-            CaptureState.Idle => ("Ready", Theme.Good),
-            CaptureState.Connecting => ("Connecting…", Theme.Warn),
-            _ => ("Offline", Theme.Muted),
-        };
-        if (audioOnly.IsActive) (label, color) = ("● AUDIO", Theme.Live);
-        if (live.IsLive) (label, color) = live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? ("● ON AIR (audio)", Theme.Live) : ("● LIVE", Theme.Live);
-        else if (live.IsWatching) (label, color) = ("Watching", Theme.Good);
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - ImGui.CalcTextSize(label).X);
-        ImGui.TextColored(color, label);
+        if (Theme.Pill("Sound only", shareSoundOnly, half)) shareSoundOnly = true;
+
+        if (controller.State is CaptureState.Offline or CaptureState.Connecting) Card("companion", DrawCompanionOffline);
+        else if (shareSoundOnly) DrawRadioBroadcast();
+        else DrawBroadcast();
     }
-
-    // ---------------- Home ----------------
-
-    private void DrawHome()
-    {
-        ImGui.Spacing();
-        ImGui.TextWrapped("KittyCast brings screen sharing, watch parties and virtual screens into FFXIV. This build captures a monitor or window, shows it in game, and can stream it through your own test server.");
-        ImGui.Spacing();
-        if (controller.IsActive)
-        {
-            ImGui.TextColored(Theme.Live, "You are capturing: " + (controller.ActiveSource?.Name ?? "?"));
-            if (ImGui.Button("Stop capture")) stopCapture();
-        }
-        else
-        {
-            ImGui.TextColored(Theme.Muted, "Nothing is being captured.");
-        }
-        // A80: who is here, front and centre.
-        // A91: the host is listed too, first.
-        if (live.IsLive && live.BroadcastStatus is { State: LiveState.Live } liveStatus)
-            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", liveStatus.ViewerNames ?? [], liveStatus.Viewers, DisplayName, hostIsYou: true);
-        if (live.IsWatching && live.WatchStatus is { } watchStatus && (watchStatus.ViewerNames is { Count: > 0 } || watchStatus.Broadcaster is not null))
-            DrawPeople(watchStatus.Broadcaster is { } host ? $"Watching {SafeLabel(host)} with you" : "In the room", watchStatus.ViewerNames ?? [], watchStatus.ViewerNames?.Count ?? 0, watchStatus.Broadcaster);
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, "Rooms you join with a room code are kept on the Community tab, with a dot when they're live.");
-        ImGui.PopTextWrapPos();
-    }
-
-    // ---------------- Broadcast ----------------
 
     private void DrawBroadcast()
     {
-        if (controller.State is CaptureState.Offline or CaptureState.Connecting)
-        {
-            DrawCompanionOffline();
-            return;
-        }
-
         // Leave the region editor if its capture ended or another source is now active.
         if (regionEditor.IsEditing && (!controller.IsActive || controller.ActiveSourceId != regionEditor.SourceId))
             EndRegionEditing(SelectedSource);
 
-        DrawPreview();
-        ImGui.Spacing();
-        DrawSourcePicker();
-        ImGui.Spacing();
-        DrawCaptureOptions();
-        ImGui.Spacing();
-        ImGui.Separator();
-        DrawStats();
-        ImGui.Separator();
-        ImGui.Spacing();
-        DrawStartStop();
-        if (controller.IsActive || live.IsLive) DrawGoLive();
+        Card("preview", () =>
+        {
+            DrawPreview();
+            DrawSourcePicker();
+        });
+        Card("captureOptions", DrawCaptureOptions);
+        Card("captureSound", DrawAudio);
+        Card("captureStart", () =>
+        {
+            DrawStats();
+            DrawStartStop();
+        });
+        if (controller.IsActive || live.IsLive) Card("goLive", DrawGoLive);
     }
 
     private void DrawCompanionOffline()
@@ -170,17 +114,17 @@ internal sealed partial class MainWindow : Window
             ImGui.TextColored(Theme.Live, "Its files are missing from the plugin folder (capture\\). Reinstall KittyCast.");
         if (companion.LastError is { } err)
             ImGui.TextWrapped("Last error: " + err);
-        if (ImGui.Button("Start companion")) startCompanion();
+        if (Theme.Button("Start companion")) startCompanion();
     }
 
     private void DrawPreview()
     {
         var r = receiver();
         var avail = ImGui.GetContentRegionAvail().X;
-        var height = MathF.Min(avail * 9f / 16f, MathF.Max(160, ImGui.GetContentRegionAvail().Y * 0.45f));
+        var height = MathF.Min(avail * 9f / 16f, MathF.Max(160, viewHeight * 0.45f));
         var origin = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(origin, origin + new Vector2(avail, height), ImGui.GetColorU32(Theme.PreviewBg), 6f);
+        draw.AddRectFilled(origin, origin + new Vector2(avail, height), ImGui.GetColorU32(Theme.PreviewBg), 12f * Theme.Scale);
 
         if (r is not null && !r.TextureId.IsNull && r.Width > 0)
         {
@@ -222,13 +166,13 @@ internal sealed partial class MainWindow : Window
 
         if (controller.IsActive)
         {
-            draw.AddText(origin + new Vector2(10, height - 22), ImGui.GetColorU32(Theme.Live),
+            Theme.TextOnPicture(draw, origin + new Vector2(14, height - 12 - ImGui.GetTextLineHeight()), Theme.Live,
                 regionEditor.IsEditing ? "● EDITING REGION · whole source shown to you only"
                 : live.IsLive ? "● LIVE · this is being broadcast" : "● LOCAL PREVIEW (not broadcast)");
         }
         ImGui.Dummy(new Vector2(avail, height));
 
-        if (r is { Width: > 0 })
+        if (config.ShowAdvanced && r is { Width: > 0 })
         {
             var info = $"Preview · {r.Width}×{r.Height} · {r.PreviewFps:0} FPS";
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - ImGui.CalcTextSize(info).X);
@@ -243,7 +187,7 @@ internal sealed partial class MainWindow : Window
         var selected = sources.FirstOrDefault(s => s.Id == controller.SelectedSourceId);
         var active = controller.IsActive;
 
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - 90);
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ButtonWidth("Refresh") - ImGui.GetStyle().ItemSpacing.X);
         if (active) ImGui.BeginDisabled();
         if (ImGui.BeginCombo("##source", selected is null ? "Choose a monitor or window…" : Label(selected)))
         {
@@ -254,7 +198,7 @@ internal sealed partial class MainWindow : Window
         if (active) ImGui.EndDisabled();
         if (active && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Stop the capture to change the source.");
         ImGui.SameLine();
-        if (ImGui.Button("Refresh", new Vector2(80, 0))) controller.RefreshSources();
+        if (Theme.Button("Refresh")) controller.RefreshSources();
 
         if (selected is { IsGameClient: true })
             ImGui.TextColored(Theme.Warn, "This is the game window itself: the preview will show itself recursively.");
@@ -307,10 +251,7 @@ internal sealed partial class MainWindow : Window
                 if (ImGui.Selectable(p.Label, p.Id == preset.Id)) { config.QualityPresetId = p.Id; save(); }
             ImGui.EndCombo();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Saved now; used once broadcasting to other players arrives (Phase 4). The local preview is full resolution.");
-
-        ImGui.Spacing();
-        DrawAudio();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("What viewers receive at most. Your local preview is always full resolution.");
 
         if (changed)
         {
@@ -326,7 +267,11 @@ internal sealed partial class MainWindow : Window
     {
         var stats = controller.Stats;
         var r = receiver();
-        if (ImGui.BeginTable("##stats", 4, ImGuiTableFlags.SizingStretchSame))
+        if (!config.ShowAdvanced)
+        {
+            if (controller.IsActive) ImGui.TextColored(Theme.Muted, "Capturing for " + Theme.FormatDuration(controller.Duration));
+        }
+        else if (ImGui.BeginTable("##stats", 4, ImGuiTableFlags.SizingStretchSame))
         {
             Stat("Source FPS", stats is null ? "–" : $"{stats.SourceFps:0}");
             Stat("Preview FPS", r is null || !controller.IsActive ? "–" : $"{r.PreviewFps:0}");
@@ -357,21 +302,15 @@ internal sealed partial class MainWindow : Window
 
     private void DrawStartStop()
     {
-        var width = ImGui.GetContentRegionAvail().X;
         if (controller.IsActive)
         {
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-            if (ImGui.Button("■  Stop capture", new Vector2(width, 34))) stopCapture();
-            ImGui.PopStyleColor(2);
+            if (Theme.StopWide("■  Stop capture")) stopCapture();
         }
         else
         {
             var canStart = controller.SelectedSourceId is not null;
             if (!canStart) ImGui.BeginDisabled();
-            ImGui.PushStyleColor(ImGuiCol.Button, Theme.StartButton);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StartButtonHover);
-            if (ImGui.Button("▶  Start preview", new Vector2(width, 34)))
+            if (Theme.MainButton("▶  Start preview"))
             {
                 // A111: one media session at a time; ask before ending audio only.
                 AskToSwitch(MediaKind.Screen, () =>
@@ -382,7 +321,6 @@ internal sealed partial class MainWindow : Window
                     controller.RefreshAudioSources(); // the dialog names the audio; make sure the app list is current
                 });
             }
-            ImGui.PopStyleColor(2);
             if (!canStart) ImGui.EndDisabled();
         }
 
@@ -399,9 +337,7 @@ internal sealed partial class MainWindow : Window
             ImGui.OpenPopup(ConsentPopup);
             openConsent = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(440, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(ConsentPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(ConsentPopup, 440)) return;
 
         var source = controller.Sources.FirstOrDefault(s => s.Id == controller.SelectedSourceId);
         ImGui.TextWrapped($"KittyCast will capture: {(source is null ? "?" : Label(source))}");
@@ -416,7 +352,7 @@ internal sealed partial class MainWindow : Window
         ImGui.Checkbox("I understand, start capturing this source", ref consentChecked);
         ImGui.Spacing();
         if (!consentChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Start", new Vector2(120, 0)))
+        if (Theme.Button("Start", new Vector2(120, 0)))
         {
             var withMic = micAsked && micConsentChecked;
             controller.SetOptions(OptionsFor(source, micOn: withMic));
@@ -427,8 +363,8 @@ internal sealed partial class MainWindow : Window
         }
         if (!consentChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        EndDialog();
     }
 
     private static string Describe(StartResult r) => r switch
@@ -459,16 +395,16 @@ internal sealed partial class MainWindow : Window
             ImGui.TextColored(Theme.Accent, "Drag on the preview to draw a region; drag the box or its handles to adjust.");
             var draft = regionEditor.Draft;
             if (DrawRegionNumbers(ref draft)) regionEditor.Draft = draft;
-            if (ImGui.Button("Apply region")) ApplyRegion(source, regionEditor.Draft);
+            if (Theme.Button("Apply region")) ApplyRegion(source, regionEditor.Draft);
             ImGui.SameLine();
-            if (ImGui.Button("Use whole source"))
+            if (Theme.Button("Use whole source"))
             {
                 config.RegionFor(source).Enabled = false;
                 save();
                 EndRegionEditing(source);
             }
             ImGui.SameLine();
-            if (ImGui.Button("Cancel")) EndRegionEditing(source);
+            if (Theme.Button("Cancel")) EndRegionEditing(source);
             ImGui.TextColored(Theme.Muted, "While you edit, the whole source is shown here — only to you.");
             return;
         }
@@ -487,7 +423,7 @@ internal sealed partial class MainWindow : Window
         if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Show only part of the source. Remembered for {owner}.");
         ImGui.SameLine();
         if (!canEdit) ImGui.BeginDisabled();
-        if (ImGui.Button(enabled ? "Adjust on preview…" : "Select on preview…")) BeginRegionEditing(source);
+        if (Theme.Button(enabled ? "Adjust on preview…" : "Select on preview…")) BeginRegionEditing(source);
         if (!canEdit) ImGui.EndDisabled();
         if (!canEdit && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip("Start the preview of this source first, then draw the region on it.");
@@ -548,76 +484,5 @@ internal sealed partial class MainWindow : Window
     {
         regionEditor.End();
         controller.SetOptions(OptionsFor(source));
-    }
-
-    // ---------------- Settings ----------------
-
-    private void DrawSettings()
-    {
-        ImGui.Spacing();
-        ImGui.TextColored(Theme.Accent, "Privacy");
-        var indicatorLocked = config.IndicatorLocked;
-        if (ImGui.Checkbox("Lock the capture indicator in place", ref indicatorLocked)) { config.IndicatorLocked = indicatorLocked; save(); }
-        ImGui.TextWrapped("The capture indicator is always shown while capturing and cannot be hidden. Capture never starts automatically, and nothing is recorded or saved.");
-        ImGui.TextColored(Theme.Muted, "Emergency stop hotkey: Ctrl+Shift+F12 (system-wide, held by the companion).");
-        ImGui.TextColored(Theme.Muted, "Capture stops automatically when the source closes, the game exits, or the plugin unloads.");
-
-        DrawServerSettings();
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextColored(Theme.Accent, "Diagnostics");
-        var r = receiver();
-        if (ImGui.BeginTable("##diag", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.RowBg))
-        {
-            // ImGui's Framerate is a rolling average of the last ~60 frames: the game's own frame rate.
-            var gameFps = ImGui.GetIO().Framerate;
-            Row("Game frame time", gameFps > 0 ? $"{1000f / gameFps:0.00} ms ({gameFps:0} FPS)" : "–");
-            Row("Companion", companion.ProcessId is { } pid ? $"running (pid {pid})" : "not running");
-            Row("State", controller.State.ToString());
-            var surface = controller.Surface;
-            Row("Surface", surface is null ? "–" : $"{surface.Width}×{surface.Height}, generation {surface.Generation}");
-            var s = controller.Stats;
-            Row("Capture FPS (source / delivered)", s is null ? "–" : $"{s.SourceFps:0.0} / {s.DeliveredFps:0.0}");
-            Row("Frames skipped (FPS cap) / dropped (busy)", s is null ? "–" : $"{s.FramesSkipped} / {s.FramesDropped}");
-            Row("Companion copy time", s is null ? "–" : $"{s.AvgCopyMs:0.000} ms");
-            Row("Preview FPS (in game)", r is null ? "–" : $"{r.PreviewFps:0.0}");
-            Row("In-game copy time (CPU submit)", r is null ? "–" : $"{r.AvgCopyMs:0.000} ms");
-            Row("Frames received", r is null ? "–" : r.FramesReceived.ToString());
-            Row("Receiver", r is null ? "–" : r.Status + (r.Error is { } e ? $": {e}" : ""));
-            var a = controller.Levels;
-            Row("Audio age at capture (audio / video)", a is null ? "–" : $"{a.CaptureLatencyMs:0} ms / {a.VideoLatencyMs:0} ms (offset {a.CaptureLatencyMs - a.VideoLatencyMs:+0;-0;0} ms)");
-            Row("Audio underruns / resyncs / clipped samples", a is null ? "–" : $"{a.Underruns} / {a.Resyncs} / {a.ClippedSamples}");
-            var ls = live.BroadcastStatus;
-            Row("Broadcast", ls is null ? live.BroadcastState.ToString() : $"{ls.State}, {ls.Viewers} in room, {ls.Width}×{ls.Height}, {ls.SentFps:0.0} FPS sent" + (ls.Encoder is { } enc ? $", encoder: {enc}" : ""));
-            var ws = live.WatchStatus;
-            var wr = watchReceiver();
-            Row("Watching", ws is null ? live.WatchState.ToString() : $"{ws.State}, {ws.Fps:0.0} FPS handed to the game, drawn {wr?.PreviewFps ?? 0:0.0} FPS, sound {(ws.HasAudio ? "yes" : "no")}");
-            Row("Last companion error", companion.LastError ?? "–");
-            ImGui.EndTable();
-        }
-        if (restarting) ImGui.BeginDisabled();
-        if (ImGui.Button(restarting ? "Restarting…" : "Restart companion"))
-        {
-            // Stop() waits for the process to exit; never block the render thread on it.
-            restarting = true;
-            Task.Run(() =>
-            {
-                try { companion.Stop(); startCompanion(); }
-                finally { restarting = false; }
-            });
-        }
-        if (restarting && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Restarting…");
-        if (restarting) ImGui.EndDisabled();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stops any capture and relaunches Cinema.Capture.");
-    }
-
-    private static void Row(string label, string value)
-    {
-        ImGui.TableNextRow();
-        ImGui.TableNextColumn();
-        ImGui.TextColored(Theme.Muted, label);
-        ImGui.TableNextColumn();
-        ImGui.TextWrapped(value);
     }
 }

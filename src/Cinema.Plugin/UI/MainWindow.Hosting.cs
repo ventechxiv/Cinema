@@ -66,7 +66,7 @@ internal sealed partial class MainWindow
     {
         TryPendingJoin(); // A78
         UpdateRoomCodes(); // A81
-        UpdateCommunity(); // A102, A104
+        UpdateCommunity(); // A102, A104, A116
         UpdateHosting();
     }
 
@@ -108,8 +108,6 @@ internal sealed partial class MainWindow
 
     private void DrawHostSettings()
     {
-        ImGui.Spacing();
-        ImGui.Separator();
         ImGui.TextColored(Theme.Accent, "Host from this PC");
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "Lets friends watch your broadcasts without anyone running a server. Your PC becomes the server "
@@ -118,7 +116,7 @@ internal sealed partial class MainWindow
 
         if (controller.State is Cinema.Shared.Capture.CaptureState.Offline or Cinema.Shared.Capture.CaptureState.Connecting)
         {
-            ImGui.TextColored(Theme.Muted, "Waiting for KittyCast's capture companion (Capture tab)…");
+            ImGui.TextColored(Theme.Muted, "Waiting for KittyCast's capture companion…");
             return;
         }
 
@@ -138,7 +136,7 @@ internal sealed partial class MainWindow
         // Step 1: download and check the two server programs (about 38 MB), make the keys.
         if (state != HostState.Preparing && status?.Prepared != true)
         {
-            if (ImGui.Button("1. Set up hosting##hostPrepare")) hosting.Prepare();
+            if (Theme.MainButton("1. Set up hosting##hostPrepare")) hosting.Prepare();
             ImGui.TextColored(Theme.Muted, $"Downloads two free server programs (about {HostPlan.Programs.Sum(p => p.ApproxBytes) / 1_000_000} MB) and checks them.");
             return;
         }
@@ -147,7 +145,7 @@ internal sealed partial class MainWindow
         // Step 2: one Windows permission prompt for the firewall.
         if (status?.FirewallReady != true)
         {
-            if (ImGui.Button("2. Allow through the Windows firewall##hostFirewall")) hosting.AllowFirewall();
+            if (Theme.MainButton("2. Allow through the Windows firewall##hostFirewall")) hosting.AllowFirewall();
             ImGui.TextColored(Theme.Muted, "Windows asks for permission once. Click Yes.");
             return;
         }
@@ -161,18 +159,18 @@ internal sealed partial class MainWindow
         }
         ImGui.TextColored(Theme.Muted, use
             ? "Going live starts hosting by itself and stopping the broadcast stops it."
-            : "Turn this on to go live through your own PC instead of the server below.");
+            : "Turn this on to go live through your own PC instead of your own server (Advanced).");
 
         if (state == HostState.Running)
         {
-            if (ImGui.SmallButton("Stop hosting##hostStop")) { AutoRun.Forget(); hosting.Stop(); }
+            if (Theme.SmallButton("Stop hosting##hostStop")) { AutoRun.Forget(); hosting.Stop(); }
             if (live.IsLive) { ImGui.SameLine(); ImGui.TextColored(Theme.Muted, "(viewers will be disconnected)"); }
         }
         else if (state is HostState.Ready or HostState.Failed)
         {
-            if (ImGui.SmallButton("Test hosting now##hostTest")) hosting.Start();
+            if (Theme.SmallButton("Test hosting now##hostTest")) hosting.Start();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Going live uses it, and stopping the broadcast stops it.");
-            if (state == HostState.Failed) { ImGui.SameLine(); if (ImGui.SmallButton("Set up again##hostRePrepare")) hosting.Prepare(); }
+            if (state == HostState.Failed) { ImGui.SameLine(); if (Theme.SmallButton("Set up again##hostRePrepare")) hosting.Prepare(); }
         }
     }
 }

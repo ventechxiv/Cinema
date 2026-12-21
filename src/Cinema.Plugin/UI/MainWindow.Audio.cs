@@ -5,7 +5,7 @@ using Dalamud.Bindings.ImGui;
 
 namespace Cinema.Plugin.UI;
 
-/// <summary>Audio section of the Broadcast tab: source audio choice, microphone (own consent), volume, mute, meters.</summary>
+/// <summary>Audio section of Share: source audio choice, microphone (own consent), volume, mute, meters.</summary>
 internal sealed partial class MainWindow
 {
     private const string MicConsentPopup = "Turn on the microphone?###CinemaMicConsent";
@@ -70,7 +70,7 @@ internal sealed partial class MainWindow
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        if (ImGui.Button("Refresh##audio")) controller.RefreshAudioSources();
+        if (Theme.Button("Refresh##audio")) controller.RefreshAudioSources();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Refresh the list of applications with audio and microphones.");
 
         if (config.AudioChoice == AudioChoice.Application) DrawApplicationPicker();
@@ -194,7 +194,7 @@ internal sealed partial class MainWindow
         var pos = ImGui.GetCursorScreenPos() + new Vector2(0, (ImGui.GetFrameHeight() - height) / 2);
         width = Math.Max(40, width);
         var draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(new Vector4(0.12f, 0.12f, 0.15f, 1f)), 3f);
+        draw.AddRectFilled(pos, pos + new Vector2(width, height), ImGui.GetColorU32(Theme.PreviewBg), 3f);
         if (meter is { Active: true })
         {
             float Frac(float db) => Math.Clamp((db - MeterFloorDb) / -MeterFloorDb, 0f, 1f);
@@ -217,9 +217,7 @@ internal sealed partial class MainWindow
             ImGui.OpenPopup(MicConsentPopup);
             openMicConsent = false;
         }
-        var open = true;
-        ImGui.SetNextWindowSize(new Vector2(420, 0), ImGuiCond.Always);
-        if (!ImGui.BeginPopupModal(MicConsentPopup, ref open, ImGuiWindowFlags.NoResize)) return;
+        if (!BeginDialog(MicConsentPopup, 420)) return;
         ImGui.TextWrapped($"KittyCast will capture your microphone: {MicName()}.");
         ImGui.Spacing();
         ImGui.TextWrapped("In this build it stays on your PC (you see its level meter only). It turns off when the capture stops.");
@@ -227,7 +225,7 @@ internal sealed partial class MainWindow
         ImGui.Checkbox("Turn on my microphone", ref micConsentChecked);
         ImGui.Spacing();
         if (!micConsentChecked) ImGui.BeginDisabled();
-        if (ImGui.Button("Turn on", new Vector2(120, 0)))
+        if (Theme.Button("Turn on", new Vector2(120, 0)))
         {
             if (!controller.SetOptions(OptionsFor(SelectedSource, micOn: true), micConsented: micConsentChecked))
                 startMessage = "The microphone could not be turned on.";
@@ -235,8 +233,8 @@ internal sealed partial class MainWindow
         }
         if (!micConsentChecked) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
+        if (Theme.Button("Cancel", new Vector2(120, 0))) ImGui.CloseCurrentPopup();
+        EndDialog();
     }
 
     private string MicName()

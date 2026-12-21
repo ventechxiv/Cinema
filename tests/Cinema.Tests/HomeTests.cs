@@ -1,3 +1,4 @@
+using Cinema.Plugin.UI;
 using Cinema.Shared.Community;
 using Cinema.Shared.Live;
 
@@ -13,6 +14,15 @@ public class HomeTests
 
     private static string Invite(string room = "Movie night", double hours = 6, string server = Server) =>
         InviteCode.Create("key", new string('s', 40), server, room, "Mira", TimeSpan.FromHours(hours), new DateTimeOffset(T0));
+
+    [Fact]
+    public void Every_text_and_background_pair_is_readable()
+    {
+        var bad = Theme.TextPairs().Select(p => (p.Name, Ratio: Theme.Contrast(p.Fg, p.Bg))).Where(p => p.Ratio < 4.5f)
+            .Select(p => $"{p.Name}: {p.Ratio:0.00}").ToList();
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+        Assert.Equal(21f, Theme.Contrast(new(0, 0, 0, 1), new(1, 1, 1, 1)), 2); // the formula itself
+    }
 
     [Fact]
     public void An_invite_is_saved_with_its_expiry_and_removed_when_it_expires()

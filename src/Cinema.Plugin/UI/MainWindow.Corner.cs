@@ -2,7 +2,7 @@ using Dalamud.Bindings.ImGui;
 
 namespace Cinema.Plugin.UI;
 
-/// <summary>A90: corner screen options (Watch tab while watching, and the Screens tab).</summary>
+/// <summary>A90: corner screen options (Settings, and Now watching on Home).</summary>
 internal sealed partial class MainWindow
 {
     private void DrawCornerScreenOptions(bool compact)

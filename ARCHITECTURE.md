@@ -102,7 +102,7 @@ Independent implementation of the technique documented in RESEARCH.md.
 - **Camera (`GameView`):** `CameraManager.CurrentCamera->RenderCamera` gives View, Projection and
   Projection2. Which product is the real one is never assumed: every 30 frames both are checked
   against `IGameGui.WorldToScreen` for a point at the player's chest; a match within 3 px is used,
-  otherwise nothing is drawn (with a reason in the Screens tab diagnostics).
+  otherwise nothing is drawn (with a reason in Decorate's diagnostics, shown with Advanced on).
 - **Drawing (`WorldScreenRenderer`):** all of the game's pipeline state is preserved by drawing inside
   our own `ID3DDeviceContextState` (`SwapDeviceContextState` in and out). No vertex buffer: the four
   corners go in the constant buffer and the vertex shader uses `SV_VertexID`. The back buffer and
@@ -141,7 +141,7 @@ card by Cinema itself (`HardwareH264Encoder`) and handed to LiveKit already enco
   to key frames that lack them) to `EncodedVideoSource` and forwards LiveKit's key-frame and bitrate
   requests. A texture is reused only after its access unit came back. Any failure (no video support,
   no encoder, an error while running) switches the broadcast to the software path on the next frame.
-  The user can switch hardware encoding off (Settings → Streaming server).
+  The user can switch hardware encoding off (Settings → Advanced → Video encoder).
 - **Reconnection**: LiveKit reconnects by itself (signal resume or full reconnect with republished
   tracks); the broadcaster follows `LocalTrackRepublished` to keep its track id (A47). The status
   shows Reconnecting meanwhile; only a final `Disconnected` ends the broadcast as Failed.
@@ -152,7 +152,7 @@ card by Cinema itself (`HardwareH264Encoder`) and handed to LiveKit already enco
 - **Plugin**: `LiveController` (Shared, unit-tested) owns the rules; `Plugin.UpdateLive` runs every
   frame: it ends a broadcast whose capture session is gone and sends the *saved* region to viewers
   (the region editor's draft never leaves the PC). A second `SharedTextureReceiver` shows the watched
-  stream in the Watch tab and on world screens.
+  stream on Home and on world screens.
 - **Tokens**: in Phase 4 the plugin signs LiveKit tokens (HS256) with the user's own test-server
   key/secret: per join, 6 h, publish-only to broadcast, subscribe-only to watch, no data channel.
   The companion only receives the token. Phase 5 moves signing to Cinema.Server.

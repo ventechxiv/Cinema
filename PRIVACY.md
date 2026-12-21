@@ -76,7 +76,7 @@ Privacy is a requirement, not an option.
 
 ## Radio: audio-only broadcasts (A108–A112)
 
-- An audio-only session records only what you pick on the Radio tab: everything your PC plays except
+- An audio-only session records only what you pick under Share → Sound only: everything your PC plays except
   FFXIV and KittyCast itself, one application, and/or your microphone. It starts only after a
   confirmation that names that sound; starting it sends nothing anywhere (meters only).
 - **Microphone:** off by default, its own confirmation every time (at the start or when turned on
@@ -92,23 +92,26 @@ Privacy is a requirement, not an option.
 - The upload speed you type is used for the listener estimate only and never sent anywhere.
 - Under Wine/Proton (Linux) nothing can be broadcast, audio included; listening works.
 
-## Community tab: saved rooms (A102–A105)
+## My rooms on Home: saved rooms (A102–A105, A116)
 
-- **What is saved, on your PC only:** each room you joined with a room code (the code itself, the room
-  name, the host's display name as last seen, when you last joined, and whether you asked to be
-  notified). At most 20 rooms, in KittyCast's settings file. Nothing about saved rooms is sent anywhere
+- **What is saved, on your PC only:** each room you joined, or kept with **Save for later** (the room code or invite itself, the room
+  name, the host's display name as last seen, when you last joined, an invite's expiry and server address,
+  and whether you asked to be notified). An invite is removed when it expires. At most 20 rooms, in KittyCast's settings file. Nothing about saved rooms is sent anywhere
   except the status question below.
-- **Live status:** while you are logged in, KittyCast asks each saved room's host server about once a
+- **Live status:** while you are logged in, KittyCast asks the host server of each room saved from a room code about once a
   minute whether the room is live (`POST https://<host>/cinema/status` with the room name and the
   room's password from the code; less often when a host doesn't answer, up to every 15 minutes). The
   answer is only "live or not" and how many are watching. This shows the host's server **your IP
   address** and that you are still interested in their room, each time it asks. No name, character or
   other data is sent with it.
+  **Save for later** on a room code starts these questions too, even though you haven't joined. Rooms
+  saved from an invite are never asked about.
 - **Turning it off:** press **Forget** on a room to remove it and stop asking its host. There is no
   question while you're logged out, and none for a host whose KittyCast is too old to answer (until
   KittyCast reloads).
 - **Notifications** ("Notify: on", off by default) are shown only on your PC and use the same answers;
-  they send nothing extra.
+  they send nothing extra. One switch in Settings turns them all off (the status question goes on until
+  you forget the room).
 - **Hosts:** your companion answers these questions only while KittyCast runs, only with the room's
   password, and never with who is watching.
 

@@ -55,7 +55,7 @@ internal sealed class ScreenService : IDisposable
     public bool CanAddHere => Layout is { CanAdd: true } && Location is { } l && ScreenStore.CanStore(config.Screens, l.Key);
 
     /// <summary>
-    /// Empty screens (nothing playing) are only drawn while the Screens tab is open, so they can be
+    /// Empty screens (nothing playing) are only drawn while Decorate is open, so they can be
     /// placed; otherwise they would sit in the world as black slabs (A67). The tab calls
     /// <see cref="KeepEmptyScreensVisible"/> every frame it is drawn.
     /// </summary>
@@ -160,7 +160,7 @@ internal sealed class ScreenService : IDisposable
         if (IsHere(info.Location) && Layout is { } layout)
         {
             layout.ReplaceAll(info.Screens);
-            return $"Placed {what} here. Undo (Screens tab) brings yours back.";
+            return $"Placed {what} here. Undo (Decorate tab) brings yours back.";
         }
         if (!ScreenStore.Save(config.Screens, info.Location.Key, info.Screens))
             return $"Screens are saved for {ScreenLimits.MaxLocations} places already. Remove the screens of a place you no longer use, then try again.";

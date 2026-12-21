@@ -148,7 +148,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 
 | Item | Status |
 |---|---|
-| Radio tab (Listen, Broadcast sound only, Station placeholder); Home's "Coming later" line removed (A110) | Built. In game: pending |
+| Audio-only broadcasting in the UI: first a Radio tab (A110), since A115 "Sound only" on Share; listening is on Home | Built. In game: pending |
 | Audio-only sessions with screen capture's rules: source + consent, mic consent every time, shared session ids, indicator "Capturing audio" / "ON AIR (audio)", hotkey, `/kittycast stop` and stop buttons; one media-session rule for broadcasts (A110) | Tested (unit, probe). In game: pending |
 | One media session at a time, with a "Stop … and start …?" question (A111) | Tested (unit, probe). In game: pending |
 | Audio-only broadcasts: 48 kHz stereo Opus, Standard 128 / High 192 / Studio 256 kbps, DTX and RED off; music never processed; mic noise suppression optional (A108) | Tested (unit, probe with a real LiveKit server: unprocessed, but arrives mono; see AUDIT A108). In game: pending (music A/B) |
@@ -162,10 +162,13 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 
 | Item | Status |
 |---|---|
-| Community tab with My rooms: up to 20 saved room codes, host's name, Rejoin / Notify / Forget, "Remove this room" when a code stopped working (A101, A102) | Tested (unit). In game: pending |
+| My rooms (first a Community tab, on Home since A116): up to 20 saved rooms, host's name, Join / Notify / Forget, "Remove this room" when a code stopped working (A101, A102) | Tested (unit). In game: pending |
 | Live-now dots: background polling once a minute while logged in, backoff to 15 min, "too old" hosts skipped (A104) | Tested (unit). In game: pending |
 | "Went live" notifications with a Watch button, once per room per 30 min, held during combat and duties (A105) | Tested (unit). In game: pending |
+| Restyle Part 1: kitty theme in one place, pushed and popped per window; Home, Share, Decorate; Settings behind the gear, with an Advanced switch; `/kittycast settings` (A115) | Built; contrast unit-tested, windows drawn outside the game. In game: pending |
+| Home: one paste box for codes and invites, Save for later, saved invites that expire, own room pinned (A116) | Tested (unit). In game: pending |
 | Header-card pictures: one "ready" picture per cat (A117) | Built. In game: pending |
+| Restyle Part 2: moods, empty states, first-run welcome, live paw, corner cat ears, idle world screens | Not started (waits for Part 1's in-game check) |
 ## Phase 9 — Optimisation and reliability · *Not started*
 
 Carried over: D3D debug-layer run with 50 zone changes and screens placed (Phase 3); uncapped frame-time measurements (Phases 1–3).

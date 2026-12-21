@@ -11,25 +11,12 @@ internal sealed partial class MainWindow
 {
     private const float PeopleScale = 1.35f;
 
-    // Bright, distinct colours that read well on Cinema's dark background.
-    private static readonly Vector4[] NameColours =
-    [
-        new(1.00f, 0.55f, 0.55f, 1f), // coral
-        new(1.00f, 0.75f, 0.35f, 1f), // amber
-        new(0.95f, 0.92f, 0.45f, 1f), // lemon
-        new(0.55f, 0.92f, 0.50f, 1f), // green
-        new(0.40f, 0.90f, 0.85f, 1f), // teal
-        new(0.50f, 0.75f, 1.00f, 1f), // sky
-        new(0.72f, 0.62f, 1.00f, 1f), // lavender
-        new(1.00f, 0.60f, 0.90f, 1f), // pink
-    ];
-
     /// <summary>Same name, same colour (a stable hash, not string.GetHashCode, which changes per run).</summary>
     private static Vector4 NameColour(string name)
     {
         uint h = 2166136261;
         foreach (var c in name.ToLowerInvariant()) h = (h ^ c) * 16777619;
-        return NameColours[h % (uint)NameColours.Length];
+        return Theme.NameColours[h % (uint)Theme.NameColours.Length];
     }
 
     /// <summary>

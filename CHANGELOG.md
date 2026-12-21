@@ -2,24 +2,37 @@
 
 ## Unreleased
 
-- **Radio tab:** broadcast sound only, for music and DJ sets. Pick desktop audio (always without FFXIV
+- **New look:** a soft night-purple theme with pink, lavender and mint, rounder corners, bigger buttons
+  and three hand-made cats (A115, A117).
+- **Three tabs instead of many:** **Home** (watch and join), **Share** (your screen or just your sound)
+  and **Decorate** (screens in your house). **Settings** opens from the gear in the title bar or with
+  `/kittycast settings` (A115).
+- **Advanced** in Settings (off by default) shows the technical parts: frame rates, encoder,
+  diagnostics, your own server and developer tools (A115).
+- **One paste box on Home** takes room codes and invites. **Save for later** keeps a room without
+  joining it (A116).
+- **Invites you join are saved too**, marked with when they expire, and removed by themselves then. An
+  invite KittyCast already remembered moves to My rooms (A116).
+- **Your room is at the top** of My rooms while you host, with Copy code and how many are watching (A116).
+- One switch in Settings turns all "went live" notifications off (A116).
+- Host from this PC now also works when you go live with sound only (A118).
+- **Sound only** (on Share): broadcast sound without a picture, for music and DJ sets. Pick desktop audio (always without FFXIV
   and KittyCast) or one application, optionally your microphone (its own confirmation every time), a
   quality (Standard 128, High 192 or Studio 256 kbps; listeners hear it in mono for now), and go live in your room. Music is sent
   untouched; only the microphone can have background noise reduced (A108, A110).
 - Screen-share broadcasts send their sound at up to 96 kbps with silence suppression off, so quiet
-  passages and fade-outs come through cleanly, and with a backup copy of each packet, so brief
-  network losses are not heard (A114).
-- Host from this PC now also works when you go live with sound only (A118).
+  passages and fade-outs come through cleanly, and with a backup copy of each packet, which
+  should make brief network losses harder to hear (A114).
 - **Talk-over:** while you speak, the music goes down by 6–18 dB and comes back smoothly (A109).
-- Listeners see "Listening: <room>" in the Watch view and the corner screen, with the audio rate and
+- Listeners see "Listening: <room>" on Home and the corner screen, with the audio rate and
   how much was lost on the way (A108).
-- Enter your upload speed on the Radio tab to see roughly how many listeners it carries (A108).
+- Enter your upload speed under Sound only to see roughly how many listeners it carries (A108).
 - One thing at a time: starting a screen capture during audio only (or the other way round) asks
   first and stops the other. Ctrl+Shift+F12, `/kittycast stop` and the Stop buttons end audio only
   too, and the indicator says "Capturing audio" and "ON AIR (audio)" (A110, A111).
-- On Linux (Wine/Proton) Radio can listen but not broadcast, like screen sharing (A112).
-- **Community tab, My rooms:** rooms you join with a room code are saved there (up to 20). Each shows
-  whether it's live now and how many are watching, with Rejoin, Notify and Forget buttons (A101–A104).
+- On Linux (Wine/Proton) you can listen but not broadcast, like screen sharing (A112).
+- **My rooms** (on Home): rooms you join are saved there (up to 20). Room codes show
+  whether the room is live now and how many are watching, with Join, Notify and Forget buttons (A101–A104).
 - **Live notifications:** turn on Notify for a room and KittyCast tells you when it goes live, with a
   Watch button. Never during combat or duties, and at most once every 30 minutes per room (A105).
 - If a host made a new room code, the join error now offers **Remove this room**.

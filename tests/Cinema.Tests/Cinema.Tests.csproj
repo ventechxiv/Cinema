@@ -15,6 +15,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- A115: the colours only (no ImGui), to check contrast. -->
+    <Compile Include="..\..\src\Cinema.Plugin\UI\Theme.cs" Link="Theme.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Cinema.Shared\Cinema.Shared.csproj" />
   </ItemGroup>
 </Project>

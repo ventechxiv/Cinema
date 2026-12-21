@@ -36,6 +36,7 @@ internal sealed class CaptureIndicatorWindow : Window
     public override bool DrawConditions() => controller.IsActive || audioOnly.IsActive || live.IsLive;
 
     private bool positioned;
+    private readonly Theme.Scope theme = new();
 
     public override void PreDraw()
     {
@@ -47,7 +48,10 @@ internal sealed class CaptureIndicatorWindow : Window
             positioned = true;
         }
         Flags = config.IndicatorLocked ? Flags | ImGuiWindowFlags.NoMove : Flags & ~ImGuiWindowFlags.NoMove;
+        theme.Push();
     }
+
+    public override void PostDraw() => theme.Pop();
 
     public override void Draw()
     {
@@ -82,10 +86,7 @@ internal sealed class CaptureIndicatorWindow : Window
             ImGui.TextColored(Theme.Live, text);
         }
         ImGui.SameLine();
-        ImGui.PushStyleColor(ImGuiCol.Button, Theme.StopButton);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Theme.StopButtonHover);
-        if (ImGui.SmallButton("Stop##indicator")) stop();
-        ImGui.PopStyleColor(2);
+        if (Theme.StopSmallButton("Stop##indicator")) stop();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stop capturing now (also: /kittycast stop, or Ctrl+Shift+F12 anywhere).");
     }
 }

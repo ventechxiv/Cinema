@@ -142,7 +142,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool WatchMuted { get; set; }
     /// <summary>Encode broadcasts on the graphics card (falls back to software on its own if it can't).</summary>
     public bool LiveHardwareEncoder { get; set; } = true;
-    /// <summary>A pasted watch invite (M3): server, room and a watch-only token, until it expires. Never the server's keys.</summary>
+    /// <summary>The one pasted invite older versions remembered (M3). A116: read once, then moved to <see cref="SavedRooms"/>.</summary>
     public string WatchInvite { get; set; } = "";
     /// <summary>Address guests use (wss://…), when it differs from the one this PC connects to (ws://127.0.0.1:7880 for a server on this PC). Empty = same.</summary>
     public string LiveInviteUrl { get; set; } = "";
@@ -156,14 +156,19 @@ public sealed class Configuration : IPluginConfiguration
     public string LastSeenChangelog { get; set; } = "";
     /// <summary>A97: right-click invites name the guest by the player's first name (sent to the server). Off = "Guest".</summary>
     public bool InviteUsesFirstName { get; set; }
-    /// <summary>A102: rooms joined with a room code (Community tab), newest first, at most 20.</summary>
+    /// <summary>A102, A116: rooms under "My rooms" on Home, newest first, at most 20.</summary>
     public List<Cinema.Shared.Community.SavedRoom> SavedRooms { get; set; } = [];
     /// <summary>A100: a /tell with an invite or code opens the Join prompt.</summary>
     public bool OfferCodesFromTells { get; set; } = true;
     /// <summary>A100: room and screen codes posted in FC, party, alliance and linkshell chat open the prompt.</summary>
     public bool OfferCodesFromGroups { get; set; } = true;
-    /// <summary>Index into the invite lifetimes offered on the Broadcast tab.</summary>
+    /// <summary>Index into the invite lifetimes offered under Share.</summary>
     public int InviteLifetimeIndex { get; set; }
+
+    /// <summary>A116: "went live" notifications at all (each saved room has its own switch too).</summary>
+    public bool NotifyRoomsLive { get; set; } = true;
+    /// <summary>A115: show the technical settings and numbers.</summary>
+    public bool ShowAdvanced { get; set; }
 
     // Privacy
     public bool IndicatorLocked { get; set; }

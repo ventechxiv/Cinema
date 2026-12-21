@@ -1,4 +1,3 @@
-using System.Numerics;
 using Cinema.Shared.Live;
 using Cinema.Shared.Screens;
 using Dalamud.Bindings.ImGui;
@@ -13,6 +12,7 @@ namespace Cinema.Plugin.UI;
 internal sealed class InvitePromptWindow : Window
 {
     private readonly MainWindow main;
+    private readonly Theme.Scope theme = new();
     private string? code;
     private string sender = "";
     private Invite? invite;
@@ -71,12 +71,16 @@ internal sealed class InvitePromptWindow : Window
         code = null;
     }
 
+    public override void PreDraw() => theme.Push();
+
+    public override void PostDraw() => theme.Pop();
+
     public override void Draw()
     {
         if (layoutResult is not null)
         {
             ImGui.TextUnformatted(layoutResult);
-            if (ImGui.Button("Close", new Vector2(140, 28))) { layoutResult = null; IsOpen = false; }
+            if (Theme.BigButton("Close", 140 * Theme.Scale)) { layoutResult = null; IsOpen = false; }
             return;
         }
         if (code is not null && layout is not null)
@@ -100,14 +104,14 @@ internal sealed class InvitePromptWindow : Window
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}.");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
         ImGui.Spacing();
-        if (ImGui.Button("Join", new Vector2(140, 28)))
+        if (Theme.MainButton("Join", 160 * Theme.Scale))
         {
             main.AcceptInvite(code);
             code = null;
             IsOpen = false;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        if (Theme.BigButton("Ignore", 140 * Theme.Scale))
         {
             Dismissed?.Invoke(sender);
             code = null;
@@ -122,14 +126,14 @@ internal sealed class InvitePromptWindow : Window
         ImGui.Text(label);
         ImGui.TextColored(Theme.Muted, note);
         ImGui.Spacing();
-        if (ImGui.Button("Use these screens", new Vector2(140, 28)))
+        if (Theme.MainButton("Use these screens", 180 * Theme.Scale))
         {
             layoutResult = main.UseScreenCode(info);
             code = null;
             layout = null;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        if (Theme.BigButton("Ignore", 140 * Theme.Scale))
         {
             Dismissed?.Invoke(sender);
             code = null;
@@ -146,7 +150,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
         ImGui.Spacing();
-        if (ImGui.Button("Join", new Vector2(140, 28)))
+        if (Theme.MainButton("Join", 160 * Theme.Scale))
         {
             main.AcceptInvite(code!);
             code = null;
@@ -154,7 +158,7 @@ internal sealed class InvitePromptWindow : Window
             IsOpen = false;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Ignore", new Vector2(140, 28)))
+        if (Theme.BigButton("Ignore", 140 * Theme.Scale))
         {
             Dismissed?.Invoke(sender);
             code = null;

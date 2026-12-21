@@ -27,7 +27,6 @@ internal sealed partial class MainWindow
     private RoomCodeStatus? roomCodeStatus;
     private string? roomCodeMessage;
 
-    private RoomCodeInfo? pendingRoomJoin; // accepted from a prompt; joined once the companion is ready
     private Task<(string? Token, string? Error, bool Refused)>? roomJoinTask;
     private RoomCodeInfo? roomJoinFor;
 
@@ -55,7 +54,7 @@ internal sealed partial class MainWindow
         if (!LiveText.IsRoomName(config.LiveRoom)) { problem = "Enter a room name first."; return null; }
         if (!LiveText.IsServerUrl(InviteServerUrl, out _))
         {
-            problem = config.LiveEasyHost ? "Go live once so KittyCast learns your internet address; then you can copy the room code." : "Set the address for invites in Settings.";
+            problem = config.LiveEasyHost ? "Go live once so KittyCast learns your internet address; then you can copy the room code." : "Set the address for invites in Settings, under Advanced.";
             return null;
         }
         try { return RoomCode.Create(InviteServerUrl, config.LiveRoom, config.LiveRoomPassword); }
@@ -99,19 +98,19 @@ internal sealed partial class MainWindow
             roomJoinFor = null;
             var (token, error, refused) = done.Result;
             var joinedCode = RoomCode.Create(info.ServerUrl, info.Room, info.Password);
-            if (token is not null)
+            var key = SavedRooms.KeyOf(info);
+            if (token is null)
             {
-                // A102: the host let us in with this code: save (or refresh) the room on the Community tab.
-                SavedRooms.Remember(config.SavedRooms, joinedCode, DateTime.UtcNow);
-                save();
-                savedRoomsChanged = true;
-                watchingRoomCode = joinedCode;
-                staleRoomCode = null;
+                staleRoomKey = refused && SavedRooms.Find(config.SavedRooms, key) is not null ? key : null;
+                watchMessage = error;
             }
-            else staleRoomCode = refused && SavedRooms.Find(config.SavedRooms, SavedRooms.KeyOf(joinedCode)) is not null ? joinedCode : null;
-            watchMessage = token is null
-                ? error
-                : Describe(live.RequestWatch(info.ServerUrl, token, info.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));
+            else
+            {
+                // A102: the host let us in with this code: save (or refresh) the room under My rooms.
+                var result = live.RequestWatch(info.ServerUrl, token, info.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted);
+                if (result == WatchResult.Sent) RememberJoined(joinedCode, key);
+                watchMessage = Describe(result);
+            }
         }
     }
 
@@ -164,7 +163,13 @@ internal sealed partial class MainWindow
         }
     }
 
-    /// <summary>Live tab: the reusable room code for everyone.</summary>
+    private void CopyRoomCode(string code)
+    {
+        ImGui.SetClipboardText(code);
+        roomCodeMessage = $"Room code for \"{config.LiveRoom}\" copied ({code.Length} characters). Anyone with it can watch this room.";
+    }
+
+    /// <summary>Share: the reusable room code for everyone.</summary>
     private void DrawRoomCode()
     {
         ImGui.Spacing();
@@ -175,7 +180,7 @@ internal sealed partial class MainWindow
 
         if (!RoomCode.IsPassword(config.LiveRoomPassword))
         {
-            if (ImGui.Button("Make a room code##roomCodeMake"))
+            if (Theme.Button("Make a room code##roomCodeMake"))
             {
                 config.LiveRoomPassword = RoomCode.NewPassword();
                 save();
@@ -186,14 +191,13 @@ internal sealed partial class MainWindow
         var code = CurrentRoomCode(out var problem);
         if (code is null) ImGui.TextColored(Theme.Muted, problem ?? "The room code is not available.");
         if (code is null) ImGui.BeginDisabled();
-        if (ImGui.Button("Copy room code##roomCodeCopy"))
+        if (Theme.Button("Copy room code##roomCodeCopy"))
         {
-            ImGui.SetClipboardText(code!);
-            roomCodeMessage = $"Room code for \"{config.LiveRoom}\" copied ({code!.Length} characters). Anyone with it can watch this room.";
+            CopyRoomCode(code!);
         }
         if (code is null) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("New room code##roomCodeNew"))
+        if (Theme.Button("New room code##roomCodeNew"))
         {
             config.LiveRoomPassword = RoomCode.NewPassword();
             save();
@@ -212,17 +216,5 @@ internal sealed partial class MainWindow
             ? "Joining works while you are hosting (live), with KittyCast open."
             : "Joining works while KittyCast is open on this PC and your server runs.");
         if (roomCodeMessage is not null) ImGui.TextColored(Theme.Muted, roomCodeMessage);
-    }
-
-    /// <summary>Watch tab: a saved room code. Join asks the host for a pass each time.</summary>
-    private void DrawSavedRoomCode(RoomCodeInfo info)
-    {
-        var host = Uri.TryCreate(info.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
-        ImGui.TextColored(Theme.Good, $"Room code: room \"{SafeLabel(info.Room)}\" on {SafeLabel(host)}");
-        ImGui.TextColored(Theme.Muted, $"You appear as \"{SafeLabel(DisplayName)}\" (your display name in Settings).");
-        var busy = roomJoinTask is not null;
-        if (busy) ImGui.BeginDisabled();
-        if (ImGui.Button(busy ? "Asking the host…##roomJoin" : "Join##roomJoin", new Vector2(ImGui.GetContentRegionAvail().X, 30))) StartRoomJoin(info);
-        if (busy) ImGui.EndDisabled();
     }
 }

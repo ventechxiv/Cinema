@@ -48,7 +48,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IChatGui chat, IPluginLog log,
         IClientState clientState, IPlayerState playerState, IGameGui gameGui, IObjectTable objects, IDataManager data, IContextMenu contextMenu, ICondition condition,
-        INotificationManager notifications)
+        INotificationManager notifications, ITextureProvider textures)
     {
         this.pi = pi;
         this.commands = commands;
@@ -86,7 +86,7 @@ public sealed class Plugin : IDalamudPlugin
         controller.Stopped += OnCaptureStopped;
 
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
-        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting, audioOnly);
+        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting, audioOnly, new Mascots(textures));
         MainWindow.DiagnosticLog = m => log.Warning(m); // A83
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
@@ -108,8 +108,8 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.DisableGposeUiHide = true;
         pi.UiBuilder.Draw += OnDraw;
         pi.UiBuilder.OpenMainUi += ToggleMain;
-        pi.UiBuilder.OpenConfigUi += ToggleMain;
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open KittyCast. /kittycast stop — stop capturing immediately. /kittycast corner — corner screen on, unlock, off. /kittycast changelog — what changed in each version." });
+        pi.UiBuilder.OpenConfigUi += main.OpenSettings;
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open KittyCast. /kittycast stop — stop capturing immediately. /kittycast corner — corner screen on, unlock, off. /kittycast settings — settings. /kittycast changelog — what changed in each version." });
         commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
     }
 
@@ -377,6 +377,9 @@ public sealed class Plugin : IDalamudPlugin
             case "pip":
                 ToggleCorner();
                 break;
+            case "settings":
+                main.OpenSettings();
+                break;
             case "changelog":
             case "whatsnew":
                 whatsNew.ShowAll();
@@ -396,7 +399,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw -= OnDraw;
         poller.Dispose();
         pi.UiBuilder.OpenMainUi -= ToggleMain;
-        pi.UiBuilder.OpenConfigUi -= ToggleMain;
+        pi.UiBuilder.OpenConfigUi -= main.OpenSettings;
         live.StopLive();
         live.StopWatch();
         controller.RequestStop();
