@@ -607,7 +607,7 @@ internal sealed partial class MainWindow
         if (watchMessage is not null && staleRoomCode is { } stale && ImGui.SmallButton("Remove this room##staleRoom"))
         {
             // A102: the host made a new room code, so this saved room can't be joined any more.
-            Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, stale);
+            Cinema.Shared.Community.SavedRooms.Forget(config.SavedRooms, Cinema.Shared.Community.SavedRooms.KeyOf(stale));
             save();
             savedRoomsChanged = true;
             staleRoomCode = null;

@@ -2,21 +2,40 @@ using Cinema.Shared.Live;
 
 namespace Cinema.Shared.Community;
 
-/// <summary>A102: a room the player joined with a room code, kept on the Community tab (saved in the plugin's settings).</summary>
+/// <summary>
+/// A102: a room kept under "My rooms" on Home (saved in the plugin's settings): joined or saved for later with a
+/// room code, or joined with an invite (A116), which goes away when it expires.
+/// </summary>
 [Serializable]
 public sealed class SavedRoom
 {
-    /// <summary>The room code as joined (server, room, password).</summary>
+    /// <summary>The room code (server, room, password) or the invite (server, room, watch-only pass).</summary>
     public string Code { get; set; } = "";
     public string Room { get; set; } = "";
     /// <summary>The host's display name as last seen while watching (chosen by them; untrusted, shown via SafeLabel).</summary>
     public string Host { get; set; } = "";
+    /// <summary>default = saved for later, never joined.</summary>
     public DateTime LastJoinedUtc { get; set; }
-    /// <summary>A105: tell the player when this room goes live (off by default).</summary>
+    /// <summary>A105: tell the player when this room goes live (off by default; room codes only).</summary>
     public bool Notify { get; set; }
+    /// <summary>A116: set for invites only: when the invite stops working.</summary>
+    public DateTime? ExpiresUtc { get; set; }
+    /// <summary>A116: an invite's server address (an expired invite can no longer be read for it).</summary>
+    public string Server { get; set; } = "";
+
+    public bool IsInvite() => ExpiresUtc is not null;
 }
 
-/// <summary>A102: the saved-rooms list: at most 20, newest join first, one entry per server and room.</summary>
+/// <summary>A116: the room this player is live in, pinned above the saved ones. Code is null when it can't be shared now.</summary>
+public sealed record OwnRoom(string Room, string? Code, int Viewers, string Key);
+
+/// <summary>A116: one line of "My rooms": the player's own room or a saved one.</summary>
+public sealed record RoomRow(OwnRoom? Own, SavedRoom? Saved);
+
+/// <summary>A116: what saving a room did. Dropped = the oldest room, removed because the list was full.</summary>
+public sealed record SaveResult(SavedRoom Room, bool AlreadySaved, SavedRoom? Dropped);
+
+/// <summary>A102, A116: the saved-rooms list: at most 20, newest first, one entry per server and room.</summary>
 public static class SavedRooms
 {
     public const int Max = 20;
@@ -25,54 +44,85 @@ public static class SavedRooms
     public static string? KeyOf(string code) =>
         RoomCode.TryParse(code, out var info, out _) ? KeyOf(info!) : null;
 
-    public static string KeyOf(RoomCodeInfo info) => info.ServerUrl.TrimEnd('/').ToLowerInvariant() + "|" + info.Room;
+    public static string KeyOf(RoomCodeInfo info) => KeyOf(info.ServerUrl, info.Room);
 
-    /// <summary>Saves (or refreshes) a room after a successful room-code join. Keeps its Notify choice and host name.</summary>
-    public static SavedRoom Remember(List<SavedRoom> rooms, string code, DateTime nowUtc, string? host = null)
+    public static string KeyOf(string serverUrl, string room) => serverUrl.Trim().TrimEnd('/').ToLowerInvariant() + "|" + room;
+
+    /// <summary>Null for a damaged entry (hand-edited file).</summary>
+    public static string? KeyOf(SavedRoom room) =>
+        !room.IsInvite() ? KeyOf(room.Code) : room.Server.Length > 0 && LiveText.IsRoomName(room.Room) ? KeyOf(room.Server, room.Room) : null;
+
+    /// <summary>
+    /// Saves (or refreshes) a room that was just joined and puts it first. Keeps its Notify choice and host name.
+    /// <paramref name="roomCodeDead"/>: the saved room code was refused, so a working invite may replace it.
+    /// </summary>
+    public static SavedRoom Remember(List<SavedRoom> rooms, string code, DateTime nowUtc, string? host = null, bool roomCodeDead = false) =>
+        Put(rooms, code, nowUtc, joined: true, host, roomCodeDead).Room;
+
+    /// <summary>A116: adds a room without joining it. A room that is already there stays where it is (no second row).</summary>
+    public static SaveResult SaveForLater(List<SavedRoom> rooms, string code, DateTime nowUtc, bool roomCodeDead = false) =>
+        Put(rooms, code, nowUtc, joined: false, null, roomCodeDead);
+
+    private static SaveResult Put(List<SavedRoom> rooms, string code, DateTime nowUtc, bool joined, string? host, bool roomCodeDead)
     {
-        if (!RoomCode.TryParse(code, out var info, out var problem)) throw new ArgumentException(problem, nameof(code));
-        var key = KeyOf(info!);
-        var entry = rooms.FirstOrDefault(r => KeyOf(r.Code) == key);
-        if (entry is null)
+        if (!PastedCode.TryParse(code, new DateTimeOffset(nowUtc, TimeSpan.Zero), out var pasted, out var problem))
+            throw new ArgumentException(problem, nameof(code));
+        RemoveExpired(rooms, nowUtc);
+        rooms.RemoveAll(r => KeyOf(r) is null); // damaged entries from a hand-edited file
+        var entry = rooms.FirstOrDefault(r => KeyOf(r) == pasted!.Key);
+        var already = entry is not null;
+        entry ??= new SavedRoom();
+        // A room code beats an invite: it doesn't expire and can say whether the room is live.
+        if (!already || pasted!.RoomCode is not null || entry.IsInvite() || roomCodeDead)
         {
-            entry = new SavedRoom();
-            rooms.Insert(0, entry);
+            entry.Code = pasted!.Code;
+            entry.Server = pasted.Invite is null ? "" : pasted.ServerUrl;
+            entry.ExpiresUtc = pasted.Invite?.Expires.UtcDateTime;
         }
-        else
+        entry.Room = pasted!.Room;
+        if (joined) entry.LastJoinedUtc = nowUtc;
+        if (Clean(host) is { } h) entry.Host = h;
+        if (joined || !already)
         {
             rooms.Remove(entry);
             rooms.Insert(0, entry);
         }
-        entry.Code = code;
-        entry.Room = info!.Room;
-        entry.LastJoinedUtc = nowUtc;
-        if (Clean(host) is { } h) entry.Host = h;
-        rooms.RemoveAll(r => KeyOf(r.Code) is null); // damaged entries from a hand-edited file
-        while (rooms.Count > Max) rooms.RemoveAt(rooms.Count - 1);
-        return entry;
+        SavedRoom? dropped = null;
+        while (rooms.Count > Max)
+        {
+            dropped = rooms[^1];
+            rooms.RemoveAt(rooms.Count - 1);
+        }
+        return new SaveResult(entry, already, dropped);
     }
 
-    /// <summary>Records the host's display name for the room with this code (WatchStatus.Broadcaster).</summary>
-    public static bool SetHost(List<SavedRoom> rooms, string code, string? host)
+    /// <summary>A116: takes expired invites off the list. True when something was removed (save the settings).</summary>
+    public static bool RemoveExpired(List<SavedRoom> rooms, DateTime nowUtc) =>
+        rooms.RemoveAll(r => r.ExpiresUtc is { } until && until <= nowUtc) > 0;
+
+    /// <summary>A116: what "My rooms" shows: your own room first while you host, and never a second time as a saved room.</summary>
+    public static IReadOnlyList<RoomRow> Rows(IEnumerable<SavedRoom> rooms, OwnRoom? own)
     {
-        var key = KeyOf(code);
-        var entry = key is null ? null : rooms.FirstOrDefault(r => KeyOf(r.Code) == key);
+        var rows = new List<RoomRow>();
+        if (own is not null) rows.Add(new RoomRow(own, null));
+        rows.AddRange(rooms.Where(r => own is null || KeyOf(r) != own.Key).Select(r => new RoomRow(null, r)));
+        return rows;
+    }
+
+    /// <summary>Records the host's display name for the room with this key (WatchStatus.Broadcaster).</summary>
+    public static bool SetHost(List<SavedRoom> rooms, string? key, string? host)
+    {
+        var entry = key is null ? null : rooms.FirstOrDefault(r => KeyOf(r) == key);
         if (entry is null || Clean(host) is not { } h || entry.Host == h) return false;
         entry.Host = h;
         return true;
     }
 
-    public static bool Forget(List<SavedRoom> rooms, string code)
-    {
-        var key = KeyOf(code);
-        return key is not null && rooms.RemoveAll(r => KeyOf(r.Code) == key) > 0;
-    }
+    public static bool Forget(List<SavedRoom> rooms, string? key) =>
+        key is not null && rooms.RemoveAll(r => KeyOf(r) == key) > 0;
 
-    public static SavedRoom? Find(IEnumerable<SavedRoom> rooms, string code)
-    {
-        var key = KeyOf(code);
-        return key is null ? null : rooms.FirstOrDefault(r => KeyOf(r.Code) == key);
-    }
+    public static SavedRoom? Find(IEnumerable<SavedRoom> rooms, string? key) =>
+        key is null ? null : rooms.FirstOrDefault(r => KeyOf(r) == key);
 
     private static string? Clean(string? name)
     {

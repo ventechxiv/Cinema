@@ -108,7 +108,7 @@ internal sealed partial class MainWindow
                 watchingRoomCode = joinedCode;
                 staleRoomCode = null;
             }
-            else staleRoomCode = refused && SavedRooms.Find(config.SavedRooms, joinedCode) is not null ? joinedCode : null;
+            else staleRoomCode = refused && SavedRooms.Find(config.SavedRooms, SavedRooms.KeyOf(joinedCode)) is not null ? joinedCode : null;
             watchMessage = token is null
                 ? error
                 : Describe(live.RequestWatch(info.ServerUrl, token, info.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted));

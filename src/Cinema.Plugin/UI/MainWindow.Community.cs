@@ -31,7 +31,7 @@ internal sealed partial class MainWindow
         }
         var watching = live.IsWatching;
         if (watching && watchingRoomCode is { } code && live.WatchStatus?.Broadcaster is { } host
-            && SavedRooms.SetHost(config.SavedRooms, code, host))
+            && SavedRooms.SetHost(config.SavedRooms, SavedRooms.KeyOf(code), host))
             save();
         if (wasWatching && !watching) watchingRoomCode = null; // left: a later invite join is another room
         wasWatching = watching;
@@ -67,7 +67,7 @@ internal sealed partial class MainWindow
             }
             if (forget is not null)
             {
-                SavedRooms.Forget(config.SavedRooms, forget.Code);
+                SavedRooms.Forget(config.SavedRooms, SavedRooms.KeyOf(forget));
                 save();
                 savedRoomsChanged = true;
             }

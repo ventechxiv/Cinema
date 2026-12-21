@@ -51,10 +51,10 @@ public class CommunityTests
         var code = Code();
         SavedRooms.Remember(list, code, T0, "  ");
         Assert.Equal("", list[0].Host);
-        Assert.True(SavedRooms.SetHost(list, code, "Mira"));
-        Assert.False(SavedRooms.SetHost(list, code, "Mira"));
-        Assert.False(SavedRooms.SetHost(list, code, new string('x', 200)));
-        Assert.True(SavedRooms.Forget(list, code));
+        Assert.True(SavedRooms.SetHost(list, SavedRooms.KeyOf(code), "Mira"));
+        Assert.False(SavedRooms.SetHost(list, SavedRooms.KeyOf(code), "Mira"));
+        Assert.False(SavedRooms.SetHost(list, SavedRooms.KeyOf(code), new string('x', 200)));
+        Assert.True(SavedRooms.Forget(list, SavedRooms.KeyOf(code)));
         Assert.Empty(list);
     }
 
