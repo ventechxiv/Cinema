@@ -44,7 +44,7 @@ internal sealed partial class MainWindow
     private void ConfirmGoLive()
     {
         liveMessage = null;
-        if (!config.LiveEasyHost || AutoRun.Begin()) SendGoLive();
+        if (!config.LiveEasyHost || AutoRun.Begin(goLiveAudioOnly ? Cinema.Shared.Ipc.LiveMode.AudioOnly : Cinema.Shared.Ipc.LiveMode.Video)) SendGoLive();
     }
 
     private void SendGoLive()
@@ -79,12 +79,8 @@ internal sealed partial class MainWindow
             save();
         }
 
-        switch (AutoRun.Update(live.IsLive, out var failure))
+        switch (AutoRun.Update(live.IsLive, controller.ActiveSessionId, audioOnly.ActiveSessionId, out var failure))
         {
-            case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow when (goLiveAudioOnly ? audioOnly.ActiveSessionId : controller.ActiveSessionId) is null: // A118
-                liveMessage = "The capture stopped before hosting was ready.";
-                AutoRun.GoLiveFailed();
-                break;
             case Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow:
                 SendGoLive();
                 break;

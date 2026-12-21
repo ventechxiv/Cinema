@@ -175,30 +175,45 @@ public class HostingTests
     private static HostStatus Status(HostState s, string? detail = null) =>
         new(s, detail, s == HostState.Running ? "wss://203.0.113.7" : null, -1, true, true);
 
+    [Theory]
+    [InlineData(LiveMode.AudioOnly, null, 7, true)]   // A118: sound only needs no screen capture
+    [InlineData(LiveMode.AudioOnly, 7, null, false)]  // the audio stopped while hosting was starting
+    [InlineData(LiveMode.Video, 7, null, true)]
+    [InlineData(LiveMode.Video, null, 7, false)]
+    public void Hosting_ready_goes_live_only_with_the_right_kind_of_session(LiveMode mode, int? capture, int? audio, bool goes)
+    {
+        var (host, sent, auto, _) = AutoRunRig();
+        Assert.False(auto.Begin(mode));
+        host.Handle(Status(HostState.Running));
+        Assert.Equal(goes ? HostAutoRun.Step.GoLiveNow : HostAutoRun.Step.Failed, auto.Update(false, capture, audio, out var why));
+        Assert.Equal(goes, why is null);
+        Assert.Equal(goes ? 0 : 1, sent.Count(m => m is HostStop)); // nothing to broadcast: don't leave the ports open
+    }
+
     [Fact]
     public void Go_live_waits_for_hosting_then_stops_it_after_the_broadcast()
     {
         var (host, sent, auto, _) = AutoRunRig();
         host.Handle(Status(HostState.Ready)); // an earlier state must not count for this attempt
-        Assert.False(auto.Begin());
+        Assert.False(auto.Begin(LiveMode.Video));
         Assert.IsType<HostStart>(sent[^1]);
         Assert.True(auto.IsWaiting);
-        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, out _));
+        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, 1, null, out _));
 
         host.Handle(Status(HostState.Starting, "Opening the router ports…"));
-        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, out _));
+        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, 1, null, out _));
         host.Handle(Status(HostState.Running));
-        Assert.Equal(HostAutoRun.Step.GoLiveNow, auto.Update(false, out _));
+        Assert.Equal(HostAutoRun.Step.GoLiveNow, auto.Update(false, 1, null, out _));
         Assert.False(auto.IsWaiting);
 
-        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, out _)); // not live yet: keep hosting
+        Assert.Equal(HostAutoRun.Step.None, auto.Update(false, 1, null, out _)); // not live yet: keep hosting
         Assert.DoesNotContain(sent, m => m is HostStop);
-        auto.Update(true, out _);
-        auto.Update(true, out _);
+        auto.Update(true, 1, null, out _);
+        auto.Update(true, 1, null, out _);
         Assert.DoesNotContain(sent, m => m is HostStop);
-        auto.Update(false, out _); // broadcast ended
+        auto.Update(false, 1, null, out _); // broadcast ended
         Assert.Single(sent, m => m is HostStop);
-        auto.Update(false, out _);
+        auto.Update(false, 1, null, out _);
         Assert.Single(sent, m => m is HostStop);
     }
 
@@ -207,10 +222,10 @@ public class HostingTests
     {
         var (host, sent, auto, _) = AutoRunRig();
         host.Handle(Status(HostState.Running));
-        Assert.True(auto.Begin());
+        Assert.True(auto.Begin(LiveMode.Video));
         Assert.DoesNotContain(sent, m => m is HostStart);
-        auto.Update(true, out _);
-        auto.Update(false, out _);
+        auto.Update(true, 1, null, out _);
+        auto.Update(false, 1, null, out _);
         Assert.Single(sent, m => m is HostStop);
     }
 
@@ -218,29 +233,29 @@ public class HostingTests
     public void Failed_or_slow_hosting_reports_why_and_cleans_up()
     {
         var (host, sent, auto, advance) = AutoRunRig();
-        auto.Begin();
+        auto.Begin(LiveMode.Video);
         host.Handle(Status(HostState.Failed, "The router did not answer."));
-        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, out var why));
+        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, 1, null, out var why));
         Assert.Contains("The router did not answer.", why);
         Assert.Single(sent, m => m is HostStop);
         Assert.False(auto.IsWaiting);
 
         (host, sent, auto, advance) = AutoRunRig();
-        auto.Begin();
+        auto.Begin(LiveMode.Video);
         advance(new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero) + HostAutoRun.StartTimeout + TimeSpan.FromSeconds(1));
-        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, out why));
+        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, 1, null, out why));
         Assert.Contains("in time", why);
 
         (host, sent, auto, _) = AutoRunRig();
-        auto.Begin();
+        auto.Begin(LiveMode.Video);
         host.Handle(Status(HostState.Running));
-        auto.Update(false, out _);
+        auto.Update(false, 1, null, out _);
         auto.GoLiveFailed(); // the broadcast could not be sent
         Assert.Single(sent, m => m is HostStop);
 
         (host, sent, auto, _) = AutoRunRig();
-        auto.Begin();
+        auto.Begin(LiveMode.Video);
         host.OnDisconnected(); // the companion went away while starting
-        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, out _));
+        Assert.Equal(HostAutoRun.Step.Failed, auto.Update(false, 1, null, out _));
     }
 }

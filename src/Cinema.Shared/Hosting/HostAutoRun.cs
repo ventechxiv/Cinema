@@ -17,6 +17,7 @@ public sealed class HostAutoRun
     private readonly HostController host;
     private readonly Func<DateTimeOffset> now;
     private bool pending;
+    private LiveMode mode;
     private bool startedByUs;
     private bool seenLive;
     private DateTimeOffset since;
@@ -30,9 +31,10 @@ public sealed class HostAutoRun
     /// <summary>Waiting for hosting to start before going live.</summary>
     public bool IsWaiting => pending;
 
-    /// <summary>The player confirmed Go live. True = hosting already runs, go live now; false = wait for <see cref="Update"/>.</summary>
-    public bool Begin()
+    /// <summary>The player confirmed Go live with a screen capture or sound only. True = hosting already runs, go live now; false = wait for <see cref="Update"/>.</summary>
+    public bool Begin(LiveMode mode)
     {
+        this.mode = mode;
         startedByUs = true; // hosting only serves broadcasts, so it stops when this one ends, even if it was started by hand (A79)
         seenLive = false;
         if (host.IsRunning) return true;
@@ -52,8 +54,12 @@ public sealed class HostAutoRun
         startedByUs = seenLive = false;
     }
 
-    /// <summary>Once per frame. <paramref name="failure"/> explains <see cref="Step.Failed"/>.</summary>
-    public Step Update(bool isLive, out string? failure)
+    /// <summary>
+    /// Once per frame. <paramref name="captureSession"/> and <paramref name="audioSession"/> are the running screen capture
+    /// and audio-only session (null = none): only the kind that is going live counts (A118, A122).
+    /// <paramref name="failure"/> explains <see cref="Step.Failed"/>.
+    /// </summary>
+    public Step Update(bool isLive, int? captureSession, int? audioSession, out string? failure)
     {
         failure = null;
         if (pending)
@@ -62,6 +68,12 @@ public sealed class HostAutoRun
             if (state == HostState.Running)
             {
                 pending = false;
+                if ((mode == LiveMode.AudioOnly ? audioSession : captureSession) is null)
+                {
+                    failure = $"The {(mode == LiveMode.AudioOnly ? "audio" : "capture")} stopped before hosting was ready.";
+                    StopIfOurs();
+                    return Step.Failed;
+                }
                 return Step.GoLiveNow;
             }
             var timedOut = now() - since > StartTimeout;

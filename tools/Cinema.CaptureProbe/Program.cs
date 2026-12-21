@@ -203,6 +203,7 @@ unsafe
 
         Write(new HostStop());
         Check(ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000) is not null, "hosting stops");
+        SoundOnlyHosting();
         Thread.Sleep(500);
         var leftovers = Process.GetProcessesByName("livekit-server").Concat(Process.GetProcessesByName("caddy"))
             .Count(p => { try { return p.MainModule?.FileName?.Contains(Path.Combine("Cinema", "Host"), StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
@@ -671,6 +672,88 @@ unsafe
     return failures.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // A122 (the A118 bug): Sound only with "Host from this PC". The same controllers the plugin uses, with the
+    // companion's real messages: start audio, press Go live, hosting starts by itself, the broadcast goes live and
+    // stays live for a guest on the public address, and hosting stops by itself when the audio ends.
+    void SoundOnlyHosting()
+    {
+        const string hostRoom = "Probe radio";
+        var hostCtl = new Cinema.Shared.Hosting.HostController(Write);
+        var liveCtl = new Cinema.Shared.Live.LiveController(Write);
+        var audioCtl = new AudioOnlyController(Write, new MediaSessionIds());
+        var auto = new Cinema.Shared.Hosting.HostAutoRun(hostCtl);
+        audioCtl.OnConnected();
+        liveCtl.OnConnected();
+        string? hostFailure = null;
+        // One "frame" of the plugin: hand messages over, end a broadcast whose media is gone, step the hosting run.
+        Cinema.Shared.Hosting.HostAutoRun.Step Frame()
+        {
+            if (Read(20) is { } m && !liveCtl.Handle(m) && !hostCtl.Handle(m)) audioCtl.Handle(m);
+            liveCtl.EndIfMediaGone(null, audioCtl.ActiveSessionId);
+            var step = auto.Update(liveCtl.IsLive, null, audioCtl.ActiveSessionId, out var why);
+            if (why is not null) hostFailure = why;
+            return step;
+        }
+        bool Until(Func<bool> done, int ms)
+        {
+            var until = Environment.TickCount64 + ms;
+            while (!done() && Environment.TickCount64 < until) Frame();
+            return done();
+        }
+
+        using var hostPlayer = new NAudio.Wave.WasapiPlayerBuilder().WithSharedMode().Build();
+        hostPlayer.Init(new NAudio.Wave.SampleProviders.SampleToWaveProvider(new NAudio.Wave.SampleProviders.SignalGenerator(48000, 2) { Frequency = 440, Gain = 0.1 }));
+        hostPlayer.Play();
+        audioCtl.SetOptions(new Cinema.Shared.Audio.AudioOptions(Cinema.Shared.Audio.AudioCaptureMode.Application, Environment.ProcessId, 1f, false, false, null, 1f, false));
+        audioCtl.RequestStart(userConsented: true, micConsented: false, "the probe's tone");
+        Check(Until(() => audioCtl.State == AudioOnlyState.Running, 8000), $"sound only: audio session runs ({audioCtl.State})");
+
+        // Go live, as MainWindow.ConfirmGoLive and SendGoLive do.
+        var sentLive = Cinema.Shared.Live.GoLiveResult.NotConnected;
+        var (key, secret) = Cinema.Shared.Hosting.HostPlan.ParseKeys(File.ReadAllText(Path.Combine(Cinema.Shared.Hosting.HostPlan.DefaultDir, Cinema.Shared.Hosting.HostPlan.KeysFileName)))!.Value;
+        void SendGoLive() => sentLive = liveCtl.RequestGoLive(true, audioCtl.ActiveSessionId, Cinema.Shared.Hosting.HostPlan.LocalUrl,
+            Cinema.Shared.Live.DevToken.Mint(key, secret, hostRoom, "probe-host-pub", "Probe host", true, false, DateTimeOffset.UtcNow), hostRoom,
+            new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 30, 2500), null, true, LiveMode.AudioOnly,
+            Cinema.Shared.Audio.RadioAudio.BitrateKbps(Cinema.Shared.Audio.RadioQuality.Standard));
+        if (auto.Begin(LiveMode.AudioOnly)) SendGoLive();
+        var startUntil = Environment.TickCount64 + 120_000;
+        while (sentLive != Cinema.Shared.Live.GoLiveResult.Sent && hostFailure is null && Environment.TickCount64 < startUntil)
+            if (Frame() == Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow) SendGoLive();
+        Check(sentLive == Cinema.Shared.Live.GoLiveResult.Sent, $"sound only: hosting started by itself and Go live was sent ({hostFailure ?? sentLive.ToString()})");
+        Check(Until(() => liveCtl.BroadcastState is Cinema.Shared.Live.LiveState.Live or Cinema.Shared.Live.LiveState.Failed, 20000)
+            && liveCtl.BroadcastState == Cinema.Shared.Live.LiveState.Live, $"sound only: live through this PC ({liveCtl.BroadcastState}, {liveCtl.BroadcastStatus?.Detail ?? "no detail"})");
+
+        if (liveCtl.IsLive && hostCtl.PublicUrl is { } url)
+        {
+            var guest = new LiveKit.Rtc.Room();
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                guest.ConnectAsync(url, Cinema.Shared.Live.DevToken.Mint(key, secret, hostRoom, "probe-guest", "Probe guest", false, true, DateTimeOffset.UtcNow),
+                    new LiveKit.Rtc.RoomOptions { AutoSubscribe = true }, cts.Token).GetAwaiter().GetResult();
+                LiveKit.Rtc.RemoteAudioTrack? Heard() => guest.RemoteParticipants.Values.SelectMany(p => p.TrackPublications.Values).Select(p => p.Track).OfType<LiveKit.Rtc.RemoteAudioTrack>().FirstOrDefault();
+                long Bytes() => Heard()?.GetStatsAsync(CancellationToken.None).GetAwaiter().GetResult().Sum(s => (long)(s.InboundRtp?.Inbound.BytesReceived ?? 0)) ?? 0;
+                Check(Until(() => Heard() is not null, 10000), "sound only: a guest on the public address gets the sound");
+                // Stays live: 25 s, looking every frame, with sound still arriving in the last 5.
+                var dropped = 0;
+                void Watch(int ms) { var until = Environment.TickCount64 + ms; while (Environment.TickCount64 < until) { Frame(); if (!liveCtl.IsLive || !hostCtl.IsRunning) dropped++; } }
+                Watch(20000);
+                var before = Bytes();
+                Watch(5000);
+                var after = Bytes();
+                Check(dropped == 0 && after > before + 10_000, $"sound only: still live after 25 s, sound still arriving ({(after - before) * 8 / 5000.0:0} kbps in the last 5 s, not live in {dropped} frames)");
+            }
+            catch (Exception ex) { Check(false, $"sound only: guest check failed ({ex.GetType().Name}: {ex.Message})"); }
+            finally { try { guest.DisconnectAsync().Wait(5000); } catch { } }
+        }
+        else Check(false, "sound only: stays live (never went live)");
+
+        audioCtl.RequestStop();
+        Check(Until(() => !liveCtl.IsLive && hostCtl.State == HostState.Ready, 30000), $"sound only: stopping the audio ends the broadcast and hosting by itself ({liveCtl.BroadcastState}, {hostCtl.State})");
+        hostPlayer.Stop();
+        if (hostCtl.State != HostState.Ready) { Write(new HostStop()); ReadUntil(m => m is HostStatus { State: HostState.Ready }, 30000); } // never leave the ports open
+    }
+
     // A70/A71: reads pictures from shared memory for 3 s, as the plugin does.
     void CheckMemoryPictures(string name, int width, int height, string what)
     {
