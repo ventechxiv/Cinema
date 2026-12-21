@@ -41,6 +41,20 @@ leave it uncovered. Latency figures from runs alongside the game are noisy (AUDI
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20, after restyle Part 1 (unreleased, AUDIT A119–A124)
+
+- Unit: 448/448. Build succeeded. Windows drawn outside the game again: all views and three dialogs, style
+  unchanged after PostDraw; 13/13 join-flow checks. Not drawn: the microphone dialogs, and the microphone part
+  of the start dialogs.
+- **Main probe** (server started under PowerShell 7): 106 PASS, 1 FAIL (known: listeners get mono, A113),
+  1 SKIP (desktop exclusion: other audio was playing). 73 frames in 3 s in the first check; sound only at
+  96 kbps: 194 kbps sent with RED, 96 without; latency median 188 ms, max 203 ms.
+- **Capture part three more times:** 43/43 each, 74, 68 and 67 frames in 3 s.
+- **Hosting probe** (own server stopped): all checks passed, with the new Sound only checks: live and heard by a
+  guest on the public address, still live after 25 s, and hosting stops by itself when the audio stops.
+- **`Start-CinemaServer.ps1`:** started and stopped in PowerShell 7.5.4 and Windows PowerShell 5.1; the three
+  router forwards appear and are gone afterwards.
+
 ### Last results — 2026-12-20, restyle Part 1 (unreleased, AUDIT A115–A118)
 
 - Unit: 439/439. Build: no warnings. Plugin-only change, so no probe run.

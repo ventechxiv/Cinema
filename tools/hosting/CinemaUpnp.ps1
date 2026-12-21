@@ -44,7 +44,7 @@ function Find-UpnpGateway {
 function Invoke-Upnp($Gateway, [string]$Action, [string]$Arguments = '') {
     $body = "<?xml version=`"1.0`"?><s:Envelope xmlns:s=`"http://schemas.xmlsoap.org/soap/envelope/`" s:encodingStyle=`"http://schemas.xmlsoap.org/soap/encoding/`"><s:Body><u:$Action xmlns:u=`"$($Gateway.ServiceType)`">$Arguments</u:$Action></s:Body></s:Envelope>"
     $resp = Invoke-WebRequest -UseBasicParsing $Gateway.ControlUrl -Method Post -Body $body -TimeoutSec 5 `
-        -ContentType 'text/xml; charset="utf-8"' -Headers @{ SOAPAction = "`"$($Gateway.ServiceType)#$Action`"" }
+        -ContentType 'text/xml; charset=utf-8' -Headers @{ SOAPAction = "`"$($Gateway.ServiceType)#$Action`"" }
     $content = $resp.Content
     if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
     return $content
