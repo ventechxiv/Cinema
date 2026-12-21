@@ -123,13 +123,14 @@ internal sealed partial class MainWindow
     {
         var apps = controller.AudioApps;
         ImGui.SetNextItemWidth(260);
-        var label = string.IsNullOrWhiteSpace(config.AudioApplication) ? "Choose an application…" : SafeLabel(config.AudioApplication);
+        var label = string.IsNullOrWhiteSpace(config.AudioApplication) ? "Choose an application…" : SafeLabel(AppNames.Label(config.AudioApplication));
         if (ImGui.BeginCombo("Application##audioApp", label))
         {
-            if (apps.Count == 0) ImGui.TextColored(Theme.Muted, "No applications have audio open. Start playing something, then Refresh.");
+            if (ImGui.IsWindowAppearing()) controller.RefreshAudioSources(); // A128: always current when opened
+            if (apps.Count == 0) ImGui.TextColored(Theme.Muted, "Nothing to choose from yet. Open your browser or music player, then press Refresh.");
             foreach (var app in apps)
             {
-                var text = SafeLabel(app.ProcessName) + (app.IsPlaying ? "  ♪ playing" : "") + (app.IsGame ? "  [this game]" : "");
+                var text = SafeLabel(AppNames.Label(app.ProcessName)) + (app.IsPlaying ? "  ♪ playing" : "") + (app.IsGame ? "  [this game]" : "");
                 if (ImGui.Selectable(text + "##app" + app.ProcessId, string.Equals(app.ProcessName, config.AudioApplication, StringComparison.OrdinalIgnoreCase)))
                 {
                     config.AudioApplication = app.ProcessName;
@@ -138,6 +139,14 @@ internal sealed partial class MainWindow
             }
             ImGui.EndCombo();
         }
+        DrawBrowserNote(config.AudioApplication);
+    }
+
+    /// <summary>A128: a browser is captured whole, so say which sound that includes.</summary>
+    private static void DrawBrowserNote(string? application)
+    {
+        if (AppNames.IsBrowser(application))
+            ImGui.TextColored(Theme.Muted, "Shares the sound of every tab in this browser, so close or mute the ones you don't want heard.");
     }
 
     private void DrawMicPicker(bool active)

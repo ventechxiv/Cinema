@@ -76,7 +76,7 @@ public static class RadioAudio
         var source = o.Mode switch
         {
             AudioCaptureMode.Desktop => "desktop audio",
-            AudioCaptureMode.Application => apps.FirstOrDefault(a => a.ProcessId == o.ProcessId)?.ProcessName ?? "an application",
+            AudioCaptureMode.Application => apps.FirstOrDefault(a => a.ProcessId == o.ProcessId) is { } app ? AppNames.Label(app.ProcessName) : "an application",
             _ => null,
         };
         return source is null ? (o.MicEnabled ? "microphone" : "nothing") : o.MicEnabled ? source + " + microphone" : source;

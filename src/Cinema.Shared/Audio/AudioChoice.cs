@@ -56,7 +56,7 @@ public static class AudioResolver
                 {
                     problem = string.IsNullOrWhiteSpace(p.ApplicationName)
                         ? "Choose an application for audio."
-                        : $"{p.ApplicationName} has no audio open right now, so no application audio will be captured. Refresh the list after starting its audio.";
+                        : $"{AppNames.Label(p.ApplicationName)} isn't open or has no sound right now, so nothing would be captured from it. Open it, start its sound, then press Refresh.";
                 }
                 else
                 {
@@ -76,7 +76,7 @@ public static class AudioResolver
     {
         AudioCaptureMode.Desktop => "everything your PC plays except FFXIV",
         AudioCaptureMode.CapturedWindow => $"audio from {source?.ProcessName ?? "the captured window"}",
-        AudioCaptureMode.Application => $"audio from {apps.FirstOrDefault(a => a.ProcessId == o!.ProcessId)?.ProcessName ?? "the chosen application"}",
+        AudioCaptureMode.Application => $"audio from {(apps.FirstOrDefault(a => a.ProcessId == o!.ProcessId) is { } app ? AppNames.Label(app.ProcessName) : "the chosen application")}",
         _ => "no audio",
     };
 }

@@ -4,7 +4,7 @@ using NAudio.CoreAudioApi;
 
 namespace Cinema.Capture;
 
-/// <summary>Lists applications with audio sessions (on every active output device) and recording devices.</summary>
+/// <summary>Lists applications with audio sessions (on every active output device), open web browsers and recording devices.</summary>
 internal static class AudioEnumerator
 {
     public static (List<AudioAppInfo> Apps, List<AudioDeviceInfo> Mics) Enumerate(int gameProcessId)
@@ -26,6 +26,7 @@ internal static class AudioEnumerator
                         if (session.IsSystemSoundsSession) continue;
                         var pid = (int)session.GetProcessID;
                         if (pid <= 0 || pid == Environment.ProcessId) continue;
+                        pid = ParentProcessId.MainProcessOf(pid);
                         var playing = session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive;
                         if (apps.TryGetValue(pid, out var existing))
                         {
@@ -39,6 +40,27 @@ internal static class AudioEnumerator
                 catch (Exception ex)
                 {
                     Log.Warn($"Could not read audio sessions of an output device: {ex.Message}");
+                }
+            }
+        }
+
+        // A128: a browser has no audio session until something plays, so open ones are listed anyway.
+        foreach (var name in AppNames.BrowserProcesses)
+        {
+            foreach (var p in Process.GetProcessesByName(name))
+            {
+                using (p)
+                {
+                    try
+                    {
+                        if (p.MainWindowHandle == 0) continue; // helpers, and browsers kept running in the background
+                        var main = ParentProcessId.MainProcessOf(p.Id);
+                        apps.TryAdd(main, new AudioAppInfo(main, Trim(p.ProcessName), false, false));
+                    }
+                    catch (Exception)
+                    {
+                        // Exited while listing.
+                    }
                 }
             }
         }
@@ -63,9 +85,7 @@ internal static class AudioEnumerator
             }
         }
 
-        var appList = apps.Values
-            .OrderByDescending(a => a.IsPlaying)
-            .ThenBy(a => a.ProcessName, StringComparer.OrdinalIgnoreCase)
+        var appList = AppNames.Order(apps.Values)
             .Take(AudioLimits.MaxApps)
             .ToList();
         return (appList, mics.Take(AudioLimits.MaxDevices).ToList());

@@ -20,7 +20,7 @@ internal sealed partial class MainWindow
     private static readonly (AudioChoice Choice, string Label, string Help)[] RadioChoices =
     [
         (AudioChoice.Desktop, "Everything except FFXIV and KittyCast", "All sound your PC plays, except FFXIV and KittyCast itself, so a broadcast you listen to never loops back."),
-        (AudioChoice.Application, "One application", "Only the audio of the application you choose (a music player, DJ software)."),
+        (AudioChoice.Application, "One application (browser, music player…)", "Only the sound of the application you choose, for example YouTube in your browser, a music player or DJ software."),
         (AudioChoice.Off, "Microphone only", "No music, just your microphone."),
     ];
 
@@ -187,12 +187,17 @@ internal sealed partial class MainWindow
     {
         var apps = controller.AudioApps;
         ImGui.SetNextItemWidth(280);
-        var label = string.IsNullOrWhiteSpace(config.RadioApplication) ? "Choose an application…" : SafeLabel(config.RadioApplication);
-        if (!ImGui.BeginCombo("Application##radioApp", label)) return;
-        if (apps.Count == 0) ImGui.TextColored(Theme.Muted, "No applications have audio open. Start playing something, then Refresh.");
+        var label = string.IsNullOrWhiteSpace(config.RadioApplication) ? "Choose an application…" : SafeLabel(AppNames.Label(config.RadioApplication));
+        if (!ImGui.BeginCombo("Application##radioApp", label))
+        {
+            DrawBrowserNote(config.RadioApplication);
+            return;
+        }
+        if (ImGui.IsWindowAppearing()) controller.RefreshAudioSources(); // A128: always current when opened
+        if (apps.Count == 0) ImGui.TextColored(Theme.Muted, "Nothing to choose from yet. Open your browser or music player, then press Refresh.");
         foreach (var app in apps.Where(a => !a.IsGame))
         {
-            var text = SafeLabel(app.ProcessName) + (app.IsPlaying ? "  ♪ playing" : "");
+            var text = SafeLabel(AppNames.Label(app.ProcessName)) + (app.IsPlaying ? "  ♪ playing" : "");
             if (ImGui.Selectable(text + "##radioApp" + app.ProcessId, string.Equals(app.ProcessName, config.RadioApplication, StringComparison.OrdinalIgnoreCase)))
             {
                 config.RadioApplication = app.ProcessName;
@@ -200,6 +205,7 @@ internal sealed partial class MainWindow
             }
         }
         ImGui.EndCombo();
+        DrawBrowserNote(config.RadioApplication);
     }
 
     private void DrawRadioGoLive()

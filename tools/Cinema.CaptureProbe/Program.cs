@@ -307,6 +307,8 @@ unsafe
     Check(audioList?.Apps.Any(a => a.ProcessId == probePid && a.IsPlaying) == true, "the probe's own playing audio session is listed");
     foreach (var a in audioList?.Apps ?? []) Console.WriteLine($"  app {a.ProcessId} {a.ProcessName}{(a.IsPlaying ? " (playing)" : "")}");
 
+    BrowserSound();
+
     var appAudio = new Cinema.Shared.Audio.AudioOptions(Cinema.Shared.Audio.AudioCaptureMode.Application, probePid, 1f, false, false, null, 1f, false);
     Write(new StartCapture(3, primary.Id, new CaptureOptions(false, null, 30, appAudio)));
     var toneLevel = Levels(3, 1500, l => l.Source);
@@ -698,6 +700,45 @@ unsafe
     return failures.Count == 0 ? 0 : 1;
 
     // ---- helpers ----
+    // A128: a browser (Edge, with a throwaway profile) is listed before it plays anything, and choosing it then also
+    // captures sound that starts later, from the helper process the browser starts for it.
+    void BrowserSound()
+    {
+        var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe");
+        if (!File.Exists(edge)) { Console.WriteLine("SKIP browser sound: Edge is not installed"); return; }
+        var dir = Directory.CreateTempSubdirectory("cinema-probe-edge");
+        var page = Path.Combine(dir.FullName, "tone.html");
+        File.WriteAllText(page, "<title>probe</title><script>setTimeout(()=>{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=0.1;o.frequency.value=440;o.connect(g).connect(a.destination);o.start();},7000)</script>");
+        var start = new ProcessStartInfo(edge) { UseShellExecute = false };
+        foreach (var arg in new[] { "--user-data-dir=" + Path.Combine(dir.FullName, "profile"), "--no-first-run", "--no-default-browser-check", "--disable-sync", "--autoplay-policy=no-user-gesture-required",
+            "--disable-features=msEdgeStartupBoost", "--window-size=400,300", "--window-position=20,520", "--app=" + new Uri(page).AbsoluteUri })
+            start.ArgumentList.Add(arg);
+        using var browser = Process.Start(start)!;
+        try
+        {
+            Thread.Sleep(3000);
+            Write(new ListAudioSources());
+            var before = (ReadUntil(m => m is AudioSourceList, 8000) as AudioSourceList)?.Apps.Where(a => a.ProcessId == browser.Id).ToList();
+            Check(before is [{ ProcessName: "msedge", IsPlaying: false }], $"an open browser is listed before it plays anything ({before?.Count} entry)");
+            Write(new StartCapture(30, primary.Id, new CaptureOptions(false, null, 30, new Cinema.Shared.Audio.AudioOptions(Cinema.Shared.Audio.AudioCaptureMode.Application, browser.Id, 1f, false, false, null, 1f, false))));
+            var quiet = Levels(30, 1500, l => l.Source);
+            Thread.Sleep(5000);
+            Levels(30, 1500, l => l.Mix); // drain levels measured before the tone
+            var heard = Levels(30, 1500, l => l.Source);
+            Check(quiet.PeakDb < -60 && Math.Abs(heard.PeakDb - -20f) < 4, $"sound a browser starts later is captured (before {quiet.PeakDb:0.0}, after {heard.PeakDb:0.0} dBFS, expected about -20)");
+            Write(new ListAudioSources());
+            var after = (ReadUntil(m => m is AudioSourceList, 8000) as AudioSourceList)?.Apps.Where(a => a.ProcessId == browser.Id).ToList();
+            Check(after is [{ IsPlaying: true }], "the browser shows as playing, under its main process");
+            Write(new StopCapture());
+            ReadUntil(m => m is CaptureStopped { SessionId: 30 }, 5000);
+        }
+        finally
+        {
+            try { browser.Kill(entireProcessTree: true); browser.WaitForExit(5000); } catch { }
+            try { dir.Delete(true); } catch { }
+        }
+    }
+
     // A122 (the A118 bug): Sound only with "Host from this PC". The same controllers the plugin uses, with the
     // companion's real messages: start audio, press Go live, hosting starts by itself, the broadcast goes live and
     // stays live for a guest on the public address, and hosting stops by itself when the audio ends.
