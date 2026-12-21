@@ -223,6 +223,10 @@ unsafe
     Check(monitors.Count > 0, "at least one monitor enumerated");
     Check(list.Sources.All(s => IpcValidator.IsSourceId(s.Id)), "all source ids valid");
 
+    // A123: Windows sends frames only when the screen changes, so the probe keeps a small window moving instead of
+    // relying on what happens to be on the desktop. It sits inside every crop the checks use.
+    Check(MotionWindow.Show(), "the probe's moving window is on screen");
+
     // ---- Monitor capture ----
     var primary = monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
     Write(new StartCapture(1, primary.Id, new CaptureOptions(false, null, 30)));
@@ -231,7 +235,7 @@ unsafe
     if (surface is not null)
     {
         var (frames, fps, nonBlack) = Consume(surface, TimeSpan.FromSeconds(3), saveAs: Path.Combine(outDir, "cinema-probe-monitor.bmp"));
-        Check(frames > 10, $"received {frames} frames in 3 s ({fps:0.0} FPS, cap 30)");
+        Check(frames > 45, $"received {frames} frames in 3 s ({fps:0.0} FPS, cap 30)");
         Check(fps <= 33, "FPS cap respected");
         Check(nonBlack, "frame content is not blank");
 
@@ -255,7 +259,7 @@ unsafe
         if (cropped is not null)
         {
             var (f2, _, _) = Consume(cropped, TimeSpan.FromSeconds(1), null);
-            Check(f2 > 0, $"cropped frames flow ({f2})");
+            Check(f2 > 10, $"cropped frames flow ({f2} in 1 s)");
         }
         // A region entirely outside the source must deliver nothing (not silently fall back to the full source).
         Write(new UpdateCaptureOptions(new CaptureOptions(false, new CaptureRegion(60000, 60000, 640, 360), 30)));
@@ -662,6 +666,8 @@ unsafe
         ReadUntil(m => m is CaptureStopped { SessionId: 9 }, 3000);
     }
 
+    MotionWindow.Close();
+
     // ---- Shutdown releases the process ----
     Console.WriteLine($"  Shutdown sent at {DateTime.UtcNow:HH:mm:ss.fff}");
     Write(new Shutdown());
@@ -921,6 +927,70 @@ unsafe
         f.Write((ushort)0x4D42); f.Write(54 + bgra.Length); f.Write(0); f.Write(54);
         f.Write(40); f.Write(w); f.Write(-h); f.Write((ushort)1); f.Write((ushort)32); f.Write(0); f.Write(bgra.Length); f.Write(2835); f.Write(2835); f.Write(0); f.Write(0);
         f.Write(bgra);
+    }
+}
+
+/// <summary>
+/// A123: a small always-on-top window with a bar that slides across it about 60 times a second, so a monitor capture
+/// always has new frames. Two mid greys and a slow, steady movement: nothing flashes. Right of <see cref="FlashWindow"/>.
+/// </summary>
+internal static unsafe class MotionWindow
+{
+    private const int X = 260, Y = 120, W = 300, H = 200, Bar = 40;
+    private static HWND hwnd;
+    private static volatile bool closing;
+    private static readonly ManualResetEventSlim Ready = new();
+
+    public static bool Show()
+    {
+        new Thread(Run) { IsBackground = true, Name = "probe moving window" }.Start();
+        return Ready.Wait(3000) && hwnd != HWND.NULL;
+    }
+
+    public static void Close() => closing = true;
+
+    [UnmanagedCallersOnly]
+    private static LRESULT WndProc(HWND h, uint msg, WPARAM w, LPARAM l) => Win32.DefWindowProcW(h, msg, w, l);
+
+    private static void Run()
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
+            Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // physical pixels
+        fixed (char* name = "CinemaProbeMotion")
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &WndProc,
+                hInstance = Win32.GetModuleHandleW(null),
+                lpszClassName = name,
+                hbrBackground = (HBRUSH)Win32.GetStockObject(Win32.GRAY_BRUSH),
+            };
+            Win32.RegisterClassExW(&wc);
+            hwnd = Win32.CreateWindowExW((uint)(WS.WS_EX_TOPMOST | WS.WS_EX_TOOLWINDOW | WS.WS_EX_NOACTIVATE), name, name,
+                WS.WS_POPUP | (uint)WS.WS_VISIBLE, X, Y, W, H, HWND.NULL, HMENU.NULL, wc.hInstance, null);
+        }
+        Ready.Set();
+        if (hwnd == HWND.NULL) return;
+        var back = Win32.CreateSolidBrush(Win32.RGB(100, 100, 100));
+        var bar = Win32.CreateSolidBrush(Win32.RGB(150, 150, 150));
+        var x = 0;
+        while (!closing)
+        {
+            MSG msg;
+            while (Win32.PeekMessageW(&msg, HWND.NULL, 0, 0, PM.PM_REMOVE)) { Win32.TranslateMessage(&msg); Win32.DispatchMessageW(&msg); }
+            x = (x + 2) % (W - Bar);
+            var dc = Win32.GetDC(hwnd);
+            RECT left = new() { left = 0, top = 0, right = x, bottom = H }, mid = new() { left = x, top = 0, right = x + Bar, bottom = H },
+                right = new() { left = x + Bar, top = 0, right = W, bottom = H };
+            Win32.FillRect(dc, &left, back); Win32.FillRect(dc, &mid, bar); Win32.FillRect(dc, &right, back);
+            Win32.ReleaseDC(hwnd, dc);
+            Win32.GdiFlush();
+            Thread.Sleep(15);
+        }
+        Win32.DestroyWindow(hwnd);
+        Win32.DeleteObject((HGDIOBJ)back);
+        Win32.DeleteObject((HGDIOBJ)bar);
     }
 }
 

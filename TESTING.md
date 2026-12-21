@@ -33,9 +33,9 @@ server's `livekit-keys.yaml` and add a fifth argument, the public address
 watches through an invite code for the public one, the way a guest joins.
 
 **Run the probe with the game closed** (it shows a test window and Paint, plays a tone and opens the
-microphone, and it competes with the game for the GPU) and **with something moving on the main
-monitor** (Windows sends no new monitor frames while nothing changes, so the monitor checks fail with
-"received 1 frames in 3 s"). Latency figures from runs alongside the game are noisy (AUDIT A50).
+microphone, and it competes with the game for the GPU). Windows sends no new monitor frames while nothing
+changes, so the probe shows its own small moving window in the main monitor's top-left corner (A123);
+leave it uncovered. Latency figures from runs alongside the game are noisy (AUDIT A50).
 
 **Outage test (by hand, M2):** run the probe with a long watch (`… ws://127.0.0.1:7880 45`); once it
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
