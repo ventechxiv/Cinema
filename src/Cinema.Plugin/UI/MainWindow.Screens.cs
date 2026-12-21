@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
         Card("screensAbout", () =>
         {
             ImGui.TextColored(Theme.Warn, "Experimental");
-            ImGui.TextWrapped("Only you can see these screens; nothing is changed in your house or sent to anyone.");
+            ImGui.TextWrapped("Only you can see these screens; nothing is changed in your house. Where they are is sent to no one, unless you share a screen code yourself.");
             ImGui.TextWrapped("Screens show what you capture or watch. With nothing playing they are hidden, except while this tab is open, when they show as dark panels so you can arrange them.");
         });
 

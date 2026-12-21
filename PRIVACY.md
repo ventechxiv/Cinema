@@ -2,9 +2,10 @@
 
 Privacy is a requirement, not an option.
 
-## Phase 1 behaviour
+## Capturing your screen
 
-- **Nothing leaves your PC.** The capture is shown only to you as a preview.
+- **Starting a capture sends nothing.** Only you see it, as a preview, until you go live (a separate step
+  with its own confirmation, see "Streaming" below).
 - Capture never starts when the game or plugin starts. It starts only after you pick a source and
   tick the confirmation — every time.
 - While capturing, an indicator is always visible (it has no close button) and Windows shows its
@@ -17,29 +18,30 @@ Privacy is a requirement, not an option.
 - KittyCast warns that whole-monitor capture can show private messages, notifications and passwords,
   and lists applications first because single-app capture is safer.
 
-## Phase 2 behaviour (audio)
+## Sound and microphone
 
 - Audio is captured only together with a capture you started, and the start dialog says what
   sound will be captured ("everything your PC plays except FFXIV", "audio from <app>", or none).
-- **Nothing leaves your PC** in this phase either: audio is mixed and shown as level meters only.
-  Nothing is recorded or saved.
+- **While you are live, the sound you chose is sent to everyone in the room.** While you are not live it stays
+  on your PC and is only shown as level meters. KittyCast never records or saves it.
 - **Microphone:** off by default. It needs its own tick in the start dialog (separate from the
-  capture consent), or its own confirmation if you turn it on during a capture. Its on state is
+  capture consent), or its own confirmation if you turn it on during a capture. **While you are live, it is sent to everyone in the
+  room; when you are not live, it stays on your PC.** Its on state is
   never saved: it is off again after every stop. While it is on, the capture indicator shows
   **MIC ON**. Every stop path (Stop, `/cinema stop`, Ctrl+Shift+F12, source closed, unload) closes
   the microphone before the stop is reported.
 - "Everything except FFXIV" excludes the game and KittyCast itself, so viewers will not hear your game
   or an echo of the stream.
 
-## Phase 3 behaviour (world screens)
+## World screens
 
 - Screens exist only in your own game client: nothing is written to housing data, the game
   server, or any other player. Other players see nothing.
 - Screen positions are saved in KittyCast's plugin config, keyed by zone or by world/ward/plot/room.
-- Screens show video only while you are capturing (with the usual consent and indicator); they
-  never start a capture by themselves.
+- Where your screens are leaves your PC only if you copy a screen code and give it to someone.
+- Screens show what you are capturing or watching; they never start a capture or join a room by themselves.
 
-## Phase 4 behaviour (streaming, test builds)
+## Streaming (test builds)
 
 - Nothing is streamed unless you press **Go live** while capturing and tick a separate confirmation
   that names the room, the server, the picture, the sound and — if on — the microphone. "LIVE" is
@@ -48,7 +50,16 @@ Privacy is a requirement, not an option.
   Ctrl+Shift+F12, the source closing, the game or plugin closing).
 - While you edit the capture region, viewers keep the region you last applied; the uncropped source
   is never broadcast.
-- There is no built-in server. You enter your own server's address; KittyCast connects to nothing else.
+- KittyCast has no server of its own and collects nothing. It connects to:
+  - the server you broadcast through: this PC (**Host from this PC**) or your own server's address;
+  - the server in an invite or room code that you join, and, for rooms saved from a room code, that host
+    again to ask whether the room is live;
+  - with **Host from this PC**: GitHub (to download the two server programs), your router (to open the ports)
+    and Let's Encrypt (for the certificate of your public IP address, which is then listed in public
+    certificate logs);
+  - public "STUN" servers run by Twilio and Google: LiveKit tells everyone who joins or broadcasts in a room to
+    ask them for their own internet address, which connecting may need. They can see your IP address, not the
+    room, the picture or the sound.
 - Others in the room see the display name you set (default "KittyCast user") and a random id made for
   this install. Your character name, world and account are never sent.
 - Right-click **Invite to KittyCast** (A97): by default the guest appears in the room as "Guest", and
@@ -57,7 +68,8 @@ Privacy is a requirement, not an option.
   pass. It then reaches the host's server when the guest joins, and everyone in the room sees it in
   the viewer list. The world name is only used for the `/tell` line on the host's clipboard and is
   never sent.
-- Watching only receives: nothing from your PC is sent to the room.
+- Watching only receives: no picture or sound from your PC is sent to the room. The room sees your name (above)
+  and the host's server sees your IP address.
 - Keys of your own server that you enter in Settings are stored **encrypted** in KittyCast's settings
   file with Windows' data protection (DPAPI) for your Windows account (A98): another Windows account or
   PC can't read them, and KittyCast then treats them as not set. They are in plain text only in memory
@@ -72,7 +84,8 @@ Privacy is a requirement, not an option.
   connects you to the server named in it, whose operator (the host) sees your IP address; only join
   invites from people you trust. Hosting at home means guests connect to your home IP address.
 - Media goes through the server (SFU), so other participants don't get your IP address from KittyCast;
-  the server operator does. Cinema does not record; viewers could still record their own screen.
+  the server operator does. If you host, you are that operator: guests connect to your address, and you can
+  see theirs. Cinema does not record; viewers could still record their own screen.
 
 ## Radio: audio-only broadcasts (A108–A112)
 
@@ -117,6 +130,7 @@ Privacy is a requirement, not an option.
 
 ## Later phases (commitments)
 
-- Viewers never see your IP address: media goes through the SFU.
+- Today, if you host from your PC (or a server at home), your room codes and invites contain your home IP
+  address. A server somewhere else would avoid that; there isn't one yet.
 - Broadcasts are not recorded or retained by default.
 - Only the data needed for rooms is stored (installation id, display name you choose, room settings).

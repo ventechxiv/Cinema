@@ -9,6 +9,8 @@ namespace Cinema.Plugin.UI;
 internal sealed partial class MainWindow
 {
     private const string MicConsentPopup = "Turn on the microphone?###CinemaMicConsent";
+    /// <summary>A119: what happens to the microphone, the same words in every dialog that asks for it.</summary>
+    private const string MicGoesWhere = "While you're live, your microphone is sent to everyone in the room. When you're not live, it stays on this PC.";
     private const float MeterFloorDb = -60f;
 
     /// <summary>Microphone wanted for the next capture. Session-only (never saved), reset after each start.</summary>
@@ -220,7 +222,8 @@ internal sealed partial class MainWindow
         if (!BeginDialog(MicConsentPopup, 420)) return;
         ImGui.TextWrapped($"KittyCast will capture your microphone: {MicName()}.");
         ImGui.Spacing();
-        ImGui.TextWrapped("In this build it stays on your PC (you see its level meter only). It turns off when the capture stops.");
+        ImGui.TextWrapped(MicGoesWhere + " It turns off when the capture stops.");
+        if (live.IsLive) ImGui.TextColored(Theme.Warn, "You are live now: the room hears you as soon as you turn it on.");
         ImGui.Spacing();
         ImGui.Checkbox("Turn on my microphone", ref micConsentChecked);
         ImGui.Spacing();
@@ -254,6 +257,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.Checkbox($"Also capture my microphone ({MicName()})", ref micConsentChecked);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Separate permission. Leave unticked to start without the microphone.");
+        ImGui.TextWrapped(MicGoesWhere);
         return true;
     }
 }

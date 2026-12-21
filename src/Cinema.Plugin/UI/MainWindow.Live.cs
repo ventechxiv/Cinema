@@ -440,7 +440,7 @@ internal sealed partial class MainWindow
         }
         if (watchMessage is null && live.WatchStatus is { State: LiveState.Failed or LiveState.Off, Detail: { } why }) ImGui.TextColored(Theme.Muted, MainWindow.SafeLabel(why));
         ImGui.Spacing();
-        ImGui.TextWrapped("Joining sends nothing from your PC: watching only receives. Others in the room see "
+        ImGui.TextWrapped("Joining sends no picture or sound from your PC: watching only receives. The host's server sees your IP address, and others in the room see "
             + (invited ? "the name in the invite" : $"your display name (\"{DisplayName}\", set in Settings)") + ", never your character name.");
     }
 

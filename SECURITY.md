@@ -1,6 +1,6 @@
 # Security
 
-## Threat model (Phase 1)
+## Threat model (plugin and companion on one PC)
 
 | Asset / boundary | Control |
 |---|---|

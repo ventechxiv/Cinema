@@ -287,6 +287,7 @@ internal sealed partial class MainWindow
         {
             ImGui.Spacing();
             ImGui.Checkbox($"Also record my microphone ({MicName()})", ref radioMicConsentChecked);
+            ImGui.TextWrapped(MicGoesWhere);
         }
         ImGui.Spacing();
         ImGui.Checkbox("I understand, start recording this sound", ref radioConsentChecked);
@@ -318,6 +319,7 @@ internal sealed partial class MainWindow
         }
         if (!BeginDialog(RadioMicPopup, 400)) return;
         ImGui.TextWrapped($"Your microphone ({MicName()}) will be recorded{(live.IsLive && live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? " and broadcast at once" : "")}.");
+        ImGui.TextWrapped(MicGoesWhere + " It turns off when the audio stops.");
         ImGui.Checkbox("Turn on my microphone", ref radioMicConsentChecked);
         if (!radioMicConsentChecked) ImGui.BeginDisabled();
         if (Theme.Button("Turn on", new Vector2(120, 0)))
