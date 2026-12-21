@@ -80,7 +80,8 @@ unsafe
     var psi = Cinema.Plugin.Companion.CompanionLaunch.Build(Path.GetDirectoryName(companionDll)!, xlRuntime, pipeName, token, Environment.ProcessId);
     psi.RedirectStandardOutput = false;
     using var proc = Process.Start(psi)!;
-    proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.WriteLine("  [companion] " + e.Data); };
+    var companionLines = new System.Collections.Concurrent.ConcurrentQueue<string>(); // A114: some checks read the companion's log
+    proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) { Console.WriteLine("  [companion] " + e.Data); companionLines.Enqueue(e.Data); } };
     proc.BeginErrorReadLine();
 
     var sw = Stopwatch.StartNew();
@@ -452,6 +453,21 @@ unsafe
         Check(liveStatus?.ViewerNames?.Contains(viewerName) == true, $"broadcast lists who is watching ({string.Join(", ", liveStatus?.ViewerNames ?? [])})");
         var watchNames = ReadUntil(m => m is WatchStatus { ViewerNames.Count: > 0 }, 4000) as WatchStatus;
         Check(watchNames?.ViewerNames?.Contains(viewerName) == true, $"the viewer sees who is in the room ({string.Join(", ", watchNames?.ViewerNames ?? [])})");
+
+        // A114: a video broadcast's sound: the encoder targets the 128 kbps cap and DTX is not negotiated
+        // (the server adds usedtx=1 to the Opus settings when it is on). From the companion's 5-second audio line.
+        {
+            string? audioLine = null;
+            var lineUntil = Environment.TickCount64 + 12_000;
+            while (audioLine is null && Environment.TickCount64 < lineUntil)
+            {
+                ReadUntil(_ => false, 500);
+                audioLine = companionLines.LastOrDefault(l => l.Contains("Live 2 audio:") && !l.Contains("encoder target 0 kbps"));
+            }
+            var cap = Cinema.Shared.Audio.BroadcastAudio.VideoBitrateKbps;
+            Check(audioLine is not null && audioLine.Contains($"encoder target {cap} kbps") && audioLine.Contains("audio/opus") && !audioLine.Contains("usedtx=1"),
+                $"video broadcast sound is capped at {cap} kbps with DTX off ({audioLine?[(audioLine.IndexOf("audio:") + 7)..] ?? "no audio line"})");
+        }
 
         // A103: /cinema/status on the companion's join port: live with the viewer count while broadcasting.
         var statusPassword = Cinema.Shared.Live.RoomCode.NewPassword();

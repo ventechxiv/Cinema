@@ -6,6 +6,8 @@
   and KittyCast) or one application, optionally your microphone (its own confirmation every time), a
   quality (Standard 128, High 192 or Studio 256 kbps; listeners hear it in mono for now), and go live in your room. Music is sent
   untouched; only the microphone can have background noise reduced (A108, A110).
+- Screen-share broadcasts send their sound at up to 128 kbps with silence suppression off, so quiet
+  passages and fade-outs come through cleanly (A114).
 - **Talk-over:** while you speak, the music goes down by 6–18 dB and comes back smoothly (A109).
 - Listeners see "Listening: <room>" in the Watch view and the corner screen, with the audio rate and
   how much was lost on the way (A108).

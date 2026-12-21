@@ -123,7 +123,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             {
                 audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
-                // A108: audio-only (Radio) uses its preset with DTX and RED off; video broadcasts keep LiveKit's defaults.
+                // A108: audio-only (Radio) uses its preset with DTX and RED off. A114: video broadcasts send their sound
+                // at up to 128 kbps with DTX off (quiet passages are no longer thinned out); RED stays at LiveKit's default.
                 var options = AudioOnly
                     ? new TrackPublishOptions
                     {
@@ -132,7 +133,12 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                         Dtx = RadioAudio.Dtx,
                         Red = RadioAudio.Red,
                     }
-                    : new TrackPublishOptions { Source = TrackSource.SourceScreenshareAudio };
+                    : new TrackPublishOptions
+                    {
+                        Source = TrackSource.SourceScreenshareAudio,
+                        AudioEncoding = new LiveKit.Rtc.AudioEncodingOptions { MaxBitrate = (uint)BroadcastAudio.VideoBitrateKbps * 1000 },
+                        Dtx = BroadcastAudio.VideoDtx,
+                    };
                 await room.LocalParticipant!.PublishTrackAsync(audioTrack, options, stop.Token);
                 audioWorker = Task.Run(AudioLoopAsync);
             }
@@ -570,11 +576,13 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         {
             var stats = await track.GetStatsAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), stop.Token);
             string? codec = null;
+            uint targetKbps = 0;
             foreach (var s in stats)
             {
                 if (s.StatsCase == LiveKit.Proto.RtcStats.StatsOneofCase.Codec)
                     codec = $"{s.Codec.Codec_.MimeType} {s.Codec.Codec_.ClockRate} Hz, {s.Codec.Codec_.Channels} ch, \"{s.Codec.Codec_.SdpFmtpLine}\"";
                 if (s.StatsCase != LiveKit.Proto.RtcStats.StatsOneofCase.OutboundRtp) continue;
+                targetKbps = (uint)(s.OutboundRtp.Outbound.TargetBitrate / 1000);
                 var bytes = s.OutboundRtp.Sent.BytesSent;
                 var now = Stopwatch.GetTimestamp();
                 if (lastAudioStatsTicks > 0 && bytes >= lastAudioBytes)
@@ -585,7 +593,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 lastAudioBytes = bytes;
                 lastAudioStatsTicks = now;
             }
-            if (AudioOnly) Log.Info($"Live {start.LiveId} audio: {audioKbps} kbps sent; {codec ?? "codec not reported"}; {TakeAudioQueueStats()}");
+            // A114: for both kinds, so the cap and DTX (usedtx=1 in the negotiated settings means on) show in the log.
+            Log.Info($"Live {start.LiveId} audio: {audioKbps} kbps sent (with any redundant copies), encoder target {targetKbps} kbps; "
+                + $"{codec ?? "codec not reported"}{(AudioOnly ? "; " + TakeAudioQueueStats() : "")}");
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log.Warn($"Live {start.LiveId}: audio stats unavailable ({ex.Message})"); }

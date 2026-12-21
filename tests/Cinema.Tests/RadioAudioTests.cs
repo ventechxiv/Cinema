@@ -182,4 +182,11 @@ public class RadioAudioTests
         Assert.Null(Cinema.Shared.Live.LiveText.Listening(radio with { Broadcaster = null }, "lounge"));
         Assert.Equal("Audio 129 kbps · clean", Cinema.Shared.Live.LiveText.AudioHealth(129, 0));
     }
+
+    [Fact]
+    public void Video_broadcasts_send_sound_at_up_to_128_kbps_with_dtx_off()
+    {
+        Assert.Equal(128, BroadcastAudio.VideoBitrateKbps);
+        Assert.False(BroadcastAudio.VideoDtx);
+    }
 }

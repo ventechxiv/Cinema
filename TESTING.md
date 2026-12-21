@@ -41,6 +41,22 @@ monitor** (Windows sends no new monitor frames while nothing changes, so the mon
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-20, later (unreleased, AUDIT A113–A114)
+
+- Unit: 429/429.
+- **Radio-only probe in single-peer-connection mode** (`CINEMA_PROBE_RADIO`, `CINEMA_PROBE_RADIO_SPC=1`;
+  the server log confirms the mode): tone −15.05 for −15.05 sent, spread 0.00 dB; noise −25.58 for
+  −24.77, spread 0.04 dB; bursts after silences −15.0/−15.0/−100; **left-only tone still mono**
+  (L −21.1, R −21.1); sender fmtp still without `stereo=1`. Not kept (A113).
+- **Probe** (three runs; server on this PC, game closed). Third run: 103 PASS, 1 FAIL (the known mono
+  result). New A114 check: video broadcast sound "encoder target 128 kbps", fmtp without `usedtx=1`;
+  257–258 kbps on the wire, about twice the target, most likely RED's redundant copies (LiveKit's
+  default for video broadcasts) plus packet overhead. Runs one and two also failed one check each that passed in the
+  others: the second broadcast's last watched frame was black once (54 frames arrived), and one
+  second of the noise test came in 1.7 dB low once, matching ~60 ms of concealed audio. Neither
+  touches what A114 changed; both passed on the third run.
+- Hosting probe not rerun: nothing in hosting changed since this morning's 22/22.
+
 ### Last results — 2026-12-20 (unreleased, AUDIT A93–A112; Radio Part 1)
 
 - Unit: 428/428.
@@ -412,7 +428,7 @@ Results (user, 2026-12-07, one PC, local dev server):
    22 ms per frame). Pass.
 9. Log: no encoder errors; the only software line is item 8's. Pass.
 
-## In-game checklist (Radio Part 1, AUDIT A108–A112) — pending
+## In-game checklist (Radio Part 1, AUDIT A108–A114) — pending
 
 1. Home has no "Coming later: Radio" line; a **Radio** tab sits between Screens and Community, with
    Listen, Broadcast sound only and Station (placeholder) sections.
@@ -435,10 +451,13 @@ Results (user, 2026-12-07, one PC, local dev server):
    only?". Cancel leaves the running one alone.
 10. **Music A/B:** play the same 30 s of a stereo track (one with clear left/right placement) on the
     host directly, then as a listener at Standard, High and Studio. Note any difference in
-    clarity, pumping or dropouts, and whether left/right placement survives (the probe says it
-    arrives mono; see the stereo note in AUDIT A108).
+    clarity, pumping or dropouts. Left/right placement is expected to be lost: listeners get mono
+    (AUDIT A113), and the Radio tab now says "mono".
 11. Linux (Wine): Start audio fails with "Broadcasting does not work under Wine/Proton (Linux): you
     can watch and listen to broadcasts, but not broadcast."; listening works.
 12. Desktop audio while listening to another room: the listener's sound is not sent back (the log
     says "Desktop audio excludes the game … which include this companion").
+13. **Video broadcast sound (A114):** screen-share with music playing for a minute while a second PC
+    watches; the sound is clean, including quiet passages and fade-outs (no thinning or dropouts in
+    the quiet parts). The host's companion log shows "Live N audio: … encoder target 128 kbps".
 

@@ -93,3 +93,10 @@ public sealed record RadioPreferences(
     bool TalkOver,
     float TalkOverDepthDb,
     bool MicNoiseSuppression);
+
+/// <summary>A114: sound settings for video broadcasts (screen sharing): a fixed 128 kbps cap and DTX off.</summary>
+public static class BroadcastAudio
+{
+    public const int VideoBitrateKbps = 128;
+    public const bool VideoDtx = false;
+}
