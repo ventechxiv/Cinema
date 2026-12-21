@@ -10,6 +10,19 @@ using static TerraFX.Interop.DirectX.DirectX;
 using Win32 = TerraFX.Interop.Windows.Windows;
 
 // Usage: Cinema.CaptureProbe <path to Cinema.Capture.dll> [output dir for a sample frame]
+// Radio only (A113): CINEMA_PROBE_RADIO=<ws url> runs just the Radio sound analysis (keys from CINEMA_PROBE_KEYS);
+// CINEMA_PROBE_RADIO_SPC=1 publishes in single-peer-connection mode.
+if (Environment.GetEnvironmentVariable("CINEMA_PROBE_RADIO") is { Length: > 0 } radioUrl)
+{
+    var line = File.ReadLines(Environment.GetEnvironmentVariable("CINEMA_PROBE_KEYS")!).First(l => l.Contains(':'));
+    var radioFailures = 0;
+    RadioAnalysis.Run(radioUrl, line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim(),
+        (ok, what) => { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) radioFailures++; },
+        singlePeerConnection: Environment.GetEnvironmentVariable("CINEMA_PROBE_RADIO_SPC") == "1");
+    Console.WriteLine(radioFailures == 0 ? "ALL RADIO CHECKS PASSED" : $"{radioFailures} RADIO CHECK(S) FAILED");
+    return radioFailures == 0 ? 0 : 1;
+}
+
 // Join test (A79): CINEMA_PROBE_JOIN_CONFIG=<Cinema.json> joins the saved watch invite with a 45 s limit and reports.
 if (Environment.GetEnvironmentVariable("CINEMA_PROBE_JOIN_CONFIG") is { Length: > 0 } joinConfig)
 {
@@ -856,7 +869,7 @@ static class RadioAnalysis
     // ---- Radio Part 1 (A108): is music sent through LiveKit untouched? ----
     // A publisher and a listener in this process, on the real server. Known signals go in as 48 kHz stereo
     // with the Radio publish settings (max bitrate, DTX off, RED off); the listener measures what arrives.
-    public static void Run(string url, string apiKey, string apiSecret, Action<bool, string> check)
+    public static void Run(string url, string apiKey, string apiSecret, Action<bool, string> check, bool singlePeerConnection = false)
     {
         const string radioRoom = "probe-radio";
         const int rate = 48000, chans = 2, frameSamples = 480; // 10 ms frames
@@ -870,7 +883,8 @@ static class RadioAnalysis
         {
             using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
             {
-                dj.ConnectAsync(url, pubTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = false }, cts.Token).GetAwaiter().GetResult();
+                dj.ConnectAsync(url, pubTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = false, SinglePeerConnection = singlePeerConnection }, cts.Token).GetAwaiter().GetResult();
+                Console.WriteLine($"  publisher connected ({(singlePeerConnection ? "single peer connection" : "normal mode")})");
                 ear.ConnectAsync(url, subTok, new LiveKit.Rtc.RoomOptions { AutoSubscribe = true }, cts.Token).GetAwaiter().GetResult();
             }
             var source = new LiveKit.Rtc.AudioSource(rate, chans, 200);

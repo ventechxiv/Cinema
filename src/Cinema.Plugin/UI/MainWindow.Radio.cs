@@ -160,7 +160,7 @@ internal sealed partial class MainWindow
                 if (ImGui.Selectable(RadioAudio.Label(q), q == config.RadioQuality)) { config.RadioQuality = q; save(); }
             ImGui.EndCombo();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stereo, 48 kHz. Takes effect the next time you go live.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("48 kHz. Listeners hear it in mono for now (A113). Takes effect the next time you go live.");
         var upload = (float)config.RadioUploadMbps;
         ImGui.SetNextItemWidth(120);
         if (ImGui.InputFloat("Upload speed (Mbps)##radio", ref upload, 0, 0, "%.1f")) config.RadioUploadMbps = Math.Clamp(upload, 0, 100_000);
@@ -293,7 +293,7 @@ internal sealed partial class MainWindow
         ImGui.TextWrapped($"Everyone who joins room \"{SafeLabel(config.LiveRoom)}\" on {host} will hear:");
         ImGui.Spacing();
         ImGui.BulletText("Sound: " + SafeLabel(RadioAudio.Describe(options, controller.AudioApps)));
-        ImGui.TextColored(Theme.Muted, $"    stereo, {RadioAudio.Label(config.RadioQuality)}");
+        ImGui.TextColored(Theme.Muted, $"    mono, {RadioAudio.Label(config.RadioQuality)}");
         if (audioOnly.MicLive) ImGui.TextColored(Theme.Live, "    including your MICROPHONE");
         ImGui.BulletText("Picture: none");
         ImGui.Spacing();

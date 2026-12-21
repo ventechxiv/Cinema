@@ -155,6 +155,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 | Talk-over ducking, 6–18 dB, smooth (A109) | Tested (unit). In game: pending |
 | "Listening: <room>" in the Watch view and corner screen; audio kbps and concealed % in stats; capacity hint from upload speed (A108) | Tested (unit, probe). In game: pending |
 | No broadcasting under Wine/Proton, audio only included (A112) | Built. On Linux: pending |
+| Stereo for audio-only broadcasts: needs LiveKit's SDK to send `TF_STEREO` when publishing; SinglePeerConnection alone does not do it (A113) | Blocked on the SDK; mono for now |
 | Radio Parts 2–6 | Not started (wait for Part 1's in-game check) |
 ## Phase 8 — Community and quality of life · *In development (Community tab Part 1 built 2026-12-20)*
 

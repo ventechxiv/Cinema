@@ -9,10 +9,11 @@ public enum RadioQuality
 }
 
 /// <summary>
-/// A108: settings for Radio's audio-only broadcasts. Music is sent as 48 kHz stereo Opus at a fixed maximum
+/// A108: settings for Radio's audio-only broadcasts. Music is captured as 48 kHz stereo and sent as Opus at a fixed maximum
 /// bitrate, with DTX (silence suppression) and RED (redundant copies) off: DTX can clip quiet passages and
 /// RED doubles the upload. Echo cancellation, noise suppression and gain control are not applied to the
 /// music (LiveKit's AudioSource has no such options; the probe checks that nothing is applied).
+/// A113: listeners get mono: LiveKit's SDK does not ask the server for stereo when publishing.
 /// </summary>
 public static class RadioAudio
 {
