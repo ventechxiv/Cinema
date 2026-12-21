@@ -165,6 +165,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 | Community tab with My rooms: up to 20 saved room codes, host's name, Rejoin / Notify / Forget, "Remove this room" when a code stopped working (A101, A102) | Tested (unit). In game: pending |
 | Live-now dots: background polling once a minute while logged in, backoff to 15 min, "too old" hosts skipped (A104) | Tested (unit). In game: pending |
 | "Went live" notifications with a Watch button, once per room per 30 min, held during combat and duties (A105) | Tested (unit). In game: pending |
+| Header-card pictures: one "ready" picture per cat (A117) | Built. In game: pending |
 ## Phase 9 — Optimisation and reliability · *Not started*
 
 Carried over: D3D debug-layer run with 50 zone changes and screens placed (Phase 3); uncapped frame-time measurements (Phases 1–3).

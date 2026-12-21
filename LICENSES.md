@@ -5,6 +5,11 @@
 **MIT** — see [LICENSE](LICENSE). Copyright (c) 2026 ventechxiv. No code from GPL/AGPL projects is
 included (that is what keeps MIT possible; see docs/RESEARCH.md).
 
+## Artwork
+
+The cat pictures in `art/mascots/` are original artwork made for KittyCast, under the same MIT licence as
+the code. The plugin ships PNG copies; the SVG originals stay in this repository.
+
 ## Dependencies in use (Phases 1–4)
 
 | Component | Version | Licence | Used by | How |

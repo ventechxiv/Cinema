@@ -17,6 +17,10 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
   </ItemGroup>
   <ItemGroup>
+    <!-- A117: the header cards' pictures (the SVG originals are not shipped). -->
+    <EmbeddedResource Include="..\..\art\mascots\*-ready.png" LogicalName="Cinema.Mascots.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Cinema.Shared\Cinema.Shared.csproj" />
   </ItemGroup>
 
