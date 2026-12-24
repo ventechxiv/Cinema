@@ -24,6 +24,20 @@ public class AppNamesTests
     }
 
     [Fact]
+    public void Music_players_are_known_and_listed_with_the_browsers()
+    {
+        Assert.Contains("Spotify", AppNames.MusicPlayerProcesses);
+        Assert.True(AppNames.IsMusicPlayer("spotify"));
+        Assert.False(AppNames.IsMusicPlayer("Discord"));
+        Assert.False(AppNames.IsMusicPlayer(null));
+        Assert.Equal("Windows Media Player", AppNames.Label("wmplayer"));
+        Assert.DoesNotContain(AppNames.MusicPlayerProcesses, AppNames.IsBrowser);
+        AudioAppInfo App(string name, bool playing) => new(name.Length, name, playing, false);
+        var ordered = AppNames.Order([App("Discord", false), App("Spotify", false), App("msedge", false), App("steam", true)]);
+        Assert.Equal(["steam", "msedge", "Spotify", "Discord"], ordered.Select(a => a.ProcessName));
+    }
+
+    [Fact]
     public void Descriptions_and_problems_use_the_usual_name()
     {
         List<AudioAppInfo> apps = [new(7, "msedge", false, false)];

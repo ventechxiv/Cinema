@@ -236,7 +236,7 @@ public class AudioResolverTests
         var o = AudioResolver.Resolve(Prefs(AudioChoice.Application, "vlc"), Monitor, Apps, out var problem);
         Assert.Equal(AudioCaptureMode.Off, o.Mode); // never silently widened to desktop audio
         Assert.Equal(0, o.ProcessId);
-        Assert.Contains("vlc", problem);
+        Assert.Contains("VLC", problem);
         Assert.Null(IpcValidator.ValidateAudio(o));
 
         AudioResolver.Resolve(Prefs(AudioChoice.Application, null), Monitor, Apps, out problem);
@@ -260,7 +260,7 @@ public class AudioResolverTests
     {
         Assert.Contains("except FFXIV", AudioResolver.Describe(new AudioOptions(AudioCaptureMode.Desktop, 0, 1, false, false, null, 1, false), Monitor, Apps));
         Assert.Contains("msedge", AudioResolver.Describe(new AudioOptions(AudioCaptureMode.CapturedWindow, 0, 1, false, false, null, 1, false), Browser, Apps));
-        Assert.Contains("spotify", AudioResolver.Describe(new AudioOptions(AudioCaptureMode.Application, 11, 1, false, false, null, 1, false), Monitor, Apps));
+        Assert.Contains("Spotify", AudioResolver.Describe(new AudioOptions(AudioCaptureMode.Application, 11, 1, false, false, null, 1, false), Monitor, Apps));
         Assert.Equal("no audio", AudioResolver.Describe(null, Monitor, Apps));
     }
 }

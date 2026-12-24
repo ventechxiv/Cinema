@@ -4,7 +4,7 @@ using NAudio.CoreAudioApi;
 
 namespace Cinema.Capture;
 
-/// <summary>Lists applications with audio sessions (on every active output device), open web browsers and recording devices.</summary>
+/// <summary>Lists applications with audio sessions (on every active output device), open web browsers and music players, and recording devices.</summary>
 internal static class AudioEnumerator
 {
     public static (List<AudioAppInfo> Apps, List<AudioDeviceInfo> Mics) Enumerate(int gameProcessId)
@@ -44,16 +44,18 @@ internal static class AudioEnumerator
             }
         }
 
-        // A128: a browser has no audio session until something plays, so open ones are listed anyway.
-        foreach (var name in AppNames.BrowserProcesses)
+        // A128, A132: browsers and music players have no audio session until something plays, so open ones are listed anyway.
+        foreach (var name in AppNames.BrowserProcesses.Concat(AppNames.MusicPlayerProcesses))
         {
+            var browser = AppNames.IsBrowser(name);
             foreach (var p in Process.GetProcessesByName(name))
             {
                 using (p)
                 {
                     try
                     {
-                        if (p.MainWindowHandle == 0) continue; // helpers, and browsers kept running in the background
+                        // Helpers, and browsers kept running in the background. A music player may sit by the clock without a window.
+                        if (browser && p.MainWindowHandle == 0) continue;
                         var main = ParentProcessId.MainProcessOf(p.Id);
                         apps.TryAdd(main, new AudioAppInfo(main, Trim(p.ProcessName), false, false));
                     }

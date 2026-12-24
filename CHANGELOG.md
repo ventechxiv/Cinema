@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Less stutter in Sound only:** on a busy PC, KittyCast could drop bits of the music before sending them. It now
+  keeps more sound ready and gets its turn sooner. Listeners hear the music a fraction of a second later (A131).
+- **Music players are always in the application list:** Spotify, Apple Music, iTunes, TIDAL, VLC, foobar2000 and other
+  common players can now be picked while they're open, even before you press play (A132).
+- **Hosting from your PC and your IP address:** KittyCast now tells you plainly that people you give a room code or
+  invite can find your home IP address. It says so once before you first host, and under the copy buttons (A130).
+- **Your room code in group chat:** if your own code appears in FC, linkshell, party or alliance chat, a small
+  notice reminds you once what that means, with a **New room code** button. Nothing is blocked (A130).
+- The privacy notes have a table of whose IP address is visible to whom, and how to stay safer (A130).
+
 ## 0.1.0.19 — testing build (2026-12-20)
 
 - **New look:** a soft night-purple theme with pink, lavender and mint, rounder corners, bigger buttons

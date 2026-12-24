@@ -41,6 +41,18 @@ leave it uncovered. Latency figures from runs alongside the game are noisy (AUDI
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
+### Last results — 2026-12-21, after A128–A132 (A130–A132 unreleased)
+
+- Unit: 513/513.
+- **Hosting probe** (own server stopped): 31/31; ports closed and no server program left afterwards.
+- **Main probe** (server from `Start-CinemaServer.ps1`), first run: 116 PASS, 2 FAIL: the known mono check
+  (A113), and "every screen change reached the viewer" 5/10. Second: Windows Firewall was asking about the
+  companion (first run from a new folder) and dimmed the whole screen, so the test's grey 200 was
+  captured as 111 and never counted as "light". **Second run**, with a copy of the probe expecting the dimmed
+  shades: 10/10, median 120 ms, max 136 ms; 117 PASS, 1 FAIL (mono). Not repeated on an undimmed screen.
+- First runs of the `BrowserSound` (A128) and `MediaButtons` (A129) checks: all passed.
+- Before running the probe from a new folder, answer the firewall question first, or this check fails.
+
 ### Last results — 2026-12-20, no outside address lookups (unreleased, AUDIT A126)
 
 - Unit: 448/448.
@@ -634,6 +646,31 @@ the Radio Part 1 checklist below.
 15. **A128:** with a browser open and nothing playing, Share → Sound only → One application lists it by name.
     Pick it, start the audio, then play a YouTube video: the meter moves and a listener hears it. Pause, wait a
     minute and play again: still heard.
+
+### Music players in the application list (A132), in game (pending)
+
+1. Open Spotify and don't play anything. Share → Sound only → One application lists it by name. Pick it, start the audio,
+   then press play: the meter moves and a listener hears it. The same with Spotify closed to the icon by the clock.
+
+### Sound only on a busy PC (A131), in game (pending)
+
+1. Go live with **Sound only** while the game and your usual programs run. A listener hears no stutter for at least
+   ten minutes, also while you change zones.
+2. In `/xllog`, the "Live … audio" lines say "0 frames dropped" nearly every time.
+3. Task Manager → Details: Cinema.Capture.exe is "Above normal" while live and "Normal" after you stop.
+4. Screen + sound: the sound still matches the picture.
+
+### Home IP address notices (A130), in game (pending)
+
+1. **First time:** with Host from this PC on, press **Go live…**. "Your home IP address" opens first. Cancel: nothing
+   starts, and it asks again next time. **I understand**: the normal Go live question follows, and the notice never
+   comes back, also after a restart. Settings → Host from this PC → Test hosting now asks the same way if you
+   haven't answered yet.
+2. **Under the buttons:** one grey line under Copy room code and Copy invite (Share), and under Copy code (Home)
+   while you're live. With "Broadcast through this PC" off, the lines are gone.
+3. **Own code in chat:** paste your room code in a party or linkshell with someone you trust. A small notice appears
+   once; posting the same code again shows nothing. **New room code** makes a new one, and the old one stops working.
+   In a /tell there is no notice. During combat or a duty it waits until you're done.
 
 ### Media player (A129), in game — the user reported "it all works" on 2026-12-20
 
