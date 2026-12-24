@@ -102,11 +102,13 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);
         windows.AddWindow(invitePrompt);
+        var homeCodeNotice = new HomeCodeNoticeWindow(main); // A130
+        windows.AddWindow(homeCodeNotice);
         // A85: "What's new" opens once after an update; /kittycast changelog shows every version.
         whatsNew = new WhatsNewWindow(config, Save);
         windows.AddWindow(whatsNew);
         whatsNew.ShowIfUpdated(typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0));
-        invites = new InviteService(contextMenu, chat, log, main, invitePrompt, config, condition);
+        invites = new InviteService(contextMenu, chat, log, main, invitePrompt, homeCodeNotice, config, Save, condition);
         poller = new Community.LiveNowPoller(m => log.Warning(m)); // A104
         main.Poller = poller;
         overlays.AddWindow(new CaptureIndicatorWindow(controller, audioOnly, live, config, StopCapture));

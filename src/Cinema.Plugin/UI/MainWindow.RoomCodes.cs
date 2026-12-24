@@ -175,7 +175,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.TextColored(Theme.Accent, "Room code (for everyone)");
         ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, "One code for the whole group: post it in FC chat or Discord. Everyone joins under the name from their own KittyCast Settings.");
+        ImGui.TextColored(Theme.Muted, "One code for the whole group. Everyone joins under the name from their own KittyCast Settings.");
         ImGui.PopTextWrapPos();
 
         if (!RoomCode.IsPassword(config.LiveRoomPassword))
@@ -197,13 +197,9 @@ internal sealed partial class MainWindow
         }
         if (code is null) ImGui.EndDisabled();
         ImGui.SameLine();
-        if (Theme.Button("New room code##roomCodeNew"))
-        {
-            config.LiveRoomPassword = RoomCode.NewPassword();
-            save();
-            roomCodeMessage = "New room code made: the old one no longer works. Copy and share the new one.";
-        }
+        if (Theme.Button("New room code##roomCodeNew")) NewRoomCode();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Makes a new code. People already watching stay; the old code can no longer be used to join.");
+        DrawHomeIpLine(); // A130
 
         // A82: with Host from this PC, joins reach this PC only while hosting runs (it starts on Go live);
         // before that, joiners get "could not reach the host's server".

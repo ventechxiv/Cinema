@@ -91,6 +91,35 @@ Privacy is a requirement, not an option.
   the server operator does. If you host, you are that operator: guests connect to your address, and you can
   see theirs. Cinema does not record; viewers could still record their own screen.
 
+## Whose IP address is visible (A130)
+
+KittyCast never shows anyone's IP address on screen. Someone with technical know-how can still look it up:
+
+| Situation | Whose IP address is visible |
+|---|---|
+| **You host from your PC** (Host from this PC, or a server at home) | Anyone with your room code or invite can find **your home IP address**: the code contains it, or a name that leads to it. They need it to connect. |
+| **Friends join your room** | They connect straight to your PC, so **you could find their IP addresses**. |
+| **You join someone's room** | The host could find **your IP address** in the same way. |
+| **People watching the same room** | They **don't** get each other's IP addresses from KittyCast: everything goes through the host. |
+| **Saved rooms** | For a room saved from a room code, KittyCast asks its host about once a minute, while you're logged in, whether it is live. The host's server sees **your IP address** each time, even if you never join. **Forget** stops it. |
+| **Public certificate log** | Hosting from your PC needs a security certificate for your IP address (or for your server's name). Certificates are listed in public logs and **the entry stays there**. It has no name, character or room of yours, except the server name you chose. |
+
+An IP address usually shows a rough area and your internet provider, not your name or street address. The main
+risk is someone flooding your connection to knock you offline.
+
+**Staying safer**
+
+- Give codes only to people you trust, and don't post them in public chats or Discord servers.
+- If a room code gets out, press **New room code**. The old one stops working, but people who saw it may still have
+  your IP address. Restarting your router sometimes gets you a new one, depending on your provider.
+- An invite can't be cancelled by itself: it works until it expires, so choose a short time.
+- To keep your home IP address out of codes, use a server that isn't at your home (see SELF_HOSTING.md). There is
+  no simple built-in way yet; it is on the roadmap.
+
+KittyCast tells you this too: once before you first host from your PC, under the copy buttons, and once per code
+when your own room code appears in FC, linkshell, party or alliance chat. For that last one it only looks at chat
+on your PC; nothing is sent. It keeps a short fingerprint of the codes it already mentioned, not the codes.
+
 ## Radio: audio-only broadcasts (A108–A112)
 
 - An audio-only session captures only what you pick under Share → Sound only: everything your PC plays except
@@ -146,6 +175,7 @@ Privacy is a requirement, not an option.
 ## Later phases (commitments)
 
 - Today, if you host from your PC (or a server at home), your room codes and invites contain your home IP
-  address. A server somewhere else would avoid that; there isn't one yet.
+  address. A server somewhere else avoids that, but you have to set it up yourself; a simple way is on
+  the roadmap (Phase 5).
 - Broadcasts are not recorded or retained by default.
 - Only the data needed for rooms is stored (installation id, display name you choose, room settings).

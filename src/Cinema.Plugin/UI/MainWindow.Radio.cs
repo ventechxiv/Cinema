@@ -248,9 +248,7 @@ internal sealed partial class MainWindow
         if (!canGo) ImGui.BeginDisabled();
         if (Theme.MainButton("●  Go live (audio)…"))
         {
-            goLiveChecked = false;
-            goLiveAudioOnly = true;
-            openGoLive = true;
+            AskGoLive(audioOnlyBroadcast: true);
         }
         if (!canGo) ImGui.EndDisabled();
         if (!audioOnly.IsActive) ImGui.TextColored(Theme.Muted, "Start the audio first; going live shares it. It uses the same server and room as Screen + sound.");

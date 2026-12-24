@@ -68,6 +68,7 @@ internal sealed partial class MainWindow
         DrawConsentModal();
         DrawRadioConsentModal(); // A110
         DrawSwitchModal();       // A111
+        DrawHomeIpModal();       // A130: before Go live, which it can lead to
         DrawGoLiveModal();
     }
 

@@ -55,6 +55,31 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 5. In KittyCast → Settings → Advanced → Your own server: **Use this PC's KittyCast server** (your game connects to
    `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
 
+## Whose IP address is visible (A130)
+
+| Where the server runs | What people with your code can find | What you, the host, can find |
+|---|---|---|
+| **Your PC or home** (Host from this PC, or `tools/hosting`) | **Your home IP address**: the code contains it, or a name that leads to it | Your guests' IP addresses |
+| **A rented server** | The rented server's IP address, not your home one | Your guests' IP addresses, in the server's logs or connections |
+
+- **Guests** don't get each other's IP addresses from KittyCast: everything goes through the server.
+- **Saved rooms** ask the server about once a minute whether the room is live, so it sees the IP address of everyone
+  who saved your room code, even when they don't join. **Forget** on their side stops it.
+- **The certificate** is listed in public logs and the entry stays there: your IP address with Host from this PC,
+  your server's name with `tools/hosting` or a rented server. A name looked up later leads to its current address.
+
+**Staying safer**
+
+- Give codes only to people you trust; don't post them in public chats or Discord servers.
+- If a room code gets out, press **New room code**. People who saw the old one may still have your IP address.
+  Restarting your router sometimes gets you a new one, depending on your provider.
+- Give invites a short time: they work until they expire.
+- To keep your home IP address out of codes, run the server somewhere else, such as a rented server. KittyCast
+  can use one, but you set it up yourself; a simpler way is planned (ROADMAP, Phase 5).
+
+An IP address usually shows a rough area and an internet provider, not a name. The main risk is someone flooding
+the connection.
+
 ## Stop guests asking Twilio and Google for their address (A126)
 
 Unless told otherwise, LiveKit tells everyone who joins to ask Twilio's and Google's servers for their own
@@ -80,8 +105,8 @@ internet address, so those companies see your guests' IP addresses. A server wit
 
 ## Room codes (A81)
 
-A room code is one reusable code for a whole group: post it in FC chat or Discord and everyone
-joins under the display name from their own KittyCast Settings. The host's KittyCast answers the joins:
+A room code is one reusable code for a whole group. Share it only with people you trust (see "Whose IP address
+is visible" above). Everyone joins under the display name from their own KittyCast Settings. The host's KittyCast answers the joins:
 Caddy passes `https://<server>/cinema/join` to KittyCast's companion on `127.0.0.1:7884`, which checks
 the room's password and hands out a watch-only pass (a fresh identity for every joiner).
 

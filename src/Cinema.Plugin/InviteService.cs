@@ -27,14 +27,20 @@ internal sealed class InviteService : IDisposable
     private readonly MainWindow main;
     private readonly InvitePromptWindow prompt;
     private readonly Configuration config;
+    private readonly HomeCodeNoticeWindow homeCodeNotice;
+    private readonly Action save;
     private string? pendingClipboard;
+    private string? postedHomeCode; // A130: own room code seen in a group channel, waiting to be mentioned
     private readonly ICondition condition;
     private readonly ChatOfferGate<Action> offers = new(); // A100
 
-    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt, Configuration config,
+    public InviteService(IContextMenu contextMenu, IChatGui chat, IPluginLog log, MainWindow main, InvitePromptWindow prompt,
+        HomeCodeNoticeWindow homeCodeNotice, Configuration config, Action save,
         ICondition condition)
     {
         this.config = config;
+        this.save = save;
+        this.homeCodeNotice = homeCodeNotice;
         this.condition = condition;
         prompt.Dismissed = who => offers.Dismissed(who, DateTime.UtcNow);
         this.contextMenu = contextMenu;
@@ -50,9 +56,21 @@ internal sealed class InviteService : IDisposable
     public void Draw()
     {
         if (offers.HasHeld && offers.TakeWhenFree(PlayState.Busy(condition)) is { } held) held(); // A100
+        MentionHomeCode(); // A130
         if (pendingClipboard is null) return;
         Dalamud.Bindings.ImGui.ImGui.SetClipboardText(pendingClipboard);
         pendingClipboard = null;
+    }
+
+    /// <summary>A130: once per code, and only once the player is out of combat or the duty.</summary>
+    private void MentionHomeCode()
+    {
+        if (postedHomeCode is not { } code || PlayState.Busy(condition)) return;
+        postedHomeCode = null;
+        // Replaced meanwhile: the posted code no longer lets anyone in.
+        if (!main.IsOwnHomeCode(code) || !HomeIpNotice.MarkShown(config.HomeCodesMentioned, code)) return;
+        save();
+        homeCodeNotice.Show();
     }
 
     private void OnMenuOpened(IMenuOpenedArgs args)
@@ -102,6 +120,10 @@ internal sealed class InviteService : IDisposable
     private void OnChatMessage(IChatMessage message)
     {
         var fromTell = message.LogKind == XivChatType.TellIncoming;
+        // A130: before the switches below, which are about other people's codes. Never in tells.
+        if (!fromTell && RoomChannels.Contains(message.LogKind)
+            && RoomCode.Find(message.Message.TextValue) is { } posted && main.IsOwnHomeCode(posted)
+            && !HomeIpNotice.WasShown(config.HomeCodesMentioned, posted)) postedHomeCode = posted;
         // A100: each kind of chat can be turned off in Settings.
         if (fromTell ? !config.OfferCodesFromTells : !config.OfferCodesFromGroups) return;
         var text = message.Message.TextValue;

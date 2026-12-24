@@ -229,9 +229,7 @@ internal sealed partial class MainWindow
         if (!canGo) ImGui.BeginDisabled();
         if (Theme.MainButton("●  Go live…"))
         {
-            goLiveChecked = false;
-            goLiveAudioOnly = false;
-            openGoLive = true;
+            AskGoLive(audioOnlyBroadcast: false);
         }
         if (!canGo) ImGui.EndDisabled();
         if (AutoRun.IsWaiting)
@@ -329,6 +327,7 @@ internal sealed partial class MainWindow
             }
         }
         if (!ok) ImGui.EndDisabled();
+        DrawHomeIpLine(); // A130
         if (inviteMessage is not null) ImGui.TextColored(inviteMessageIsError ? Theme.Warn : Theme.Good, inviteMessage);
         ImGui.TextColored(Theme.Warn, "Anyone with the code can watch this room until it expires: one code per person, sent privately.");
         ImGui.TextColored(Theme.Muted, "Two people using the same code push each other out of the room.");

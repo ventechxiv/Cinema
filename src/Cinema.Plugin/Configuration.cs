@@ -154,6 +154,10 @@ public sealed class Configuration : IPluginConfiguration
     public string LiveEasyHostUrl { get; set; } = "";
     /// <summary>A81: the room code's password (32 hex). Empty = no room code yet; "New room code" replaces it.</summary>
     public string LiveRoomPassword { get; set; } = "";
+    /// <summary>A130: the player read, once, that hosting from this PC shows their home IP address to the people they invite.</summary>
+    public bool HomeIpUnderstood { get; set; }
+    /// <summary>A130: fingerprints of own room codes whose "posted in chat" notice was shown (newest 10).</summary>
+    public List<string> HomeCodesMentioned { get; set; } = [];
     /// <summary>A85: the last version whose What's new notes were shown on this install.</summary>
     public string LastSeenChangelog { get; set; } = "";
     /// <summary>A97: right-click invites name the guest by the player's first name (sent to the server). Off = "Guest".</summary>

@@ -132,7 +132,7 @@ internal sealed partial class MainWindow
         // Step 1: download and check the two server programs (about 38 MB), make the keys.
         if (state != HostState.Preparing && status?.Prepared != true)
         {
-            if (Theme.MainButton("1. Set up hosting##hostPrepare")) hosting.Prepare();
+            if (Theme.MainButton("1. Set up hosting##hostPrepare")) HomeIpFirst.Before(hosting.Prepare); // A130
             ImGui.TextColored(Theme.Muted, $"Downloads two free server programs (about {HostPlan.Programs.Sum(p => p.ApproxBytes) / 1_000_000} MB) and checks them.");
             return;
         }
@@ -164,9 +164,9 @@ internal sealed partial class MainWindow
         }
         else if (state is HostState.Ready or HostState.Failed)
         {
-            if (Theme.SmallButton("Test hosting now##hostTest")) hosting.Start();
+            if (Theme.SmallButton("Test hosting now##hostTest")) HomeIpFirst.Before(hosting.Start);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Going live uses it, and stopping the broadcast stops it.");
-            if (state == HostState.Failed) { ImGui.SameLine(); if (Theme.SmallButton("Set up again##hostRePrepare")) hosting.Prepare(); }
+            if (state == HostState.Failed) { ImGui.SameLine(); if (Theme.SmallButton("Set up again##hostRePrepare")) HomeIpFirst.Before(hosting.Prepare); }
         }
     }
 }
