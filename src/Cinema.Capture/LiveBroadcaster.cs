@@ -37,15 +37,12 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly Channel<PendingFrame> frames = Channel.CreateBounded<PendingFrame>(
         new BoundedChannelOptions(GpuScaler.RingSize - 1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
-    private readonly Channel<float[]> audioFrames = Channel.CreateBounded<float[]>(
-        new BoundedChannelOptions(AudioQueueFrames) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     // Audio waits in two queues before the network: this one and LiveKit's AudioSource. Each only drops
     // when full, so a hiccup that fills them leaves that delay in place for good (A63: ~1 s of sound lag).
-    // Both are kept small: 60 ms here, 100 ms in LiveKit.
-    private const int AudioQueueFrames = 6;
-    private const int AudioSourceQueueMs = 100;
-    private long audioDropped;
-    private long audioQueuedSum, audioQueuedSamples, audioQueuedMax;
+    // With a picture both are small (60 ms + 100 ms); sound only has room to ride out a busy PC (A131).
+    private readonly AudioSendLimits audioLimits;
+    private readonly AudioSendBuffer audioFrames;
+    private BroadcastPriority? priority;
     private readonly object stateGate = new();
 
     private GpuScaler? scaler;           // used under d3d.Gate
@@ -88,6 +85,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         this.start = start;
         this.report = report;
         region = start.Region;
+        audioLimits = AudioSendLimits.For(AudioOnly);
+        audioFrames = new AudioSendBuffer(audioLimits.QueueFrames);
     }
 
     public int LiveId => start.LiveId;
@@ -121,7 +120,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
 
             if (start.Audio)
             {
-                audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, AudioSourceQueueMs);
+                audio = new AudioSource(AudioLimits.SampleRate, AudioLimits.Channels, audioLimits.SourceQueueMs);
                 audioTrack = audio.CreateTrack(AudioTrackName);
                 // A108: audio-only (Radio) uses its preset with DTX off, and RED unless the player saves upload (A121). A114: video broadcasts send their sound
                 // at up to 96 kbps with DTX off (quiet passages are no longer thinned out) and RED on (covers single lost packets).
@@ -141,7 +140,8 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                         Red = BroadcastAudio.VideoRed,
                     };
                 await room.LocalParticipant!.PublishTrackAsync(audioTrack, options, stop.Token);
-                audioWorker = Task.Run(AudioLoopAsync);
+                if (AudioOnly) priority = new BroadcastPriority();
+                audioWorker = Task.Factory.StartNew(AudioLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
             if (!AudioOnly) videoWorker = Task.Run(VideoLoopAsync); // A110: no picture, no scaler, no encoder
             statusWorker = Task.Run(StatusLoopAsync);
@@ -245,12 +245,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     public void OnAudio(float[] mix)
     {
         if (audio is null || state != LiveState.Live) return;
-        var queued = audioFrames.Reader.Count;
-        if (queued >= AudioQueueFrames) Interlocked.Increment(ref audioDropped); // DropOldest discards one
-        Interlocked.Add(ref audioQueuedSum, queued);
-        Interlocked.Increment(ref audioQueuedSamples);
-        InterlockedMax(ref audioQueuedMax, queued);
-        audioFrames.Writer.TryWrite((float[])mix.Clone());
+        audioFrames.Add(mix);
     }
 
     private async Task VideoLoopAsync()
@@ -463,44 +458,37 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     /// <summary>Audio waiting before LiveKit over the last interval (each queued frame is 10 ms), then resets.</summary>
     private string TakeAudioQueueStats()
     {
-        var samples = Interlocked.Exchange(ref audioQueuedSamples, 0);
-        var sum = Interlocked.Exchange(ref audioQueuedSum, 0);
-        var max = Interlocked.Exchange(ref audioQueuedMax, 0);
-        var dropped = Interlocked.Exchange(ref audioDropped, 0);
-        var avgMs = samples > 0 ? sum * 10.0 / samples : 0;
-        return $"audio queued {avgMs:0} ms avg, {max * 10} ms max (limit {AudioQueueFrames * 10} ms + {AudioSourceQueueMs} ms in LiveKit), {dropped} frames dropped";
+        var (average, max, dropped) = audioFrames.TakeStats();
+        return $"audio queued {average * 10:0} ms avg, {max * 10} ms max (limit {audioLimits.QueueFrames * 10} ms), "
+            + $"{(audio?.QueuedDuration ?? 0) * 1000:0} ms in LiveKit now (limit {audioLimits.SourceQueueMs} ms), {dropped} frames dropped";
     }
 
-    private static void InterlockedMax(ref long target, long value)
-    {
-        var current = Interlocked.Read(ref target);
-        while (value > current)
-        {
-            var seen = Interlocked.CompareExchange(ref target, value, current);
-            if (seen == current) return;
-            current = seen;
-        }
-    }
-
-    private async Task AudioLoopAsync()
+    /// <summary>
+    /// Hands the sound to LiveKit on a thread of its own (A131): on the shared thread pool it waited behind
+    /// everything else on a busy PC, and a third of the music could be dropped.
+    /// </summary>
+    private void AudioLoop()
     {
         try
         {
-            await foreach (var mix in audioFrames.Reader.ReadAllAsync(stop.Token))
-            {
-                var samplesPerChannel = mix.Length / AudioLimits.Channels;
-                var frame = LkAudioFrame.Create(AudioLimits.SampleRate, AudioLimits.Channels, samplesPerChannel);
-                var dest = frame.DataMutable;
-                for (var i = 0; i < mix.Length; i++)
-                    dest[i] = (short)Math.Clamp(MathF.Round(mix[i] * 32767f), short.MinValue, short.MaxValue);
-                await audio!.CaptureFrameAsync(frame, stop.Token);
-            }
+            Thread.CurrentThread.Priority = ThreadPriority.AboveNormal; // LongRunning: not a pool thread
+            if (audioLimits.LeadMs > 0) Send(new float[AudioLimits.SampleRate / 1000 * audioLimits.LeadMs * AudioLimits.Channels]);
+            while (!stop.IsCancellationRequested) Send(audioFrames.Take(AudioSendLimits.MaxBatchFrames, stop.Token));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             Log.Error($"Live {start.LiveId}: audio publishing failed", ex);
             SetState(LiveState.Failed, "Audio publishing failed: " + ex.Message);
+        }
+
+        void Send(float[] mix)
+        {
+            var frame = LkAudioFrame.Create(AudioLimits.SampleRate, AudioLimits.Channels, mix.Length / AudioLimits.Channels);
+            var dest = frame.DataMutable;
+            for (var i = 0; i < mix.Length; i++)
+                dest[i] = (short)Math.Clamp(MathF.Round(mix[i] * 32767f), short.MinValue, short.MaxValue);
+            audio!.CaptureFrameAsync(frame, stop.Token).GetAwaiter().GetResult(); // waits while LiveKit's buffer is full
         }
     }
 
@@ -667,7 +655,6 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         await stop.CancelAsync();
         frames.Writer.TryComplete();
-        audioFrames.Writer.TryComplete();
         foreach (var worker in new[] { videoWorker, audioWorker, statusWorker })
         {
             if (worker is null) continue;
@@ -682,6 +669,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         await ReleaseVideoAsync();
         audioTrack?.Dispose();
         audio?.Dispose();
+        priority?.Dispose();
         room.Dispose();
         lock (d3d.Gate) scaler?.Dispose();
         scaler = null;
