@@ -41,7 +41,7 @@ leave it uncovered. Latency figures from runs alongside the game are noisy (AUDI
 prints "watching announced", stop the server, wait 10 s, start it again. Expect the log to show "the
 server has our … track again after reconnecting", the viewer receiving again, and every check passing.
 
-### Last results — 2026-12-21, after A128–A132 (A130–A132 unreleased)
+### Last results — 2026-12-21, after A128–A132 (A130–A132, released in 0.1.0.20)
 
 - Unit: 513/513.
 - **Hosting probe** (own server stopped): 31/31; ports closed and no server program left afterwards.
@@ -529,7 +529,7 @@ description and lease). **2nd PC** = needs a second PC or a friend running Kitty
 the Radio Part 1 checklist below.
 
 **A. Your PC: start-up and settings**
-1. A99: the companion's log line says "Cinema.Capture 0.1.0.19 starting." and matches the plugin version.
+1. A99: the companion's log line says "Cinema.Capture 0.1.0.20 starting." and matches the plugin version.
 2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
    `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
 3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server

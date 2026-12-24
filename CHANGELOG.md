@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.20 — testing build (2026-12-24)
 
 - **Less stutter in Sound only:** on a busy PC, KittyCast could drop bits of the music before sending them. It now
   keeps more sound ready and gets its turn sooner. Listeners hear the music a fraction of a second later (A131).
