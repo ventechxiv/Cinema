@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.22 — testing build (2026-12-30)
 
 - **Stop really means stopped:** KittyCast now says "Stopping…" until the capture has actually ended, instead of
   "Stopped" right away. If it gets stuck, KittyCast shuts its capture helper down after 15 seconds (A134).
