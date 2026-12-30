@@ -141,8 +141,17 @@ internal sealed partial class MainWindow
         // Step 2: one Windows permission prompt for the firewall.
         if (status?.FirewallReady != true)
         {
+            var waiting = status?.Detail == FirewallStep.Checking;
+            ImGui.BeginDisabled(waiting);
             if (Theme.MainButton("2. Allow through the Windows firewall##hostFirewall")) hosting.AllowFirewall();
-            ImGui.TextColored(Theme.Muted, "Windows asks for permission once. Click Yes.");
+            ImGui.EndDisabled();
+            ImGui.PushTextWrapPos(0);
+            // A133: this step used to fail without a word. (A Failed state already shows its detail above.)
+            if (state != HostState.Failed && FirewallStep.IsFirewallText(status?.Detail))
+                ImGui.TextColored(waiting ? Theme.Muted : Theme.Warn, SafeLabel(status!.Detail!));
+            else
+                ImGui.TextColored(Theme.Muted, "Windows asks for permission once. Click Yes.");
+            ImGui.PopTextWrapPos();
             return;
         }
 

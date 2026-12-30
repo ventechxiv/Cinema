@@ -23,7 +23,6 @@ namespace Cinema.Capture.Hosting;
 /// </summary>
 internal sealed class HostEngine : IAsyncDisposable
 {
-    private const string FirewallGroup = "Cinema host";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
 
     private readonly string baseDir;
@@ -234,7 +233,12 @@ internal sealed class HostEngine : IAsyncDisposable
         {
             if (!IsPrepared) return false;
             var marker = Path.Combine(baseDir, "firewall.txt");
-            return File.Exists(marker) && File.ReadAllText(marker).Trim() == FirewallFingerprint() && CountFirewallRules() == 3;
+            if (!File.Exists(marker) || File.ReadAllText(marker).Trim() != FirewallFingerprint()) return false;
+            // The marker is written only once the rules were there. A check that cannot run does not undo that (A133).
+            var count = CountFirewallRules();
+            if (count is null or FirewallStep.RuleCount) return true;
+            Log.Warn($"Hosting: {count} of {FirewallStep.RuleCount} firewall rules found; they must be added again.");
+            return false;
         }
         catch (Exception)
         {
@@ -244,56 +248,118 @@ internal sealed class HostEngine : IAsyncDisposable
 
     private string FirewallFingerprint() => string.Join("|", HostPlan.Programs.Select(ExePath));
 
-    private static int CountFirewallRules()
+    /// <summary>How many of our rules exist; null when Windows gave no answer.</summary>
+    private static int? CountFirewallRules()
     {
-        var psi = new ProcessStartInfo("powershell.exe",
-            $"-NoProfile -NonInteractive -Command \"@(Get-NetFirewallRule -Group '{FirewallGroup}' -ErrorAction SilentlyContinue).Count\"")
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var p = Process.Start(psi)!;
-        var text = p.StandardOutput.ReadToEnd();
-        p.WaitForExit(15000);
-        return int.TryParse(text.Trim(), out var n) ? n : 0;
+        var text = RunQuiet("powershell.exe",
+            $"-NoProfile -NonInteractive -Command \"@(Get-NetFirewallRule -Group '{FirewallStep.Group}' -ErrorAction SilentlyContinue).Count\"");
+        if (int.TryParse(text?.Trim(), out var n)) return n;
+        Log.Warn("Hosting: the firewall rules could not be counted.");
+        return null;
     }
 
-    /// <summary>Adds the three rules with one Windows permission prompt. False if the player said no.</summary>
+    /// <summary>A program's output, or null if it could not start or took over 20 seconds.</summary>
+    private static string? RunQuiet(string exe, string arguments)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, arguments)
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            })!;
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (output.Wait(TimeSpan.FromSeconds(20))) return output.Result;
+            p.Kill(); // our own check, stuck
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Hosting: {exe} could not run: {ex.Message}");
+            return null;
+        }
+    }
+
+    private int firewallBusy;
+
+    /// <summary>Adds the three rules with one Windows permission prompt. False if they were not added; the reason is shown and logged (A133).</summary>
     public async Task<bool> AllowFirewallAsync()
     {
         if (!IsPrepared) { Set(HostState.Failed, "Set up hosting first."); return false; }
-        string Rule(string name, string exe, string protocol, int port) =>
-            $"New-NetFirewallRule -Group '{FirewallGroup}' -DisplayName '{FirewallGroup}: {name}' -Direction Inbound "
-            + $"-Program '{exe.Replace("'", "''")}' -Protocol {protocol} -LocalPort {port} -Action Allow -Profile Any | Out-Null";
-        var script = string.Join("; ",
-            $"Get-NetFirewallRule -Group '{FirewallGroup}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
-            Rule("secure connections (Caddy)", ExePath(HostPlan.Caddy), "TCP", HostPlan.TlsPort),
-            Rule("media TCP (LiveKit)", ExePath(HostPlan.LiveKit), "TCP", HostPlan.MediaTcpPort),
-            Rule("media UDP (LiveKit)", ExePath(HostPlan.LiveKit), "UDP", HostPlan.MediaUdpPort));
-        var psi = new ProcessStartInfo("powershell.exe",
-            "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
+        if (Interlocked.Exchange(ref firewallBusy, 1) == 1) return false; // already asking
+        try
+        {
+            Set(state, FirewallStep.Checking, publicUrl);
+            var problem = await AddFirewallRulesAsync();
+            if (problem is not null)
+            {
+                firewallKnown = false;
+                Set(state, problem, publicUrl);
+                return false;
+            }
+            await File.WriteAllTextAsync(Path.Combine(baseDir, "firewall.txt"), FirewallFingerprint());
+            firewallKnown = true;
+            Log.Info("Hosting: firewall rules added.");
+            Set(state == HostState.Failed ? HostState.Ready : state, url: publicUrl);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Hosting: the firewall step failed", ex);
+            firewallKnown = false;
+            Set(state, FirewallStep.Prefix + "this step failed: " + ex.Message, publicUrl);
+            return false;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref firewallBusy, 0);
+        }
+    }
+
+    /// <summary>Null when the rules are there, otherwise what to tell the player.</summary>
+    private async Task<string?> AddFirewallRulesAsync()
+    {
+        // Plain text, not encoded or hidden inside the command: security programs distrust that (A133).
+        var script = FirewallStep.Script(ExePath(HostPlan.Caddy), ExePath(HostPlan.LiveKit));
+        var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -Command \"{script}\"")
         {
             UseShellExecute = true,
             Verb = "runas", // Windows' own permission prompt
             WindowStyle = ProcessWindowStyle.Hidden,
         };
+        string problem;
         try
         {
-            using var p = Process.Start(psi)!;
-            await p.WaitForExitAsync();
-            if (CountFirewallRules() != 3) { firewallKnown = false; Set(state, "The firewall rules were not added."); return false; }
-            await File.WriteAllTextAsync(Path.Combine(baseDir, "firewall.txt"), FirewallFingerprint());
-            firewallKnown = true;
-            Log.Info("Hosting: firewall rules added.");
-            Report();
-            return true;
+            using var p = Process.Start(psi)!; // returns once the prompt is answered
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            try
+            {
+                await p.WaitForExitAsync(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Log.Warn("Hosting: adding the firewall rules did not finish within a minute.");
+                return FirewallStep.TimedOut;
+            }
+            int? exit = null;
+            try { exit = p.ExitCode; } catch (Exception ex) { Log.Warn("Hosting: no result from the firewall commands: " + ex.Message); }
+            if (exit == 0) return null; // the script counted the rules itself
+            var running = FirewallStep.ServiceRunning(RunQuiet("sc.exe", "query mpssvc") ?? "");
+            Log.Warn($"Hosting: firewall rules not added (code {exit?.ToString() ?? "unknown"}, firewall service {running switch { true => "running", false => "off", _ => "unknown" }}).");
+            problem = FirewallStep.Describe(exit, running);
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
-            Set(state, "Windows did not get permission to add the firewall rules.");
-            return false;
+            Log.Warn("Hosting: Windows' firewall question was answered No.");
+            return FirewallStep.SaidNo;
         }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Warn($"Hosting: Windows would not start the firewall commands (code {ex.NativeErrorCode}: {ex.Message}).");
+            problem = FirewallStep.CouldNotStart(ex.NativeErrorCode);
+        }
+        return CountFirewallRules() == FirewallStep.RuleCount ? null : problem; // for example added by hand
     }
 
     // ---------------- Start / stop ----------------
