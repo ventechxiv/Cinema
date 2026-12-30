@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.21 — testing build (2026-12-30)
+
+- **Setting up hosting no longer gets stuck without a word:** if **Allow through the Windows firewall** doesn't work,
+  KittyCast now tells you why, and shows when it's still waiting for Windows (A133).
+- That step now runs in a plainer way that security programs are less likely to block (A133).
+
 ## 0.1.0.20 — testing build (2026-12-24)
 
 - **Less stutter in Sound only:** on a busy PC, KittyCast could drop bits of the music before sending them. It now
