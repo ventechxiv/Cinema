@@ -414,6 +414,7 @@ internal sealed class LiveViewer : IAsyncDisposable
             lock (d3d.Gate)
             {
                 if (Volatile.Read(ref disposed) != 0) return;
+                d3d.Step = "watching: uploading a picture";
                 if (surface is null || staged == 0 || surface.Width != width || surface.Height != height)
                 {
                     surface?.Dispose();
@@ -467,6 +468,7 @@ internal sealed class LiveViewer : IAsyncDisposable
     private unsafe bool TryPresentLocked()
     {
         if (!pending || surface is null || staged == 0 || Volatile.Read(ref disposed) != 0) return false;
+        d3d.Step = "watching: handing a picture to the game";
         if (!surface.TryBeginWrite()) return true; // timeout 0: never waits
         try
         {

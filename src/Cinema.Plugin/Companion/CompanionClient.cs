@@ -89,6 +89,16 @@ internal sealed class CompanionClient : IDisposable
         box?.Writer.TryWrite(message);
     }
 
+    /// <summary>A134: ends a companion that no longer answers. The connection then closes by itself (<see cref="Disconnected"/>).</summary>
+    public void Kill()
+    {
+        lock (gate)
+        {
+            try { if (process is { HasExited: false } p) p.Kill(entireProcessTree: true); }
+            catch (Exception ex) { log.Error(ex, "The capture companion could not be ended."); }
+        }
+    }
+
     private async Task RunAsync(long adapterLuid, Channel<IpcMessage> box, CancellationToken ct)
     {
         var pipeName = "Cinema_" + Guid.NewGuid().ToString("N");

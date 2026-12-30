@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Stop really means stopped:** KittyCast now says "Stopping…" until the capture has actually ended, instead of
+  "Stopped" right away. If it gets stuck, KittyCast shuts its capture helper down after 15 seconds (A134).
+- **Stop capture** no longer waits for the broadcast to finish leaving its room (A134).
+- **Watching a stream while you're live:** fixed a mistake in how the two pictures share the graphics card, which may be
+  what froze them for one player. If the picture ever freezes that way again, KittyCast says so in chat and lists what to do: press
+  Stop, use the emergency stop (Ctrl+Shift+F12), or turn KittyCast off and on in /xlplugins (A134).
+
 ## 0.1.0.21 — testing build (2026-12-30)
 
 - **Setting up hosting no longer gets stuck without a word:** if **Allow through the Windows firewall** doesn't work,

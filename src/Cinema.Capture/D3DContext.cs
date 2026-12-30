@@ -26,6 +26,46 @@ internal sealed unsafe class D3DContext : IDisposable
     /// <summary>Serializes use of the immediate context (it is not thread-safe).</summary>
     public object Gate { get; } = new();
 
+    // A134: capturing, broadcasting and watching all need the gate, so one graphics call that never returns freezes them all.
+    private volatile string step = "none";
+    private volatile bool stuck;
+    private readonly CancellationTokenSource watchStop = new();
+
+    /// <summary>What the holder of <see cref="Gate"/> is doing, for the log if it never finishes.</summary>
+    public string Step { set => step = value; }
+
+    /// <summary>True while a graphics call has held <see cref="Gate"/> for several seconds.</summary>
+    public bool IsStuck => stuck;
+
+    /// <summary>Checks every second that the gate still comes free; logs and reports once when it does not.</summary>
+    public void WatchGate(Action onStuck)
+    {
+        new Thread(() =>
+        {
+            while (!watchStop.IsCancellationRequested)
+            {
+                if (Monitor.TryEnter(Gate, TimeSpan.FromSeconds(4)))
+                {
+                    Monitor.Exit(Gate);
+                    if (stuck) Log.Warn("The graphics work goes on again.");
+                    stuck = false;
+                }
+                else if (!stuck)
+                {
+                    stuck = true;
+                    Log.Error($"The graphics work has been stuck for 4 s in: {step}. Pictures are frozen until capturing and watching are stopped.");
+                    onStuck();
+                }
+                watchStop.Token.WaitHandle.WaitOne(1000);
+            }
+        }) { IsBackground = true, Name = "Cinema graphics watch" }.Start();
+#if DEBUG
+        // Only in test builds: the probe makes the graphics work hang on purpose.
+        if (int.TryParse(Environment.GetEnvironmentVariable("CINEMA_TEST_STALL"), out var after))
+            new Thread(() => { Thread.Sleep(after * 1000); lock (Gate) { step = "test stall"; Thread.Sleep(Timeout.Infinite); } }) { IsBackground = true }.Start();
+#endif
+    }
+
     public D3DContext(long adapterLuid)
     {
         IDXGIAdapter1* adapter = FindAdapter(adapterLuid, out var name);
@@ -134,6 +174,7 @@ internal sealed unsafe class D3DContext : IDisposable
 
     public void Dispose()
     {
+        watchStop.Cancel();
         (WinRtDevice as IDisposable)?.Dispose();
         if (Context is not null) { Context->ClearState(); Context->Flush(); Context->Release(); Context = null; }
         if (Device is not null) { Device->Release(); Device = null; }

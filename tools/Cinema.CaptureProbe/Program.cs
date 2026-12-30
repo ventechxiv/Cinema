@@ -235,6 +235,23 @@ unsafe
         return failures.Count == 0 ? 0 : 1;
     }
 
+    // A134: broadcasting while watching, both pictures read as the game reads them. CINEMA_PROBE_BOTH=<seconds> runs only this
+    // (needs the server URL argument), so it can be pointed at any companion build.
+    var bothOnly = int.TryParse(Environment.GetEnvironmentVariable("CINEMA_PROBE_BOTH"), out var bothSeconds) ? Math.Clamp(bothSeconds, 5, 600) : 0;
+    if (bothOnly > 0 && args.Length > 2)
+    {
+        Write(new ListSources());
+        var screens = ((SourceList)ReadUntil(m => m is SourceList)!).Sources.Where(s => s.Kind == CaptureSourceKind.Monitor).ToList();
+        Check(MotionWindow.Show(), "the probe's moving window is on screen");
+        BroadcastAndWatch((screens.FirstOrDefault(m => m.IsPrimary) ?? screens[0]).Id, args[2], "devkey", "secret", bothOnly);
+        var leaving = Stopwatch.StartNew();
+        Write(new Shutdown());
+        if (!proc.WaitForExit(15000)) { Console.WriteLine("FAIL companion did not exit; ending it"); proc.Kill(); return 1; }
+        Check(leaving.ElapsedMilliseconds < 5000, $"companion exits on Shutdown ({leaving.ElapsedMilliseconds} ms)");
+        Console.WriteLine(failures.Count == 0 ? "ALL CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
+        return failures.Count == 0 ? 0 : 1;
+    }
+
     Write(new ListSources());
     var list = (SourceList)ReadUntil(m => m is SourceList)!;
     var monitors = list.Sources.Where(s => s.Kind == CaptureSourceKind.Monitor).ToList();
@@ -248,8 +265,20 @@ unsafe
     // relying on what happens to be on the desktop. It sits inside every crop the checks use.
     Check(MotionWindow.Show(), "the probe's moving window is on screen");
 
-    // ---- Monitor capture ----
     var primary = monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+    // First: later checks switch the companion to shared memory, which this one does not read.
+    if (args.Length > 2)
+    {
+        var (bothKey, bothSecret) = ("devkey", "secret");
+        if (Environment.GetEnvironmentVariable("CINEMA_PROBE_KEYS") is { Length: > 0 } bothKeys)
+        {
+            var line = File.ReadLines(bothKeys).First(l => l.Contains(':'));
+            (bothKey, bothSecret) = (line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim());
+        }
+        BroadcastAndWatch(primary.Id, args[2], bothKey, bothSecret, 15);
+    }
+
+    // ---- Monitor capture ----
     Write(new StartCapture(1, primary.Id, new CaptureOptions(false, null, 30)));
     var surface = ReadUntil(m => m is CaptureSurface or CaptureStopped) as CaptureSurface;
     Check(surface is not null, $"monitor capture announced a surface ({surface?.Width}×{surface?.Height})");
@@ -292,6 +321,8 @@ unsafe
     }
     Write(new StopCapture());
     Check(ReadUntil(m => m is CaptureStopped { Reason: StopReason.UserRequested }, 3000) is not null, "stop acknowledged");
+    Write(new StopCapture()); // A134: the plugin waits for an answer, so there must always be one
+    Check(ReadUntil(m => m is CaptureStopped { SessionId: null, Reason: StopReason.UserRequested }, 3000) is not null, "a stop with nothing running is answered too");
 
     // ---- Audio (Phase 2) ----
     // The probe plays a quiet 440 Hz tone itself (-20 dBFS), so "one application" = the probe's own process.
@@ -658,7 +689,7 @@ unsafe
             Check(ReadUntil(m => m is CaptureStopped { SessionId: 22 }, 6000) is not null, "audio only started during a screen capture stops it");
             Check(ReadUntil(m => m is AudioOnlyStarted { SessionId: 23 }, 5000) is not null, "the audio-only session runs after that");
             Write(new StopAudioOnly(21)); // late stop from an old session
-            Check(ReadUntil(m => m is AudioOnlyStopped, 1500) is null, "a stop for an old audio-only session is ignored");
+            Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: not 21 }, 1500) is null, "a stop for an old audio-only session does not end the running one");
             Write(new StopAudioOnly(23));
             Check(ReadUntil(m => m is AudioOnlyStopped { SessionId: 23, Reason: StopReason.UserRequested }, 5000) is not null, "audio-only stop acknowledged");
             Write(new StopWatch(3));
@@ -918,6 +949,104 @@ unsafe
         }
         return null;
     }
+    // A134: goes live, watches, and reads both shared pictures from one thread and one device, as the game does. Both must
+    // keep moving to the end, and stopping must be answered quickly.
+    void BroadcastAndWatch(string sourceId, string url, string key, string secret, int seconds)
+    {
+        const string bothRoom = "probe-both";
+        var at = DateTimeOffset.UtcNow;
+        Write(new StartCapture(90, sourceId, new CaptureOptions(false, null, 60)));
+        var mine = ReadUntil(m => m is CaptureSurface { SessionId: 90 }, 8000) as CaptureSurface;
+        Write(new StartLive(90, 90, url, Cinema.Shared.Live.DevToken.Mint(key, secret, bothRoom, "probe-both-a", "Probe A", true, false, at),
+            new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 60, 4000), null, false));
+        Check(ReadUntil(m => m is LiveStatus { LiveId: 90, State: Cinema.Shared.Live.LiveState.Live }, 20000) is not null, "both at once: live");
+        Write(new StartWatch(90, url, Cinema.Shared.Live.DevToken.Mint(key, secret, bothRoom, "probe-both-b", "Probe B", false, true, at), 1f, true));
+        var theirs = ReadUntil(m => m is WatchSurface { WatchId: 90 }, 15000) as WatchSurface;
+        Check(mine is not null && theirs is not null, "both at once: two pictures announced");
+        if (mine is not null && theirs is not null)
+        {
+            var frozen = (Mine: 0L, Theirs: 0L);
+            var counts = (Mine: 0L, Theirs: 0L);
+            var reader = new Thread(() =>
+            {
+                var a = OpenShared(mine.SharedTextureName, out var mutexA, out var copyA);
+                var b = OpenShared(theirs.SharedTextureName, out var mutexB, out var copyB);
+                var run = Stopwatch.StartNew();
+                long lastA = 0, lastB = 0;
+                while (run.Elapsed.TotalSeconds < seconds)
+                {
+                    if (((IDXGIKeyedMutex*)mutexA)->AcquireSync(1, 0).Value == 0)
+                    {
+                        ctx->CopyResource((ID3D11Resource*)copyA, (ID3D11Resource*)a);
+                        ((IDXGIKeyedMutex*)mutexA)->ReleaseSync(0);
+                        counts.Mine++; lastA = run.ElapsedMilliseconds;
+                    }
+                    if (((IDXGIKeyedMutex*)mutexB)->AcquireSync(1, 0).Value == 0)
+                    {
+                        ctx->CopyResource((ID3D11Resource*)copyB, (ID3D11Resource*)b);
+                        ((IDXGIKeyedMutex*)mutexB)->ReleaseSync(0);
+                        counts.Theirs++; lastB = run.ElapsedMilliseconds;
+                    }
+                    ctx->Flush();
+                    Thread.Sleep(1);
+                }
+                frozen = (run.ElapsedMilliseconds - lastA, run.ElapsedMilliseconds - lastB);
+                foreach (var p in new[] { copyA, mutexA, a, copyB, mutexB, b }) ((IUnknown*)p)->Release();
+            }) { IsBackground = true, Name = "probe game" };
+            reader.Start();
+            ReadUntil(_ => false, seconds * 1000 + 500); // the plugin keeps reading its pipe meanwhile
+            Check(reader.Join(5000), "both at once: the reader finished");
+            if (Environment.GetEnvironmentVariable("CINEMA_TEST_STALL") is not { Length: > 0 }) Check(frozen.Mine < 2000 && counts.Mine > 10 * seconds, $"both at once: own picture kept moving ({counts.Mine} in {seconds} s, last {frozen.Mine} ms before the end)");
+            if (Environment.GetEnvironmentVariable("CINEMA_TEST_STALL") is not { Length: > 0 }) Check(frozen.Theirs < 2000 && counts.Theirs > 5 * seconds, $"both at once: watched picture kept moving ({counts.Theirs} in {seconds} s, last {frozen.Theirs} ms before the end)");
+        }
+        // CINEMA_TEST_STALL (test builds of the companion only): its graphics work hangs on purpose; stopping must still end the capture.
+        if (Environment.GetEnvironmentVariable("CINEMA_TEST_STALL") is { Length: > 0 })
+        {
+            Check(ReadUntil(m => m is IpcError { Code: "graphicsStuck" }, 20000) is not null, "a hang is noticed and reported");
+            var ending = Stopwatch.StartNew();
+            var byHotkey = Environment.GetEnvironmentVariable("CINEMA_PROBE_STALL_HOTKEY") == "1"; // Ctrl+Shift+F12 instead of Stop
+            if (byHotkey)
+            {
+                byte[] keys = [0x11, 0x10, 0x7B];
+                foreach (var k in keys) Win32.keybd_event(k, 0, 0, 0);
+                foreach (var k in keys.Reverse()) Win32.keybd_event(k, 0, 2, 0);
+            }
+            else
+            {
+                Write(new StopLive(90));
+                Write(new StopCapture());
+            }
+            var gone = proc.WaitForExit(15000);
+            Check(gone, $"{(byHotkey ? "Ctrl+Shift+F12" : "stopping")} ends a stuck helper, and its capture with it ({ending.ElapsedMilliseconds} ms)");
+            Console.WriteLine(failures.Count == 0 ? "ALL CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
+            if (!gone) proc.Kill();
+            Environment.Exit(failures.Count == 0 ? 0 : 1);
+        }
+        var stopping = Stopwatch.StartNew();
+        Write(new StopLive(90));
+        Write(new StopCapture());
+        Check(ReadUntil(m => m is CaptureStopped { SessionId: 90 }, 10000) is not null && stopping.ElapsedMilliseconds < 7000,
+            $"both at once: stop broadcast then capture is answered ({stopping.ElapsedMilliseconds} ms)");
+        Write(new StopWatch(90));
+        ReadUntil(m => m is WatchStatus { WatchId: 90, State: Cinema.Shared.Live.LiveState.Off }, 8000);
+    }
+
+    nint OpenShared(string name, out nint keyed, out nint copy)
+    {
+        ID3D11Device1* d1; device->QueryInterface(Win32.__uuidof<ID3D11Device1>(), (void**)&d1);
+        ID3D11Texture2D* shared; int hr;
+        fixed (char* n = name)
+            hr = d1->OpenSharedResourceByName(n, DXGI.DXGI_SHARED_RESOURCE_READ | DXGI.DXGI_SHARED_RESOURCE_WRITE, Win32.__uuidof<ID3D11Texture2D>(), (void**)&shared);
+        d1->Release();
+        Marshal.ThrowExceptionForHR(hr);
+        IDXGIKeyedMutex* km; shared->QueryInterface(Win32.__uuidof<IDXGIKeyedMutex>(), (void**)&km);
+        D3D11_TEXTURE2D_DESC desc; shared->GetDesc(&desc);
+        desc.MiscFlags = 0; desc.BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE;
+        ID3D11Texture2D* local; Marshal.ThrowExceptionForHR(device->CreateTexture2D(&desc, null, &local));
+        (keyed, copy) = ((nint)km, (nint)local);
+        return (nint)shared;
+    }
+
     void Write(IpcMessage m)
     {
         try { IpcFraming.WriteAsync(pipe, m, CancellationToken.None).GetAwaiter().GetResult(); }

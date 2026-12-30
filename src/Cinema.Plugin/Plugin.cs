@@ -213,6 +213,23 @@ public sealed class Plugin : IDalamudPlugin
         audioOnly.RequestStop();
     }
 
+    private bool stuckStopHandled;
+
+    /// <summary>A134: a stop the companion does not confirm in time: end the companion, which ends whatever it captures.</summary>
+    private void EndStuckStop()
+    {
+        if (!controller.IsStopping && !audioOnly.IsStopping)
+        {
+            stuckStopHandled = false;
+            return;
+        }
+        if (stuckStopHandled || (controller.StoppingFor < StopLimits.GiveUp && audioOnly.StoppingFor < StopLimits.GiveUp)) return;
+        stuckStopHandled = true;
+        log.Error("The capture companion did not confirm a stop within {Seconds} s; ending it.", StopLimits.GiveUp.TotalSeconds);
+        companion.Kill();
+        chat.Print("[KittyCast] The capture did not stop by itself, so KittyCast shut its capture helper down.");
+    }
+
     // Pipe diagnostics (AUDIT A60: the watched picture took 76 s to reach the game; were messages queued?).
     // Reader thread only, so no locking.
     private readonly Dictionary<string, int> ipcCounts = [];
@@ -266,7 +283,9 @@ public sealed class Plugin : IDalamudPlugin
         if (message is IpcError error)
         {
             log.Warning("Capture companion: {Code}: {Message}", error.Code, error.Message);
-            if (error.Code == "hotkeyUnavailable") chat.PrintError("[KittyCast] " + error.Message);
+            if (error.Code is "hotkeyUnavailable" or "graphicsStuck") chat.PrintError("[KittyCast] " + error.Message);
+            if (error.Code == "graphicsStuck")
+                foreach (var step in FreezeHelp.Steps) chat.Print(step);
             return;
         }
         if (live.Handle(message)) return;
@@ -332,6 +351,7 @@ public sealed class Plugin : IDalamudPlugin
             watchReceiver = new SharedTextureReceiver(pi.UiBuilder.DeviceHandle, m => LogTextureFailure("Watch", m), () => companion.ProcessHandle);
         try
         {
+            EndStuckStop();
             UpdateLive();
         }
         catch (Exception ex)
@@ -434,7 +454,12 @@ public sealed class Plugin : IDalamudPlugin
                 {
                     var what = audioOnly.IsActive ? "Audio capture" : "Capture";
                     StopCapture();
-                    chat.Print($"[KittyCast] {what} stopped.");
+                    chat.Print($"[KittyCast] {what} stopping.");
+                }
+                else if (controller.IsStopping || audioOnly.IsStopping)
+                {
+                    chat.Print("[KittyCast] Still stopping… If it doesn't finish:");
+                    foreach (var step in FreezeHelp.Steps.Skip(1)) chat.Print(step);
                 }
                 else
                 {

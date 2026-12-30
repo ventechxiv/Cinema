@@ -172,7 +172,7 @@ internal sealed partial class MainWindow
     private void DrawHome()
     {
         if (live.IsWatching) Card("watching", DrawNowWatching);
-        if (controller.IsActive || audioOnly.IsActive || live.IsLive) Card("sharing", DrawSharingNow);
+        if (controller.IsActive || audioOnly.IsActive || live.IsLive || controller.IsStopping || audioOnly.IsStopping) Card("sharing", DrawSharingNow);
         PictureCard("welcome", Cat.CalicoUsher, "Welcome back!", "Watch together with friends, or share what's on your screen.");
         if (controller.State is CaptureState.Offline or CaptureState.Connecting) Card("companion", DrawCompanionOffline);
 
@@ -198,6 +198,7 @@ internal sealed partial class MainWindow
             ImGui.PopTextWrapPos();
             if (Theme.StopButton("Stop capture")) stopCapture();
         }
+        else if (controller.IsStopping || audioOnly.IsStopping) ImGui.TextColored(Theme.Warn, "Stopping the capture…"); // A134
         if (live.IsLive && live.BroadcastStatus is { State: LiveState.Live } status)
             DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true);
     }

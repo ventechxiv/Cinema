@@ -532,6 +532,8 @@ the Radio Part 1 checklist below.
 1. A99: the companion's log line says "Cinema.Capture 0.1.0.21 starting." and matches the plugin version.
    A133: on a PC without the firewall rules, press **2. Allow through the Windows firewall**. The button greys out while
    waiting; No shows a reason and brings the button back; Yes shows **Broadcast through this PC**.
+   A134 (**2nd PC**): go live with a window, join a friend's stream (its picture moves), then Stop broadcast and Stop
+   capture. The indicator says "stopping" until the yellow outline is gone, and your friend's stream keeps moving.
 2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
    `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
 3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server

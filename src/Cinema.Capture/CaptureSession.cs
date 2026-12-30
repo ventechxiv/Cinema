@@ -41,7 +41,8 @@ internal sealed unsafe class CaptureSession : IDisposable
     private ID3D11Texture2D* staging;
     private int stagingWidth, stagingHeight;
     private int generation;
-    private bool disposed;
+    private volatile bool disposed;
+    private int disposeStarted;
     private int stopRaised;
     private TimeSpan lastAccepted = TimeSpan.MinValue;
 
@@ -154,6 +155,7 @@ internal sealed unsafe class CaptureSession : IDisposable
     {
         lock (gate)
         {
+            if (disposed) return;
             var regionChanged = newOptions.Region != options.Region;
             options = newOptions;
             session.IsCursorCaptureEnabled = newOptions.ShowCursor;
@@ -217,7 +219,10 @@ internal sealed unsafe class CaptureSession : IDisposable
                     texture = GraphicsInterop.GetTexture(frame.Surface);
                     var full = new D3D11_BOX(0, 0, 0, content.Width, content.Height, 1);
                     lock (d3d.Gate)
+                    {
+                        d3d.Step = "capture: copying the screen";
                         d3d.Context->CopySubresourceRegion((ID3D11Resource*)latest, 0, 0, 0, 0, (ID3D11Resource*)texture, 0, &full);
+                    }
                 }
                 finally
                 {
@@ -258,23 +263,26 @@ internal sealed unsafe class CaptureSession : IDisposable
         if (useMemory) return DeliverToMemoryLocked(crop);
         EnsureSurface(crop.Width, crop.Height);
 
-        if (!surface!.TryBeginWrite())
+        // A134: taking and giving back the shared texture uses the device too, so it belongs under the gate like the rest
+        // (it was outside, so it could run in the middle of the viewer's own handover while watching and broadcasting).
+        lock (d3d.Gate)
         {
-            Interlocked.Increment(ref droppedFrames);
-            return false;
-        }
-        try
-        {
-            var box = new D3D11_BOX(crop.X, crop.Y, 0, crop.X + crop.Width, crop.Y + crop.Height, 1);
-            lock (d3d.Gate)
+            d3d.Step = "capture: handing a picture to the game";
+            if (!surface!.TryBeginWrite())
             {
+                Interlocked.Increment(ref droppedFrames);
+                return false;
+            }
+            try
+            {
+                var box = new D3D11_BOX(crop.X, crop.Y, 0, crop.X + crop.Width, crop.Y + crop.Height, 1);
                 d3d.Context->CopySubresourceRegion((ID3D11Resource*)surface.Texture, 0, 0, 0, 0, (ID3D11Resource*)latest, 0, &box);
                 d3d.Context->Flush();
             }
-        }
-        finally
-        {
-            surface.EndWrite();
+            finally
+            {
+                surface.EndWrite();
+            }
         }
         return true;
     }
@@ -438,15 +446,22 @@ internal sealed unsafe class CaptureSession : IDisposable
             onStopped(reason, detail);
     }
 
+    /// <summary>False when a frame was still being handled after 10 s: the capture itself has ended, but its memory is not freed.</summary>
+    public bool CleanedUp { get; private set; }
+
     public void Dispose()
     {
-        lock (gate)
+        if (Interlocked.Exchange(ref disposeStarted, 1) != 0) return;
+        disposed = true;
+        // A134: end the capture first and without our lock, so nothing that hangs while handling a frame can keep it
+        // (and Windows' yellow outline) going.
+        try { session.Dispose(); }
+        catch (Exception ex) { Log.Error("Closing the capture failed", ex); }
+        if (!Monitor.TryEnter(gate, TimeSpan.FromSeconds(d3d.IsStuck ? 1 : 10))) return;
+        try
         {
-            if (disposed) return;
-            disposed = true;
             pool.FrameArrived -= OnFrameArrived;
             item.Closed -= OnItemClosed;
-            session.Dispose();
             pool.Dispose();
             memory?.Dispose();
             memory = null;
@@ -454,7 +469,12 @@ internal sealed unsafe class CaptureSession : IDisposable
             surface?.Dispose();
             surface = null;
             if (latestSrv is not null) { latestSrv->Release(); latestSrv = null; }
-        if (latest is not null) { latest->Release(); latest = null; }
+            if (latest is not null) { latest->Release(); latest = null; }
+            CleanedUp = true;
+        }
+        finally
+        {
+            Monitor.Exit(gate);
         }
     }
 }

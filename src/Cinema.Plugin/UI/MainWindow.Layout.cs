@@ -109,6 +109,7 @@ internal sealed partial class MainWindow
         if (live.IsLive) return (live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly ? "● ON AIR (audio)" : "● LIVE", Theme.Live);
         if (live.IsWatching) return ("Watching", Theme.Good);
         if (audioOnly.IsActive) return ("● AUDIO", Theme.Live);
+        if (!controller.IsActive && (controller.IsStopping || audioOnly.IsStopping)) return ("Stopping…", Theme.Warn);
         return controller.State switch
         {
             CaptureState.Capturing => ("● CAPTURING", Theme.Live),

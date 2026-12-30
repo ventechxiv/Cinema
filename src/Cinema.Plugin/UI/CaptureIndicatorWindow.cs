@@ -33,7 +33,7 @@ internal sealed class CaptureIndicatorWindow : Window
         ShowCloseButton = false;
     }
 
-    public override bool DrawConditions() => controller.IsActive || audioOnly.IsActive || live.IsLive;
+    public override bool DrawConditions() => controller.IsActive || audioOnly.IsActive || live.IsLive || controller.IsStopping || audioOnly.IsStopping;
 
     private bool positioned;
     private readonly Theme.Scope theme = new();
@@ -58,6 +58,13 @@ internal sealed class CaptureIndicatorWindow : Window
         var pulse = 0.55f + 0.45f * MathF.Abs(MathF.Sin((float)ImGui.GetTime() * 2.5f));
         ImGui.TextColored(Theme.Live with { W = pulse }, "●");
         ImGui.SameLine();
+        if (!controller.IsActive && !audioOnly.IsActive && !live.IsLive)
+        {
+            ImGui.TextUnformatted("KittyCast is stopping the capture…"); // A134: stays until it is confirmed
+            if (controller.StoppingFor > FreezeHelp.ShowAfter || audioOnly.StoppingFor > FreezeHelp.ShowAfter)
+                foreach (var step in FreezeHelp.Steps.Skip(1)) ImGui.TextUnformatted(step);
+            return;
+        }
         var audioOnlyActive = audioOnly.IsActive;
         var source = audioOnlyActive ? audioOnly.SourceLabel ?? "audio" : controller.ActiveSource?.Name ?? "a source";
         source = MainWindow.SafeLabel(source);

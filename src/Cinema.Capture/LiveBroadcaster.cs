@@ -191,6 +191,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             lock (d3d.Gate)
             {
                 if (Volatile.Read(ref disposed) != 0) return; // DisposeAsync already released the scaler
+                d3d.Step = "broadcast: resizing the picture";
                 scaler ??= new GpuScaler(d3d);
                 scaler.Scale(source, width, height, crop.X, crop.Y, crop.Width, crop.Height, outW, outH, slot, readBack: !hardware,
                     place: layout.Full ? null : (layout.X, layout.Y, layout.PictureWidth, layout.PictureHeight));
@@ -304,6 +305,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         lock (d3d.Gate)
         {
             if (scaler is null || scaler.Width != pending.Width || scaler.Height != pending.Height) return false;
+            d3d.Step = "broadcast: reading the picture back";
             if (!scaler.TryMap(pending.Slot, out var data, out var pitch)) return null;
             try
             {

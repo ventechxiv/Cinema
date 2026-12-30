@@ -60,6 +60,7 @@ public sealed class CaptureController
     private IReadOnlyList<AudioAppInfo> audioApps = [];
     private IReadOnlyList<AudioDeviceInfo> mics = [];
     private AudioLevels? audioLevels;
+    private readonly PendingStop stopping; // A134
 
     /// <param name="ids">A110: the id sequence shared with audio-only sessions (one per controller when null).</param>
     /// <param name="otherMediaRunning">A111: true while an audio-only session runs; a screen capture then does not start.</param>
@@ -67,6 +68,7 @@ public sealed class CaptureController
     {
         this.send = send;
         this.time = time ?? TimeProvider.System;
+        stopping = new PendingStop(this.time);
         this.ids = ids;
         this.otherMediaRunning = otherMediaRunning ?? (() => false);
     }
@@ -80,7 +82,11 @@ public sealed class CaptureController
     public CaptureStats? Stats { get { lock (gate) return stats; } }
     public string? SelectedSourceId { get { lock (gate) return selectedSourceId; } }
     public string? ActiveSourceId { get { lock (gate) return activeSourceId; } }
-    public string? LastStopMessage { get { lock (gate) return lastStop; } }
+    public string? LastStopMessage { get { lock (gate) return stopping.Active ? "Stopping…" : lastStop; } }
+    /// <summary>A134: stop was asked for, but the companion has not confirmed that the capture ended.</summary>
+    public bool IsStopping { get { lock (gate) return stopping.Active; } }
+    /// <summary>How long the unconfirmed stop has been waiting; zero when there is none.</summary>
+    public TimeSpan StoppingFor { get { lock (gate) return stopping.Waiting; } }
     /// <summary>Latest non-fatal problem reported by the companion (e.g. crop region outside the source). Cleared on start.</summary>
     public string? Warning { get { lock (gate) return warning; } }
     public CaptureOptions Options { get { lock (gate) return options; } }
@@ -125,6 +131,7 @@ public sealed class CaptureController
         lock (gate)
         {
             wasActive = state is CaptureState.Starting or CaptureState.Capturing;
+            stopping.Clear(); // its process is gone, and the capture with it
             ResetCaptureLocked(reason ?? "The capture companion stopped.");
             state = CaptureState.Offline;
         }
@@ -176,6 +183,7 @@ public sealed class CaptureController
         {
             wasActive = state is CaptureState.Starting or CaptureState.Capturing;
             if (!wasActive) return;
+            stopping.Begin(activeSession);
             ResetCaptureLocked("Stopped.");
             state = CaptureState.Idle;
         }
@@ -241,6 +249,8 @@ public sealed class CaptureController
                     break;
 
                 case CaptureStopped s:
+                    stopping.Confirm(s.SessionId, s.Reason);
+                    if (PendingStop.IsNothingRunning(s.SessionId, s.Reason)) break;
                     if (state is CaptureState.Starting or CaptureState.Capturing && (s.SessionId == activeSession || s.SessionId is null))
                     {
                         ResetCaptureLocked(Describe(s.Reason, s.Detail));

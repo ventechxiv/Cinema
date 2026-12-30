@@ -149,7 +149,7 @@ internal sealed partial class MainWindow
         }
         else
         {
-            var canStart = !resolved.IsSilent;
+            var canStart = !resolved.IsSilent && !controller.IsStopping && !audioOnly.IsStopping;
             if (!canStart) ImGui.BeginDisabled();
             if (Theme.MainButton("▶  Start audio"))
             {

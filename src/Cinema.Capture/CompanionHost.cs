@@ -71,6 +71,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
 
         d3d = new D3DContext(welcome.AdapterLuid);
+        d3d.WatchGate(() => _ = SendAsync(new IpcError("graphicsStuck", "The picture froze: the graphics card stopped answering KittyCast. Here is how to clear it:")));
         Log.Info($"Capture device ready on {d3d.AdapterName}{(D3DContext.IsWine ? " (Wine/Proton: watching only, pictures through shared memory)" : "")}.");
         _ = Task.Run(Host.ReportNow); // A76: tell the plugin whether hosting is set up
         CheckDesktopAudioExclusion();
@@ -100,6 +101,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         StopSession(null);
         await StopAudioOnlyAsync(null);
         await StopViewerAsync();
+        await WaitBrieflyAsync(Task.WhenAll(endingLive, endingWatch));
         await media.DisposeAsync();
         await cts.CancelAsync();
         try { await statsLoop; } catch (OperationCanceledException) { }
@@ -191,6 +193,8 @@ internal sealed class CompanionHost : IAsyncDisposable
 
             case StopCapture:
                 if (StopSession(StopReason.UserRequested) is { } stopped) await SendAsync(stopped);
+                // A134: always answered, so the plugin can wait for it. (A stop still under way answers for itself.)
+                else if (Volatile.Read(ref closing) == 0) await SendAsync(new CaptureStopped(null, StopReason.UserRequested, null));
                 return true;
 
             case StartLive startLive:
@@ -209,6 +213,7 @@ internal sealed class CompanionHost : IAsyncDisposable
 
             case StopAudioOnly stopAudio:
                 if (await StopAudioOnlyAsync(StopReason.UserRequested, null, stopAudio.SessionId) is { } ended) await SendAsync(ended);
+                else if (Volatile.Read(ref closing) == 0) await SendAsync(new AudioOnlyStopped(stopAudio.SessionId, StopReason.UserRequested, null));
                 return true;
 
             case UpdateLive updateLive:
@@ -222,11 +227,14 @@ internal sealed class CompanionHost : IAsyncDisposable
                 {
                     if (broadcaster?.LiveId == stopLive.LiveId) ending = DetachBroadcasterLocked();
                 }
-                if (ending is not null) await ending.DisposeAsync();
+                // A134: it gets no more pictures or sound from here on. Leaving the room can take seconds, so it must not
+                // hold up the next message, which may well be "stop capture".
+                if (ending is not null) endingLive = EndAsync(ending, "The broadcast");
                 return true;
 
             case StartWatch startWatch:
                 await StopViewerAsync();
+                await WaitBrieflyAsync(endingWatch);
                 await watchLock.WaitAsync();
                 LiveViewer created2;
                 try
@@ -336,7 +344,8 @@ internal sealed class CompanionHost : IAsyncDisposable
                 if (audio is not null) audio.Broadcaster = created;
             }
         }
-        if (previous is not null) await previous.DisposeAsync();
+        if (previous is not null) endingLive = EndAsync(previous, "The previous broadcast");
+        await WaitBrieflyAsync(endingLive); // the same name joins again: let the old one leave first
         if (created is null)
         {
             await SendAsync(new LiveStatus(request.LiveId, Cinema.Shared.Live.LiveState.Failed,
@@ -403,15 +412,19 @@ internal sealed class CompanionHost : IAsyncDisposable
             id = audioOnlyId;
             audioOnly = null;
             audioOnlyId = 0;
+            Interlocked.Increment(ref closing);
         }
-        // The broadcast first, then the recorders (the microphone is closed before we report "stopped").
-        if (oldLive is not null)
+        try
         {
-            try { await oldLive.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)); }
-            catch (Exception ex) { Log.Error("Stopping the audio-only broadcast failed", ex); }
+            // A134: the recorders first (the broadcast already gets nothing more), then the broadcast.
+            if (oldLive is not null) endingLive = EndAsync(oldLive, "The audio-only broadcast");
+            await EndAsync(old, "Sound capture"); // the microphone is closed before we report "stopped"
+            if (oldLive is not null) await WaitBrieflyAsync(endingLive);
         }
-        try { await old.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (Exception ex) { Log.Error("Stopping audio-only capture failed", ex); }
+        finally
+        {
+            Interlocked.Decrement(ref closing);
+        }
         Log.Info($"Audio-only session {id} stopped{(reason is { } r ? $": {r}" : "")}.");
         return reason is { } why ? new AudioOnlyStopped(id, why, detail) : null;
     }
@@ -463,7 +476,43 @@ internal sealed class CompanionHost : IAsyncDisposable
         {
             watchLock.Release();
         }
-        await old.DisposeAsync();
+        endingWatch = EndAsync(old, "Watching"); // A134: must not hold up the next message
+    }
+
+    // A134: broadcasts and viewers end beside the message loop; starting the next one waits for them briefly.
+    private Task endingLive = Task.CompletedTask;
+    private Task endingWatch = Task.CompletedTask;
+    private int closing; // captures being closed right now
+    private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(20);
+
+    private static async Task EndAsync(IAsyncDisposable what, string name)
+    {
+        try
+        {
+            await Task.Run(() => what.DisposeAsync().AsTask()).WaitAsync(StuckAfter);
+        }
+        catch (TimeoutException)
+        {
+            EndStuckProcess($"{name} did not end within {StuckAfter.TotalSeconds:0} s");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"{name} did not end cleanly", ex);
+        }
+    }
+
+    private static async Task WaitBrieflyAsync(Task ending)
+    {
+        try { await ending.WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (TimeoutException) { Log.Warn("Going on although the last session has not left its room yet."); }
+    }
+
+    /// <summary>A134: something is stuck beyond repair. Ending this process ends everything it captures and sends; the plugin starts a new one.</summary>
+    private static void EndStuckProcess(string why)
+    {
+        Log.Error($"{why}. Ending the capture companion so nothing keeps running.");
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        self.Kill();
     }
 
     private async Task OnSessionStopped(CaptureSession origin, StopReason reason, string? detail)
@@ -479,6 +528,8 @@ internal sealed class CompanionHost : IAsyncDisposable
     private async Task EmergencyStopAsync()
     {
         Log.Warn("Emergency stop hotkey pressed.");
+        // A134: in a freeze there is nothing left to end cleanly, and an earlier Stop may already be waiting on it.
+        if (d3d is { IsStuck: true }) EndStuckProcess("Emergency stop while the graphics work is stuck");
         // Always notify, even when idle, so the plugin can also stop anything it owns.
         var stopped = StopSession(StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).")
                       ?? new CaptureStopped(null, StopReason.EmergencyStop, "Emergency stop hotkey (Ctrl+Shift+F12).");
@@ -507,36 +558,28 @@ internal sealed class CompanionHost : IAsyncDisposable
             oldAudio = audio;
             session = null;
             audio = null;
+            if (old is not null) Interlocked.Increment(ref closing);
         }
-        // Stop publishing first and synchronously: viewers must stop receiving before we report "stopped".
-        if (oldLive is not null)
+        try
         {
-            try
+            // The broadcast was unhooked above, so viewers get nothing new from here on.
+            if (oldLive is not null) endingLive = EndAsync(oldLive, "The broadcast");
+            // A134: the capture first: nothing below can keep it running.
+            old?.Dispose();
+            if (old is { CleanedUp: false }) EndStuckProcess("The capture was closed but a picture is still being handled");
+            // The microphone must be closed before we report "stopped".
+            if (oldAudio is not null)
             {
-                if (!oldLive.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5)))
-                    Log.Warn("The broadcast did not stop within 5 s.");
+                EndAsync(oldAudio, "Sound capture").Wait(); // ends, or ends the process
             }
-            catch (Exception ex)
-            {
-                Log.Error("Stopping the broadcast failed", ex);
-            }
+            if (oldLive is not null && !endingLive.Wait(TimeSpan.FromSeconds(5)))
+                Log.Warn("The broadcast is still leaving its room.");
         }
-        // Audio first, and synchronously: the microphone must be closed before we report "stopped".
-        if (oldAudio is not null)
+        finally
         {
-            try
-            {
-                if (!oldAudio.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3)))
-                    Log.Warn("Audio did not stop within 3 s.");
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Stopping audio failed", ex);
-            }
+            if (old is not null) Interlocked.Decrement(ref closing);
         }
-        if (old is null) return null;
-        old.Dispose();
-        return reason is { } r ? new CaptureStopped(old.SessionId, r, detail) : null;
+        return old is not null && reason is { } r ? new CaptureStopped(old.SessionId, r, detail) : null;
     }
 
     /// <summary>Starts, changes or stops audio for <paramref name="owner"/> (ignored if it is no longer the active session).</summary>

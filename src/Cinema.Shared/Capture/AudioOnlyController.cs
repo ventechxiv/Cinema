@@ -33,6 +33,7 @@ public sealed class AudioOnlyController
     private DateTimeOffset? startedAt;
     private AudioLevels? levels;
     private string? lastStop;
+    private readonly PendingStop stopping; // A134
 
     public AudioOnlyController(Action<IpcMessage> send, MediaSessionIds ids, Func<bool>? otherMediaRunning = null, TimeProvider? time = null)
     {
@@ -40,6 +41,7 @@ public sealed class AudioOnlyController
         this.ids = ids;
         this.otherMediaRunning = otherMediaRunning ?? (() => false);
         this.time = time ?? TimeProvider.System;
+        stopping = new PendingStop(this.time);
     }
 
     /// <summary>Raised (outside the lock) when the session ends for any reason other than <see cref="RequestStop"/>.</summary>
@@ -52,7 +54,10 @@ public sealed class AudioOnlyController
     /// <summary>What is recorded, for the indicator ("Desktop audio", an app name, "Microphone").</summary>
     public string? SourceLabel { get { lock (gate) return IsActiveLocked ? sourceLabel : null; } }
     public AudioLevels? Levels { get { lock (gate) return levels; } }
-    public string? LastStopMessage { get { lock (gate) return lastStop; } }
+    public string? LastStopMessage { get { lock (gate) return stopping.Active ? "Stopping…" : lastStop; } }
+    /// <summary>A134: see <see cref="CaptureController.IsStopping"/>.</summary>
+    public bool IsStopping { get { lock (gate) return stopping.Active; } }
+    public TimeSpan StoppingFor { get { lock (gate) return stopping.Waiting; } }
     public bool MicLive { get { lock (gate) return IsActiveLocked && options.MicEnabled; } }
 
     public TimeSpan Duration
@@ -70,6 +75,7 @@ public sealed class AudioOnlyController
         lock (gate)
         {
             was = IsActiveLocked;
+            stopping.Clear();
             ResetLocked(reason ?? "The capture companion stopped.");
             state = AudioOnlyState.Offline;
         }
@@ -129,6 +135,7 @@ public sealed class AudioOnlyController
         {
             if (!IsActiveLocked) return;
             id = activeSession;
+            stopping.Begin(id);
             ResetLocked("Stopped.");
             state = AudioOnlyState.Idle;
         }
@@ -147,6 +154,8 @@ public sealed class AudioOnlyController
                     if (state == AudioOnlyState.Starting && s.SessionId == activeSession) state = AudioOnlyState.Running;
                     break;
                 case AudioOnlyStopped s:
+                    stopping.Confirm(s.SessionId, s.Reason);
+                    if (PendingStop.IsNothingRunning(s.SessionId, s.Reason)) break;
                     if (IsActiveLocked && (s.SessionId == activeSession || s.SessionId is null))
                     {
                         ResetLocked(CaptureController.Describe(s.Reason, s.Detail));

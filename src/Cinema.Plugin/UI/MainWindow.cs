@@ -308,7 +308,7 @@ internal sealed partial class MainWindow : Window
         }
         else
         {
-            var canStart = controller.SelectedSourceId is not null;
+            var canStart = controller.SelectedSourceId is not null && !controller.IsStopping && !audioOnly.IsStopping;
             if (!canStart) ImGui.BeginDisabled();
             if (Theme.MainButton("▶  Start preview"))
             {

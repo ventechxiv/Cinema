@@ -55,6 +55,10 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
 
     // Pool bookkeeping (under mftGate)
     private readonly bool[] busy = new bool[PoolSize];
+    // A134: slots given back without waiting for mftGate (Discard runs on the capture thread).
+    private readonly System.Collections.Concurrent.ConcurrentQueue<int> discarded = new();
+    private const int GateWaitMs = 30;
+    private long gateBlockedSince; // capture thread only: since when mftGate could not be taken (0 = it can)
     private readonly Queue<(int Slot, long TimestampUs, long Queued)> queued = new();
     private readonly Queue<(int Slot, long Ticks)> inFlight = new();
     private int needInput;
@@ -109,12 +113,17 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
     /// <summary>Average time a picture waited for the encoder to ask for input, since the last call.</summary>
     public double TakeAverageQueueWaitMs()
     {
-        lock (mftGate)
+        if (!Monitor.TryEnter(mftGate, GateWaitMs)) return 0;
+        try
         {
             var average = queueWaitCount > 0 ? queueWaitSumMs / queueWaitCount : 0;
             queueWaitSumMs = 0;
             queueWaitCount = 0;
             return average;
+        }
+        finally
+        {
+            Monitor.Exit(mftGate);
         }
     }
     private long latencyCount;
@@ -122,12 +131,17 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
     /// <summary>Average time from handing a picture to the encoder to getting its bytes back, since the last call.</summary>
     public double TakeAverageLatencyMs()
     {
-        lock (mftGate)
+        if (!Monitor.TryEnter(mftGate, GateWaitMs)) return 0;
+        try
         {
             var average = latencyCount > 0 ? latencySumMs / latencyCount : 0;
             latencySumMs = 0;
             latencyCount = 0;
             return average;
+        }
+        finally
+        {
+            Monitor.Exit(mftGate);
         }
     }
 
@@ -246,8 +260,21 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
     {
         if (Volatile.Read(ref failed) != 0 || stopping) return -1;
         int slot;
-        lock (mftGate)
+        // A134: the caller holds the D3D gate, which capturing, watching and stopping all need. A driver call that hangs
+        // while holding mftGate must not hang those too, so this never waits long: the picture is skipped instead.
+        if (!Monitor.TryEnter(mftGate, GateWaitMs))
         {
+            Interlocked.Increment(ref FramesSkipped);
+            var now = Stopwatch.GetTimestamp();
+            if (gateBlockedSince == 0) gateBlockedSince = now;
+            else if (Stopwatch.GetElapsedTime(gateBlockedSince, now) > TimeSpan.FromSeconds(3))
+                Fail(new TimeoutException("The hardware encoder is stuck in a driver call."));
+            return -1;
+        }
+        try
+        {
+            gateBlockedSince = 0;
+            while (discarded.TryDequeue(out var free)) busy[free] = false;
             slot = Array.IndexOf(busy, false);
             if (slot < 0)
             {
@@ -260,9 +287,14 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
             busy[slot] = true;
             lastFreeSlotTicks = Stopwatch.GetTimestamp();
         }
+        finally
+        {
+            Monitor.Exit(mftGate);
+        }
 
         try
         {
+            d3d.Step = "broadcast: converting the picture for the encoder";
             if (inputTexture != bgra)
             {
                 if (inputView is not null) { inputView->Release(); inputView = null; }
@@ -280,7 +312,7 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
         }
         catch
         {
-            lock (mftGate) busy[slot] = false;
+            Discard(slot);
             throw;
         }
     }
@@ -473,10 +505,16 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
         return codecApi->SetValue(api, &v) >= 0;
     }
 
-    /// <summary>Queues a converted pool texture for encoding. Any thread.</summary>
+    /// <summary>Queues a converted pool texture for encoding. Any thread. A stuck encoder only loses the picture (A134).</summary>
     public void Encode(int slot, long timestampUs)
     {
-        lock (mftGate)
+        if (!Monitor.TryEnter(mftGate, 250))
+        {
+            Interlocked.Increment(ref FramesSkipped);
+            Discard(slot);
+            return;
+        }
+        try
         {
             if (stopping || Volatile.Read(ref failed) != 0) { busy[slot] = false; return; }
             queued.Enqueue((slot, timestampUs, Stopwatch.GetTimestamp()));
@@ -487,13 +525,17 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
             }
             FeedLocked();
         }
+        finally
+        {
+            Monitor.Exit(mftGate);
+        }
     }
 
-    /// <summary>Gives back a converted texture that will not be encoded after all.</summary>
+    /// <summary>Gives back a converted texture that will not be encoded after all. Never waits (A134).</summary>
     public void Discard(int slot)
     {
         if (slot is < 0 or >= PoolSize) return;
-        lock (mftGate) busy[slot] = false;
+        discarded.Enqueue(slot);
     }
 
     public void RequestKeyFrame()
@@ -688,9 +730,18 @@ internal sealed unsafe class HardwareH264Encoder : IDisposable
     {
         if (stopping) return;
         stopping = true;
-        lock (mftGate)
+        if (!Monitor.TryEnter(mftGate, TimeSpan.FromSeconds(2)))
+        {
+            Log.Warn("The hardware encoder is stuck in a driver call; leaving it to the process exit."); // A134
+            return;
+        }
+        try
         {
             if (transform is not null) transform->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_COMMAND_FLUSH, 0);
+        }
+        finally
+        {
+            Monitor.Exit(mftGate);
         }
         // Asynchronous MFTs must implement IMFShutdown; it ends the event thread's blocking GetEvent.
         IMFShutdown* shutdown;
