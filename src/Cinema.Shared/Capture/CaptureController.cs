@@ -52,6 +52,7 @@ public sealed class CaptureController
     private DateTimeOffset? startedAt;
     private string? selectedSourceId;
     private string? activeSourceId;
+    private CaptureSourceInfo? activeSource; // A136: as confirmed, kept even when a refresh no longer lists it
     private int sessionCounter;
     private int activeSession;
     private string? lastStop;
@@ -100,10 +101,11 @@ public sealed class CaptureController
     /// <summary>True while a capture is running with the microphone on.</summary>
     public bool MicLive { get { lock (gate) return state is CaptureState.Starting or CaptureState.Capturing && options.Audio?.MicEnabled == true; } }
 
-    public CaptureSourceInfo? ActiveSource
-    {
-        get { lock (gate) return sources.FirstOrDefault(s => s.Id == activeSourceId); }
-    }
+    /// <summary>
+    /// What is being captured, or null when nothing is. A136: it stays known while the capture runs, even if a refresh leaves it
+    /// out (a minimised window is not listed): the saved region and "sound of this window" depend on it.
+    /// </summary>
+    public CaptureSourceInfo? ActiveSource { get { lock (gate) return activeSource; } }
 
     public TimeSpan Duration
     {
@@ -158,7 +160,7 @@ public sealed class CaptureController
             if (state is CaptureState.Offline or CaptureState.Connecting) return StartResult.NotConnected;
             if (state is CaptureState.Starting or CaptureState.Capturing) return StartResult.AlreadyCapturing;
             if (selectedSourceId is null) return StartResult.NoSourceSelected;
-            if (sources.All(s => s.Id != selectedSourceId)) return StartResult.SourceUnavailable;
+            if (sources.FirstOrDefault(s => s.Id == selectedSourceId) is not { } source) return StartResult.SourceUnavailable;
             if (!userConsented) return StartResult.ConsentRequired;
             if (IpcValidator.ValidateOptions(options) is not null) return StartResult.InvalidOptions;
             if (options.Audio?.MicEnabled == true && !micConsented) return StartResult.MicConsentRequired;
@@ -166,6 +168,7 @@ public sealed class CaptureController
             id = selectedSourceId;
             state = CaptureState.Starting;
             activeSourceId = id;
+            activeSource = source;
             session = activeSession = ids?.Next() ?? ++sessionCounter;
             lastStop = null;
             warning = null;
@@ -215,12 +218,14 @@ public sealed class CaptureController
     public void Handle(IpcMessage message)
     {
         (StopReason Reason, string? Detail)? stopped = null;
+        var stopLateStart = false;
         lock (gate)
         {
             switch (message)
             {
                 case SourceList list:
                     sources = list.Sources;
+                    if (activeSource is not null) activeSource = sources.FirstOrDefault(s => s.Id == activeSourceId) ?? activeSource; // a new title or size
                     if (selectedSourceId is not null && sources.All(s => s.Id != selectedSourceId) && activeSourceId != selectedSourceId)
                         selectedSourceId = null;
                     break;
@@ -253,6 +258,12 @@ public sealed class CaptureController
                     if (PendingStop.IsNothingRunning(s.SessionId, s.Reason)) break;
                     if (state is CaptureState.Starting or CaptureState.Capturing && (s.SessionId == activeSession || s.SessionId is null))
                     {
+                        // A138: the companion found nothing to stop, so our start may still be on its way to it: stop that too.
+                        if (s.SessionId is null)
+                        {
+                            stopLateStart = true;
+                            stopping.Begin(activeSession);
+                        }
                         ResetCaptureLocked(Describe(s.Reason, s.Detail));
                         state = CaptureState.Idle;
                         stopped = (s.Reason, s.Detail);
@@ -265,6 +276,7 @@ public sealed class CaptureController
                     break;
             }
         }
+        if (stopLateStart) send(new StopCapture()); // sent after the start, so it arrives after it
         if (stopped is { } st) Stopped?.Invoke(st.Reason, st.Detail);
     }
 
@@ -277,6 +289,7 @@ public sealed class CaptureController
         if (options.Audio is { MicEnabled: true } audio) options = options with { Audio = audio with { MicEnabled = false } };
         startedAt = null;
         activeSourceId = null;
+        activeSource = null;
         activeSession = 0;
         lastStop = stopMessage;
     }

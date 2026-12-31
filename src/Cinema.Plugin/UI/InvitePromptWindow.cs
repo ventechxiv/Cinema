@@ -98,7 +98,7 @@ internal sealed class InvitePromptWindow : Window
             IsOpen = false;
             return;
         }
-        var host = Uri.TryCreate(invite.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+        var host = LiveText.ServerLabel(invite.ServerUrl, "their own PC"); // A140
         ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} invited you to watch.");
         ImGui.Text($"Room \"{MainWindow.SafeLabel(invite.Room)}\" on {MainWindow.SafeLabel(host)}");
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}.");
@@ -144,7 +144,7 @@ internal sealed class InvitePromptWindow : Window
 
     private void DrawRoom(RoomCodeInfo info)
     {
-        var host = Uri.TryCreate(info.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+        var host = LiveText.ServerLabel(info.ServerUrl, "their own PC"); // A140
         ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} posted a KittyCast room code.");
         ImGui.Text($"Room \"{MainWindow.SafeLabel(info.Room)}\" on {MainWindow.SafeLabel(host)}");
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");

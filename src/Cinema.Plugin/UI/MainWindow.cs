@@ -382,7 +382,8 @@ internal sealed partial class MainWindow : Window
 
     // ---------------- Region ----------------
 
-    private CaptureSourceInfo? SelectedSource => controller.Sources.FirstOrDefault(s => s.Id == controller.SelectedSourceId);
+    // A136: while capturing, the captured source itself: a refresh may no longer list it (minimised).
+    private CaptureSourceInfo? SelectedSource => controller.ActiveSource ?? controller.Sources.FirstOrDefault(s => s.Id == controller.SelectedSourceId);
 
     private void DrawRegionControls(CaptureSourceInfo? source)
     {

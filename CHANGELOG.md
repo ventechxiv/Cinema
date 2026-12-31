@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Your crop stays on:** pressing **Refresh** while the window you share is minimised no longer drops the area you
+  picked. Viewers could see the whole window before (A136).
+- **Only what you confirmed goes live:** if you switch to another capture while hosting is still starting, it doesn't go
+  live by itself any more. KittyCast asks you to press Go live again (A137).
+- **Emergency stop catches a capture that is just starting**, too (A138).
+- **Paused videos and still windows:** viewers now get a picture when you go live or when they join, and a new crop
+  reaches them even if nothing on screen moves (A139).
+- **Home IP addresses stay off your screen:** the join prompt, the join box and connection errors no longer show the
+  host's address (A140).
+
 ## 0.1.0.23 — testing build (2026-12-31)
 
 - **Hosting problems say what to do:** if your router can't be reached from outside, KittyCast now shows the address it

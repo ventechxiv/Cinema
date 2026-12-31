@@ -35,8 +35,10 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private readonly Action<LiveStatus> report;
     private readonly Room room = new();
     private readonly CancellationTokenSource stop = new();
+    // Wait, not DropWrite (A139): only then does TryWrite say false when full, so that the picture's encoder texture is given
+    // back and the picture is not taken for sent. Nothing ever waits: only TryWrite is used.
     private readonly Channel<PendingFrame> frames = Channel.CreateBounded<PendingFrame>(
-        new BoundedChannelOptions(GpuScaler.RingSize - 1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        new BoundedChannelOptions(GpuScaler.RingSize - 1) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     // Audio waits in two queues before the network: this one and LiveKit's AudioSource. Each only drops
     // when full, so a hiccup that fills them leaves that delay in place for good (A63: ~1 s of sound lag).
     // With a picture both are small (60 ms + 100 ms); sound only has room to ride out a busy PC (A131).
@@ -158,16 +160,23 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
 
     public void UpdateRegion(CaptureRegion? newRegion) => region = newRegion;
 
+    private readonly StillPicture still = new(Stopwatch.Frequency);
+
+    /// <summary>A139: the source is still, but viewers need its last picture (again), for example with a new crop.</summary>
+    public bool NeedsPicture => Volatile.Read(ref disposed) == 0 && state == LiveState.Live && !AudioOnly
+        && still.Needed(region, Stopwatch.GetTimestamp());
+
     /// <summary>
-    /// Called by the capture session for every accepted frame, with its full-frame copy. Runs on the
-    /// capture thread; does the GPU work and queues the readback for the worker.
+    /// Called by the capture session, under its lock, for every accepted frame, with its full-frame copy, and again with the
+    /// last one while <see cref="NeedsPicture"/> (A139). Runs on the capture thread or its timer; does the GPU work and queues the readback for the worker.
     /// </summary>
     public unsafe void OnFrame(ID3D11ShaderResourceView* source, int width, int height)
     {
         if (Volatile.Read(ref disposed) != 0 || state != LiveState.Live || AudioOnly) return;
 
         var now = Stopwatch.GetTimestamp();
-        var crop = region is { } r ? r.ClampTo(width, height) : new CaptureRegion(0, 0, width, height);
+        var wanted = region;
+        var crop = wanted is { } r ? r.ClampTo(width, height) : new CaptureRegion(0, 0, width, height);
         if (crop is null) return;
         // Average rate cap that lets unevenly timed frames through (A52). Called on the capture thread only.
         if (!pacer.TryTake(now, start.Video.Fps))
@@ -214,6 +223,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         if (frames.Writer.TryWrite(pending))
         {
             if (!hardware) nextSlot = (slot + 1) % GpuScaler.RingSize;
+            if (pending.Slot >= 0) still.Sent(wanted, now); // -1 only asks for an encoder of this size: no picture yet
         }
         else
         {

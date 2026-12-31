@@ -57,16 +57,32 @@ public static class LiveText
     public static bool IsLocal(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.IsLoopback || uri.Host == "localhost");
 
+    /// <summary>A140: a server for display. An IP address is somebody's home: it is never shown, <paramref name="ifAddress"/> is.</summary>
+    public static string ServerLabel(string? url, string ifAddress)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || uri.Host.Length == 0) return "?";
+        if (uri.IsLoopback) return "this PC";
+        return uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 ? ifAddress : uri.Host;
+    }
+
+    /// <summary>A140: takes IP addresses out of a message (connection errors name the host's), except this PC's own 127.0.0.1.</summary>
+    public static string HideAddresses(string text) => AddressLike.Replace(text, m =>
+        System.Net.IPAddress.TryParse(m.Value.Trim('[', ']'), out var ip) && !System.Net.IPAddress.IsLoopback(ip) ? "(address hidden)" : m.Value);
+
+    private static readonly System.Text.RegularExpressions.Regex AddressLike = new(
+        @"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)|\[[0-9A-Fa-f:.]{3,45}\]|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>Room names: letters, digits, space, dash, underscore; 1–64 characters.</summary>
     public static bool IsRoomName(string? room) =>
         room is { Length: > 0 and <= LiveLimits.MaxRoomLength } && room == room.Trim()
         && room.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_');
 
-    /// <summary>Status text for the plugin: control characters removed, at most 200 characters (IPC strings are capped).</summary>
+    /// <summary>Status text for the plugin: control characters and IP addresses removed, at most 200 characters (IPC strings are capped).</summary>
     public static string? ShortDetail(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        var clean = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        var clean = new string(HideAddresses(text).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
         return clean.Length <= 200 ? clean : clean[..199] + "…";
     }
 

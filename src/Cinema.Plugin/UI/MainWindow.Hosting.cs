@@ -40,23 +40,29 @@ internal sealed partial class MainWindow
         return hostKeys;
     }
 
+    /// <summary>A137: the room named in the Go live question; editing the box while hosting starts doesn't change it.</summary>
+    private string confirmedRoom = "";
+
     /// <summary>Go live confirmed: start hosting first when needed, then broadcast once it runs.</summary>
     private void ConfirmGoLive()
     {
         liveMessage = null;
-        if (!config.LiveEasyHost || AutoRun.Begin(goLiveAudioOnly ? Cinema.Shared.Ipc.LiveMode.AudioOnly : Cinema.Shared.Ipc.LiveMode.Video)) SendGoLive();
+        confirmedRoom = config.LiveRoom;
+        if (!config.LiveEasyHost || (goLiveAudioOnly
+                ? AutoRun.Begin(Cinema.Shared.Ipc.LiveMode.AudioOnly, audioOnly.ActiveSessionId)
+                : AutoRun.Begin(Cinema.Shared.Ipc.LiveMode.Video, controller.ActiveSessionId))) SendGoLive();
     }
 
     private void SendGoLive()
     {
-        var token = MintToken(config.LiveRoom, publish: true);
+        var token = MintToken(confirmedRoom, publish: true);
         var region = config.ToCaptureOptions(controller.ActiveSource).Region;
         var result = token is null
             ? GoLiveResult.InvalidSettings
             : goLiveAudioOnly // A110: Radio publishes the audio-only session at its preset, no picture
-                ? live.RequestGoLive(true, audioOnly.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), null, true,
+                ? live.RequestGoLive(true, audioOnly.ActiveSessionId, ConnectUrl, token, confirmedRoom, LiveVideo(), null, true,
                     Cinema.Shared.Ipc.LiveMode.AudioOnly, Cinema.Shared.Audio.RadioAudio.BitrateKbps(config.RadioQuality), !config.RadioSaveUpload)
-                : live.RequestGoLive(true, controller.ActiveSessionId, ConnectUrl, token, config.LiveRoom, LiveVideo(), region, controller.Options.Audio is not null);
+                : live.RequestGoLive(true, controller.ActiveSessionId, ConnectUrl, token, confirmedRoom, LiveVideo(), region, controller.Options.Audio is not null);
         liveMessage = result == GoLiveResult.Sent ? null : Describe(result);
         if (result != GoLiveResult.Sent) AutoRun.GoLiveFailed();
     }

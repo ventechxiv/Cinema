@@ -536,6 +536,13 @@ the Radio Part 1 checklist below.
    capture. The indicator says "stopping" until the yellow outline is gone, and your friend's stream keeps moving.
    A135: hosting still starts as before. On a connection that can't host (**a friend's**), the status shows the router's
    private address, the advice for one or two boxes, and the ports.
+   A136 (**2nd PC or a friend**): go live with an area of a window, minimise it, press Refresh, restore it: viewers still
+   see only the area, and the indicator still names the window.
+   A137: Host from this PC → Go live, then stop the capture and start another one before hosting is ready: nothing goes
+   live, and KittyCast says to press Go live again.
+   A138: confirm a capture and press Ctrl+Shift+F12 at once, a few times: it always ends with nothing captured.
+   A139 (**2nd PC or a friend**): share a paused video and go live: they see it. Crop it: they see the crop.
+   A140: paste a room code from someone who hosts from their PC: it says "the host's own PC", no numbers.
 2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
    `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
 3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server

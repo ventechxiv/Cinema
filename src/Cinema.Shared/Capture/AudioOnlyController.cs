@@ -146,6 +146,7 @@ public sealed class AudioOnlyController
     public bool Handle(IpcMessage message)
     {
         (StopReason Reason, string? Detail)? stopped = null;
+        var lateStart = 0;
         lock (gate)
         {
             switch (message)
@@ -158,6 +159,12 @@ public sealed class AudioOnlyController
                     if (PendingStop.IsNothingRunning(s.SessionId, s.Reason)) break;
                     if (IsActiveLocked && (s.SessionId == activeSession || s.SessionId is null))
                     {
+                        // A138: nothing was found to stop, so our start may still be on its way: stop that too.
+                        if (s.SessionId is null)
+                        {
+                            lateStart = activeSession;
+                            stopping.Begin(lateStart);
+                        }
                         ResetLocked(CaptureController.Describe(s.Reason, s.Detail));
                         state = AudioOnlyState.Idle;
                         stopped = (s.Reason, s.Detail);
@@ -172,6 +179,7 @@ public sealed class AudioOnlyController
                     return false;
             }
         }
+        if (lateStart > 0) send(new StopAudioOnly(lateStart)); // sent after the start, so it arrives after it
         if (stopped is { } st) Stopped?.Invoke(st.Reason, st.Detail);
         return true;
     }

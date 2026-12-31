@@ -344,7 +344,7 @@ internal sealed partial class MainWindow
 
         var source = controller.ActiveSource;
         Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri);
-        var host = config.LiveEasyHost ? "this PC" : uri?.Authority ?? "?";
+        var host = config.LiveEasyHost ? "this PC" : LiveText.ServerLabel(config.LiveServerUrl, "your server") /* A140 */;
         if (goLiveAudioOnly)
         {
             DrawGoLiveAudioOnly(host, uri);

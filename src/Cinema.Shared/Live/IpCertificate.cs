@@ -41,7 +41,7 @@ public static class IpCertificate
         var parts = new List<string>();
         for (var x = e; x is not null && parts.Count < 4; x = x.InnerException)
         {
-            var msg = x.Message.Replace('\n', ' ').Replace('\r', ' ');
+            var msg = LiveText.HideAddresses(x.Message).Replace('\n', ' ').Replace('\r', ' ');
             if (msg.Length > 160) msg = msg[..160] + "…";
             parts.Add($"{x.GetType().Name}: {msg}");
         }

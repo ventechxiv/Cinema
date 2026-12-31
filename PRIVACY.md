@@ -91,9 +91,17 @@ Privacy is a requirement, not an option.
   the server operator does. If you host, you are that operator: guests connect to your address, and you can
   see theirs. Cinema does not record; viewers could still record their own screen.
 
+## What the host's server learns about you
+
+When you join a room, the host's server receives your display name, your IP address, your Windows version and your
+PC's model name (the streaming software, LiveKit, sends the last two). With Host from this PC, the server's log on the
+host's PC can contain them. That log is replaced each time hosting starts.
+
 ## Whose IP address is visible (A130)
 
-KittyCast never shows anyone's IP address on screen. Someone with technical know-how can still look it up:
+KittyCast doesn't show other people's IP addresses on screen: a room on someone's home connection is called
+"their own PC". An address you typed yourself is shown where you typed it, in Settings. Someone with technical
+know-how can still look addresses up:
 
 | Situation | Whose IP address is visible |
 |---|---|

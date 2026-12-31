@@ -244,6 +244,7 @@ unsafe
         var screens = ((SourceList)ReadUntil(m => m is SourceList)!).Sources.Where(s => s.Kind == CaptureSourceKind.Monitor).ToList();
         Check(MotionWindow.Show(), "the probe's moving window is on screen");
         BroadcastAndWatch((screens.FirstOrDefault(m => m.IsPrimary) ?? screens[0]).Id, args[2], "devkey", "secret", bothOnly);
+        StillWindowLive(args[2], "devkey", "secret");
         var leaving = Stopwatch.StartNew();
         Write(new Shutdown());
         if (!proc.WaitForExit(15000)) { Console.WriteLine("FAIL companion did not exit; ending it"); proc.Kill(); return 1; }
@@ -276,6 +277,7 @@ unsafe
             (bothKey, bothSecret) = (line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim());
         }
         BroadcastAndWatch(primary.Id, args[2], bothKey, bothSecret, 15);
+        StillWindowLive(args[2], bothKey, bothSecret);
     }
 
     // ---- Monitor capture ----
@@ -851,7 +853,7 @@ unsafe
             Cinema.Shared.Live.DevToken.Mint(key, secret, hostRoom, "probe-host-pub", "Probe host", true, false, DateTimeOffset.UtcNow), hostRoom,
             new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 30, 2500), null, true, LiveMode.AudioOnly,
             Cinema.Shared.Audio.RadioAudio.BitrateKbps(Cinema.Shared.Audio.RadioQuality.Standard));
-        if (auto.Begin(LiveMode.AudioOnly)) SendGoLive();
+        if (auto.Begin(LiveMode.AudioOnly, audioCtl.ActiveSessionId)) SendGoLive();
         var startUntil = Environment.TickCount64 + 120_000;
         while (sentLive != Cinema.Shared.Live.GoLiveResult.Sent && hostFailure is null && Environment.TickCount64 < startUntil)
             if (Frame() == Cinema.Shared.Hosting.HostAutoRun.Step.GoLiveNow) SendGoLive();
@@ -1029,6 +1031,76 @@ unsafe
             $"both at once: stop broadcast then capture is answered ({stopping.ElapsedMilliseconds} ms)");
         Write(new StopWatch(90));
         ReadUntil(m => m is WatchStatus { WatchId: 90, State: Cinema.Shared.Live.LiveState.Off }, 8000);
+    }
+
+    // A139: Windows sends no pictures while the source doesn't change. Going live on a still window must show viewers a picture,
+    // a new crop must reach them, and so must a picture for someone who joins later.
+    void StillWindowLive(string url, string key, string secret)
+    {
+        const string stillRoom = "probe-still";
+        var at = DateTimeOffset.UtcNow;
+        string Pass(string who, bool publish) => Cinema.Shared.Live.DevToken.Mint(key, secret, stillRoom, who, who, publish, !publish, at);
+        Check(StillWindow.Show(out var handle), "still window: on screen");
+        Write(new ListSources());
+        var id = ((SourceList)ReadUntil(m => m is SourceList)!).Sources.FirstOrDefault(s => s.Name.Contains(StillWindow.Title, StringComparison.Ordinal))?.Id;
+        Check(id is not null, $"still window: listed as a source (window {handle:X})");
+        if (id is null) { StillWindow.Close(); return; }
+        Write(new StartCapture(95, id, new CaptureOptions(false, null, 60)));
+        ReadUntil(m => m is CaptureSurface { SessionId: 95 }, 8000);
+        ReadUntil(_ => false, 1500); // whatever the new window still had to draw is over
+        Write(new StartWatch(95, url, Pass("probe-still-b", false), 1f, true));
+        ReadUntil(m => m is WatchStatus { WatchId: 95, State: Cinema.Shared.Live.LiveState.Live }, 15000);
+        Write(new StartLive(95, 95, url, Pass("probe-still-a", true), new Cinema.Shared.Live.LiveVideoSettings(1280, 720, 60, 4000), null, false));
+        Check(ReadUntil(m => m is LiveStatus { LiveId: 95, State: Cinema.Shared.Live.LiveState.Live }, 20000) is not null, "still window: live");
+        var full = ReadUntil(m => m is WatchSurface { WatchId: 95 }, 8000) as WatchSurface;
+        Check(full is not null, $"still window: viewers get its picture ({full?.Width}×{full?.Height})");
+
+        var changed = Stopwatch.StartNew();
+        Write(new UpdateLive(95, new CaptureRegion(20, 20, 200, 240)));
+        // A87 first shows the crop inside the old frame with black bars, so the left edge (light grey before) turns black:
+        // that is when what was cropped out is gone for viewers. The new picture size follows about two seconds later.
+        var hidden = full is null ? -1 : LeftEdgeBlackAfter(full, 6000);
+        Check(hidden >= 0 && hidden < 1000, $"still window: what was cropped out is gone for viewers after {hidden} ms");
+        var cropped = ReadUntil(m => m is WatchSurface { WatchId: 95 } w && w.Width < w.Height, 8000) as WatchSurface;
+        Check(cropped is not null && full is { } f && f.Width > f.Height, $"still window: a new crop reaches viewers ({cropped?.Width}×{cropped?.Height} after {changed.ElapsedMilliseconds} ms)");
+
+        // Leaves and comes back while nothing changes: a late joiner.
+        Write(new StopWatch(95));
+        ReadUntil(m => m is WatchStatus { WatchId: 95, State: Cinema.Shared.Live.LiveState.Off }, 8000);
+        var joined = Stopwatch.StartNew();
+        Write(new StartWatch(96, url, Pass("probe-still-c", false), 1f, true));
+        Check(ReadUntil(m => m is WatchSurface { WatchId: 96 }, 8000) is not null, $"still window: someone who joins later gets a picture ({joined.ElapsedMilliseconds} ms)");
+        Write(new StopWatch(96));
+        ReadUntil(m => m is WatchStatus { WatchId: 96, State: Cinema.Shared.Live.LiveState.Off }, 8000);
+        Write(new StopLive(95));
+        Write(new StopCapture());
+        Check(ReadUntil(m => m is CaptureStopped { SessionId: 95 }, 10000) is not null, "still window: stopped");
+        StillWindow.Close();
+    }
+
+    // Milliseconds until the left edge of a watched picture is black, or -1.
+    int LeftEdgeBlackAfter(WatchSurface s, int limitMs)
+    {
+        var shared = (ID3D11Texture2D*)OpenShared(s.SharedTextureName, out var keyed, out var copy);
+        D3D11_TEXTURE2D_DESC desc; shared->GetDesc(&desc);
+        desc.MiscFlags = 0; desc.BindFlags = 0; desc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING; desc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D* staging; Marshal.ThrowExceptionForHR(device->CreateTexture2D(&desc, null, &staging));
+        var watch = Stopwatch.StartNew();
+        var result = -1;
+        while (result < 0 && watch.ElapsedMilliseconds < limitMs)
+        {
+            if (((IDXGIKeyedMutex*)keyed)->AcquireSync(1, 50).Value != 0) continue;
+            ctx->CopyResource((ID3D11Resource*)staging, (ID3D11Resource*)shared);
+            ((IDXGIKeyedMutex*)keyed)->ReleaseSync(0);
+            D3D11_MAPPED_SUBRESOURCE map;
+            if (ctx->Map((ID3D11Resource*)staging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &map) < 0) continue;
+            var p = (byte*)map.pData + desc.Height / 2 * map.RowPitch + 8 * 4;
+            if (p[0] + p[1] + p[2] < 90) result = (int)watch.ElapsedMilliseconds;
+            ctx->Unmap((ID3D11Resource*)staging, 0);
+        }
+        staging->Release();
+        foreach (var x in new[] { copy, keyed, (nint)shared }) ((IUnknown*)x)->Release();
+        return result;
     }
 
     nint OpenShared(string name, out nint keyed, out nint copy)
@@ -1324,6 +1396,57 @@ internal static class JoinCheck
         }
         try { guest.DisconnectAsync().Wait(5000); } catch { }
         return new Join(connected, sound.Result, picture.Result, path, via);
+    }
+}
+
+/// <summary>A139: an ordinary window that never redraws, so Windows sends no new pictures of it.</summary>
+internal static unsafe class StillWindow
+{
+    public const string Title = "KittyCast probe still window";
+    private static HWND hwnd;
+    private static volatile bool closing;
+    private static readonly ManualResetEventSlim Ready = new();
+
+    public static bool Show(out nint handle)
+    {
+        new Thread(Run) { IsBackground = true, Name = "probe still window" }.Start();
+        var ok = Ready.Wait(3000) && hwnd != HWND.NULL;
+        handle = (nint)hwnd.Value;
+        return ok;
+    }
+
+    public static void Close() => closing = true;
+
+    [UnmanagedCallersOnly]
+    private static LRESULT WndProc(HWND h, uint msg, WPARAM w, LPARAM l) => Win32.DefWindowProcW(h, msg, w, l);
+
+    private static void Run()
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
+            Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        fixed (char* name = "CinemaProbeStill")
+        fixed (char* title = Title)
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &WndProc,
+                hInstance = Win32.GetModuleHandleW(null),
+                lpszClassName = name,
+                hbrBackground = (HBRUSH)Win32.GetStockObject(Win32.LTGRAY_BRUSH),
+            };
+            Win32.RegisterClassExW(&wc);
+            hwnd = Win32.CreateWindowExW((uint)WS.WS_EX_NOACTIVATE, name, title, WS.WS_POPUP | (uint)WS.WS_VISIBLE, 620, 120, 640, 360, HWND.NULL, HMENU.NULL, wc.hInstance, null);
+        }
+        Ready.Set();
+        if (hwnd == HWND.NULL) return;
+        while (!closing)
+        {
+            MSG msg;
+            while (Win32.PeekMessageW(&msg, HWND.NULL, 0, 0, PM.PM_REMOVE)) { Win32.TranslateMessage(&msg); Win32.DispatchMessageW(&msg); }
+            Thread.Sleep(15);
+        }
+        Win32.DestroyWindow(hwnd);
     }
 }
 

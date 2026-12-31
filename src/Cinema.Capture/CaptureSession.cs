@@ -149,7 +149,33 @@ internal sealed unsafe class CaptureSession : IDisposable
         }
     }
 
-    public void Start() => session.StartCapture();
+    public void Start()
+    {
+        session.StartCapture();
+        repeat = new Timer(_ => RepeatIfNeeded(), null, RepeatCheckMs, RepeatCheckMs);
+    }
+
+    private const int RepeatCheckMs = 100;
+    private Timer? repeat;
+
+    /// <summary>A139: gives the broadcast the last picture again when it needs one and the source delivers none.</summary>
+    private void RepeatIfNeeded()
+    {
+        if (disposed || Broadcaster is not { NeedsPicture: true }) return;
+        if (!Monitor.TryEnter(gate)) return; // a picture is being handled right now; look again next time
+        try
+        {
+            if (!disposed && latestSrv is not null) Broadcaster?.OnFrame(latestSrv, latestWidth, latestHeight);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Repeating the last picture failed", ex);
+        }
+        finally
+        {
+            Monitor.Exit(gate);
+        }
+    }
 
     public void UpdateOptions(CaptureOptions newOptions)
     {
@@ -453,6 +479,7 @@ internal sealed unsafe class CaptureSession : IDisposable
     {
         if (Interlocked.Exchange(ref disposeStarted, 1) != 0) return;
         disposed = true;
+        repeat?.Dispose();
         // A134: end the capture first and without our lock, so nothing that hangs while handling a frame can keep it
         // (and Windows' yellow outline) going.
         try { session.Dispose(); }

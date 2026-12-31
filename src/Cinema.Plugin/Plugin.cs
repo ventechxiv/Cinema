@@ -308,8 +308,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         // A110: one rule for screen captures and audio-only sessions: a broadcast ends when its media session does.
         live.EndIfMediaGone(controller.ActiveSessionId, audioOnly.ActiveSessionId);
-        if (live.LiveMode == LiveMode.Video && live.LiveMediaSession is not null)
-            live.UpdateRegion(config.ToCaptureOptions(controller.ActiveSource).Region);
+        // A136: never without knowing the source: "no region" would mean "send everything".
+        if (live.LiveMode == LiveMode.Video && live.LiveMediaSession is not null && controller.ActiveSource is { } liveSource)
+            live.UpdateRegion(config.ToCaptureOptions(liveSource).Region);
 
         main.UpdateFrame(); // A76: Go live through this PC waits for hosting, which stops after the broadcast
 

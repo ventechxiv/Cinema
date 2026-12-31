@@ -276,7 +276,7 @@ internal sealed partial class MainWindow
         ImGui.PushTextWrapPos(0);
         if (joinParsed is { } p)
         {
-            var host = Uri.TryCreate(p.ServerUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+            var host = LiveText.ServerLabel(p.ServerUrl, "the host's own PC"); // A140
             ImGui.TextColored(Theme.Good, $"{(p.Invite is null ? "Room code" : "Invite")}: room \"{SafeLabel(p.Room)}\" on {SafeLabel(host)}");
             ImGui.TextColored(Theme.Muted, p.Invite is { } invite
                 ? $"You appear as \"{SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}."
