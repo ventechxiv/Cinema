@@ -183,5 +183,48 @@ internal sealed partial class MainWindow
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Starts hosting to check your router works. Going live uses it, and stopping the broadcast stops it.");
             if (state == HostState.Failed) { ImGui.SameLine(); if (Theme.SmallButton("Set up again##hostRePrepare")) HomeIpFirst.Before(hosting.Prepare); }
         }
+        DrawVpnHelp(state);
+    }
+
+    private volatile string? activeVpn;
+    private long nextVpnCheck;
+    private string? vpnCopied;
+
+    /// <summary>A161: what to change in the VPN app, while one is on. Open after a failure a VPN can cause, else folded away.</summary>
+    private void DrawVpnHelp(HostState state)
+    {
+        if (Environment.TickCount64 >= nextVpnCheck)
+        {
+            nextVpnCheck = Environment.TickCount64 + 10_000;
+            _ = Task.Run(() => activeVpn = VpnHelp.FindActive());
+        }
+        if (activeVpn is not { } vpn) return;
+
+        ImGui.Spacing();
+        if (state == HostState.Running)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextColored(Theme.Warn, "A VPN is on. If friends can't get in, it may be the VPN: see the steps below.");
+            ImGui.PopTextWrapPos();
+        }
+        if (state == HostState.Failed && VpnHelp.MayCause(hosting.Status?.Detail))
+            ImGui.TextColored(Theme.Warn, vpn == VpnHelp.Unnamed ? "A VPN is on, and it may be the cause:" : $"{vpn} is on, and it may be the cause:");
+        else if (!ImGui.CollapsingHeader("Hosting with a VPN on##hostVpn"))
+            return;
+
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "To host with the VPN on, set these once in its app:");
+        var steps = VpnHelp.Steps(vpn);
+        for (var i = 0; i < steps.Count; i++) ImGui.TextUnformatted($"{i + 1}. {steps[i]}");
+        ImGui.PopTextWrapPos();
+
+        if (Theme.SmallButton("Copy Caddy's path##hostVpnCaddy")) { ImGui.SetClipboardText(VpnHelp.ProgramPath(HostPlan.Caddy)); vpnCopied = "Caddy's path copied."; }
+        ImGui.SameLine();
+        if (Theme.SmallButton("Copy LiveKit's path##hostVpnLiveKit")) { ImGui.SetClipboardText(VpnHelp.ProgramPath(HostPlan.LiveKit)); vpnCopied = "LiveKit's path copied."; }
+        if (vpnCopied is not null) { ImGui.SameLine(); ImGui.TextColored(Theme.Good, vpnCopied); }
+
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, "Only what you add there skips the VPN. People with your room code can still find your home IP address, as always when you host.");
+        ImGui.PopTextWrapPos();
     }
 }

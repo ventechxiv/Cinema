@@ -37,7 +37,9 @@ Before you start:
 - Your router must have a real public IP (no CGNAT) and UPnP on. `Update-DuckDns.ps1` reads the
   router's address over UPnP and refuses private/CGNAT addresses.
 - A VPN that carries all your traffic breaks hosting (replies leave through the VPN). Disconnect it
-  while hosting, or exclude `livekit-server.exe` and `caddy.exe` with its split tunnelling.
+  while hosting, or exclude `livekit-server.exe` and `caddy.exe` with its split tunnelling. With Host from this PC the two
+  programs are in `%LOCALAPPDATA%\Cinema\Host\programs`; Settings shows the steps while a VPN is on. The VPN must also
+  allow access to the local network, or the router can't be reached.
 - Your home upload carries one copy of the stream per viewer (about 2.5 Mbit/s each at 720p).
 
 Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if scripts are blocked):

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Hosting with a VPN on:** when a VPN is running, **Host from this PC** now shows what to change in its app so you can keep
+  it on, with exact steps for Mullvad and NordVPN and general ones for others. Two buttons copy the program paths you need (A161).
+- **Finding the router:** KittyCast asks your router several times instead of once, and always through your home connection,
+  so one lost question no longer stops hosting (A161).
+- **Stuck on "Getting the security certificate" with a VPN on:** KittyCast could wait there for minutes and then fail, even
+  though the server was ready. It now notices the server when the VPN has moved it to your home network address (A163).
+- **Friends stuck on "Connecting to the server" when the host has a VPN on:** the video server also used the VPN's connection,
+  so picture and sound never arrived. It now uses only your home connection (A164).
+
 ## 0.1.0.25 — testing build (2026-12-31)
 
 - **Trusted rooms can join by themselves:** a new setting, **Join trusted rooms by themselves**, off by default. When it's on,

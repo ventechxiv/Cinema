@@ -52,33 +52,19 @@ internal sealed class Upnp
     {
         var local = FindLanAddress();
         if (local is null) return null;
-        Uri? location = null;
-        using (var udp = new UdpClient(new IPEndPoint(local, 0)))
-        {
-            var msg = Encoding.ASCII.GetBytes("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n"
-                + "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n");
-            await udp.SendAsync(msg, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900), ct);
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            wait.CancelAfter(TimeSpan.FromSeconds(3));
-            try
-            {
-                while (location is null)
-                {
-                    var reply = await udp.ReceiveAsync(wait.Token);
-                    var m = Regex.Match(Encoding.ASCII.GetString(reply.Buffer), @"(?im)^LOCATION:\s*(\S+)");
-                    // Only accept a description served from the home network (never follow a reply elsewhere).
-                    if (m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out var u) && u.Scheme == "http"
-                        && IPAddress.TryParse(u.Host, out var host) && IsLan(host))
-                        location = u;
-                }
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                return null;
-            }
-        }
+        var location = await AskForRouterAsync(local, ct);
+        if (location is null) return null;
 
-        var desc = XDocument.Parse(await Http.GetStringAsync(location, ct));
+        XDocument desc;
+        try
+        {
+            desc = XDocument.Parse(await Http.GetStringAsync(location, ct));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is HttpRequestException or TaskCanceledException))
+        {
+            Log.Warn($"Hosting: the router answered, but its description could not be read ({ex.Message}).");
+            return null;
+        }
         XNamespace ns = "urn:schemas-upnp-org:device-1-0";
         var device = desc.Descendants(ns + "device").FirstOrDefault();
         var router = $"{(string?)device?.Element(ns + "manufacturer")} {(string?)device?.Element(ns + "modelName")}".Trim();
@@ -107,6 +93,61 @@ internal sealed class Upnp
     }
 
     private const int MaxConnections = 6;
+
+    /// <summary>A161: the question can get lost (it is sent once per packet, unconfirmed), so it is asked several times.</summary>
+    private const int Rounds = 4;
+    private static readonly TimeSpan RoundTime = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Asks the home network for its router, always through the home adapter. Null when nothing answers.</summary>
+    private static async Task<Uri?> AskForRouterAsync(IPAddress local, CancellationToken ct)
+    {
+        SocketException? refused = null;
+        try
+        {
+            using var udp = new UdpClient(new IPEndPoint(local, 0));
+            // Without this Windows may send the question into a VPN's tunnel.
+            try { udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, local.GetAddressBytes()); }
+            catch (SocketException) { } // asked the way it was before A161
+            var everyone = new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900);
+            for (var round = 0; round < Rounds; round++)
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                wait.CancelAfter(RoundTime);
+                try
+                {
+                    // Version 1 first: some routers describe both versions separately, and version 2 may refuse ports below 1024 (443).
+                    // Routers must answer for the older version too, so version 2 is only for those that don't.
+                    for (var version = 1; version <= (round == 0 ? 1 : 2); version++)
+                        await udp.SendAsync(Encoding.ASCII.GetBytes("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
+                            + $"ST: urn:schemas-upnp-org:device:InternetGatewayDevice:{version}\r\n\r\n"), everyone, ct);
+                    while (true)
+                    {
+                        var reply = await udp.ReceiveAsync(wait.Token);
+                        var m = Regex.Match(Encoding.ASCII.GetString(reply.Buffer), @"(?im)^LOCATION:\s*(\S+)");
+                        // Only accept a description served from the home network (never follow a reply elsewhere).
+                        if (m.Success && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out var u) && u.Scheme == "http"
+                            && IPAddress.TryParse(u.Host, out var host) && IsLan(host))
+                        {
+                            if (round > 0) Log.Info($"Hosting: the router answered on try {round + 1}.");
+                            return u;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { } // ask again
+                catch (SocketException ex)
+                {
+                    refused = ex;
+                    await Task.Delay(500, ct);
+                }
+            }
+        }
+        catch (SocketException ex)
+        {
+            refused = ex; // no socket at all
+        }
+        Log.Warn("Hosting: no router answered" + (refused is null ? "." : $"; this PC could not ask or listen ({refused.SocketErrorCode})."));
+        return null;
+    }
 
     private static bool IsLan(IPAddress ip) =>
         Cinema.Shared.Hosting.HostPlan.Classify(ip) == Cinema.Shared.Hosting.InternetAddressKind.Private;

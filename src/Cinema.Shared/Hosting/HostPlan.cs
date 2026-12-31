@@ -93,6 +93,10 @@ public static class HostPlan
         $"The router did not answer. Turn on UPnP in its settings, and KittyCast opens the ports itself ({PortList}). "
         + "Opening them by hand isn't enough yet: KittyCast also asks the router for your internet address.";
 
+    /// <summary>The certificate never came: guests' port 443 does not reach this PC.</summary>
+    public const string NoCertificateProblem =
+        "No security certificate yet. Usually TCP 443 is not reaching this PC (another program uses it, or the router did not open it).";
+
     /// <summary>A145: this PC has no connection to a home router (offline, or only a VPN), so there is no router to blame.</summary>
     public const string NoNetworkProblem =
         "KittyCast found no connection to a home router on this PC. Connect by cable or Wi-Fi, then try again. A VPN alone can't be used for hosting.";
@@ -107,7 +111,7 @@ public static class HostPlan
         var shared = -1;
         for (var i = 0; i < names.Count; i++)
         {
-            if (Regex.IsMatch(names[i], "Tunnel|VPN|WireGuard|TAP|Wintun|NordLynx|VMware|VirtualBox|Tailscale|ZeroTier", options)) continue;
+            if (Regex.IsMatch(names[i], "Tunnel|VPN|Mullvad|WireGuard|TAP|Wintun|NordLynx|VMware|VirtualBox|Tailscale|ZeroTier", options)) continue;
             if (!Regex.IsMatch(names[i], "Virtual|Hyper-V|vEthernet", options)) return i;
             if (shared < 0 && Regex.IsMatch(names[i], "Hyper-V|vEthernet", options)) shared = i;
         }
@@ -165,10 +169,15 @@ public static class HostPlan
     public const string NoLookupStunServer = "127.0.0.1:9";
 
     /// <summary>LiveKit's config: local signalling only, media on the forwarded ports, the public IP advertised.</summary>
-    public static string LiveKitYaml(string key, string secret, IPAddress publicIp)
+    /// <param name="lan">
+    /// A164: this PC's home network address. Video is taken there and on 127.0.0.1 only. Left out, LiveKit also attaches to the
+    /// address of a VPN that is on, and guests' video then never arrived although the server was excluded from that VPN.
+    /// </param>
+    public static string LiveKitYaml(string key, string secret, IPAddress publicIp, IPAddress lan)
     {
         if (!IsKeyName(key) || !IsSecret(secret)) throw new ArgumentException("Invalid server keys.");
         if (Classify(publicIp) != InternetAddressKind.Public) throw new ArgumentException("Not a public address.", nameof(publicIp));
+        if (Classify(lan) == InternetAddressKind.Invalid) throw new ArgumentException("Not a usable address.", nameof(lan));
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture, $"port: {LocalPort}\n");
         sb.Append("bind_addresses:\n  - 127.0.0.1\n");
@@ -178,6 +187,7 @@ public static class HostPlan
         sb.Append("  use_external_ip: false\n");
         sb.Append(CultureInfo.InvariantCulture, $"  node_ip: {publicIp}\n");
         sb.Append("  enable_loopback_candidate: true\n");
+        sb.Append(CultureInfo.InvariantCulture, $"  ips:\n    includes:\n      - {lan}/32\n      - 127.0.0.1/32\n");
         sb.Append("  stun_servers:\n    - " + NoLookupStunServer + "\n");
         // Inline keys: LiveKit refuses a key_file whose Unix permissions it cannot confirm (every file on Windows).
         sb.Append(CultureInfo.InvariantCulture, $"keys:\n  {key}: {secret}\n");

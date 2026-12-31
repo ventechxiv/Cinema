@@ -408,7 +408,10 @@ internal sealed class HostEngine : IAsyncDisposable
             router = await Upnp.FindAsync(ct);
             if (router is null)
             {
-                Set(HostState.Failed, Upnp.FindLanAddress() is null ? HostPlan.NoNetworkProblem : HostPlan.NoRouterProblem);
+                var vpn = VpnHelp.FindActive(); // A161
+                if (vpn is not null) Log.Info($"Hosting: {vpn} is on.");
+                Set(HostState.Failed, Upnp.FindLanAddress() is null ? HostPlan.NoNetworkProblem
+                    : vpn is not null ? VpnHelp.RouterProblem(vpn) : HostPlan.NoRouterProblem);
                 return;
             }
             var ip = await router.GetExternalAddressAsync(ct);
@@ -465,7 +468,7 @@ internal sealed class HostEngine : IAsyncDisposable
             Set(HostState.Starting, "Starting the server…");
             var liveKitConfig = Path.Combine(baseDir, "livekit.yaml");
             var caddyConfig = Path.Combine(baseDir, "Caddyfile");
-            await File.WriteAllTextAsync(liveKitConfig, HostPlan.LiveKitYaml(keys.Key, keys.Secret, ip!), ct);
+            await File.WriteAllTextAsync(liveKitConfig, HostPlan.LiveKitYaml(keys.Key, keys.Secret, ip!, router.LocalIp), ct);
             await File.WriteAllTextAsync(caddyConfig, HostPlan.Caddyfile(ip!, Path.Combine(baseDir, "caddy-data")), ct);
             EnsureJob();
             liveKit = StartProgram(ExePath(HostPlan.LiveKit), $"--config \"{liveKitConfig}\"", "livekit");
@@ -473,8 +476,8 @@ internal sealed class HostEngine : IAsyncDisposable
 
             Set(HostState.Starting, "Getting the security certificate (first time: a few seconds)…");
             if (!await WaitForLocalServerAsync(ct)) throw new IOException("The LiveKit server did not start (see logs\\livekit.log).");
-            if (!await WaitForCertificateAsync(ip!, ct))
-                throw new IOException("No security certificate yet. Usually TCP 443 is not reaching this PC (another program uses it, or the router did not open it).");
+            if (!await WaitForCertificateAsync(ip!, router.LocalIp, HostPlan.TlsPort, CertificateTime, ct))
+                throw new IOException(HostPlan.NoCertificateProblem);
 
             Set(HostState.Running, "Hosting.", HostPlan.PublicUrl(ip!));
             Log.Info("Hosting: running.");
@@ -663,22 +666,44 @@ internal sealed class HostEngine : IAsyncDisposable
     }
 
     /// <summary>Connects to this PC's port 443 the way a guest does (no server name) and checks the certificate is valid for the IP.</summary>
-    private static async Task<bool> WaitForCertificateAsync(IPAddress ip, CancellationToken ct)
+    private static readonly TimeSpan CertificateTime = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Waits until Caddy answers with a valid certificate for the public address. A163: asks on this PC's own address and on its
+    /// home network address. A VPN's split tunnelling moves an excluded program's port to the home address only, so 127.0.0.1
+    /// stays silent although guests can get in.
+    /// </summary>
+    internal static async Task<bool> WaitForCertificateAsync(IPAddress ip, IPAddress lan, int port, TimeSpan patience, CancellationToken ct)
     {
-        for (var i = 0; i < 90; i++)
+        var until = DateTime.UtcNow + patience; // by the clock: a refused try alone can take 2 s on Windows
+        do
         {
-            try
+            var answers = await Task.WhenAll(HasCertificateAsync(IPAddress.Loopback, port, ip, ct), HasCertificateAsync(lan, port, ip, ct));
+            if (answers[0] || answers[1])
             {
-                using var tcp = new TcpClient();
-                await tcp.ConnectAsync(IPAddress.Loopback, HostPlan.TlsPort, ct);
-                await using var ssl = new SslStream(tcp.GetStream());
-                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = ip.ToString() }, ct);
+                if (!answers[0]) Log.Info("Hosting: the server answers on the home network address only (a VPN's split tunnelling does this).");
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or SocketException or System.Security.Authentication.AuthenticationException) { }
             await Task.Delay(1000, ct);
         }
+        while (DateTime.UtcNow < until);
         return false;
+    }
+
+    private static async Task<bool> HasCertificateAsync(IPAddress at, int port, IPAddress ip, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var tcp = new TcpClient(AddressFamily.InterNetwork);
+            await tcp.ConnectAsync(at, port, limit.Token);
+            await using var ssl = new SslStream(tcp.GetStream());
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = ip.ToString() }, limit.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or System.Security.Authentication.AuthenticationException) { return false; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; } // no answer in time
     }
 
     // ---------------- Job object: the server programs end with the companion ----------------
