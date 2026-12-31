@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.26 — testing build (2026-12-31)
 
 - **Hosting with a VPN on:** when a VPN is running, **Host from this PC** now shows what to change in its app so you can keep
   it on, with exact steps for Mullvad and NordVPN and general ones for others. Two buttons copy the program paths you need (A161).
