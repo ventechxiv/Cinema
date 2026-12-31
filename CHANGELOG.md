@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.25 — testing build (2026-12-31)
 
 - **Trusted rooms can join by themselves:** a new setting, **Join trusted rooms by themselves**, off by default. When it's on,
   the Join prompt has a "Join this room by itself next time" box, and My rooms has an **Auto-join** button. You then go
