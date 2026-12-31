@@ -133,6 +133,13 @@ internal sealed class InviteService : IDisposable
         if (RoomChannels.Contains(message.LogKind) && RoomCode.Find(text) is { } roomCode)
         {
             if (main.IsOwnRoomCode(roomCode)) return; // the host posting their own code
+            // A158: a room the player marked, only if the setting is on and nothing else is going on; otherwise ask as usual.
+            if (!PlayState.Busy(condition) && RoomCode.TryParse(roomCode, out var trusted, out _) && main.TryAutoJoin(roomCode, trusted!))
+            {
+                chat.Print($"[KittyCast] Joining \"{trusted!.Room}\", a room you trust. Turn this off in KittyCast's Settings or under My rooms.");
+                log.Information("A trusted room's code arrived in chat; joining it.");
+                return;
+            }
             if (!offers.ShouldOffer(who, roomCode, DateTime.UtcNow)) return;
             if (RoomCode.TryParse(roomCode, out var info, out var roomProblem))
             {

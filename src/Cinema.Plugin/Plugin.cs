@@ -226,8 +226,10 @@ public sealed class Plugin : IDalamudPlugin
         if (stuckStopHandled || (controller.StoppingFor < StopLimits.GiveUp && audioOnly.StoppingFor < StopLimits.GiveUp)) return;
         stuckStopHandled = true;
         log.Error("The capture companion did not confirm a stop within {Seconds} s; ending it.", StopLimits.GiveUp.TotalSeconds);
-        companion.Kill();
-        chat.Print("[KittyCast] The capture did not stop by itself, so KittyCast shut its capture helper down.");
+        if (companion.Kill())
+            chat.Print("[KittyCast] The capture did not stop by itself, so KittyCast shut its capture helper down.");
+        else
+            chat.PrintError("[KittyCast] The capture did not stop, and Windows would not let KittyCast shut its helper down. It may still be capturing: open Task Manager and end \"Cinema.Capture\", or close the game.");
     }
 
     // Pipe diagnostics (AUDIT A60: the watched picture took 76 s to reach the game; were messages queued?).
@@ -283,7 +285,7 @@ public sealed class Plugin : IDalamudPlugin
         if (message is IpcError error)
         {
             log.Warning("Capture companion: {Code}: {Message}", error.Code, error.Message);
-            if (error.Code is "hotkeyUnavailable" or "graphicsStuck") chat.PrintError("[KittyCast] " + error.Message);
+            if (error.Code is "hotkeyUnavailable" or "graphicsStuck" or "graphicsLost") chat.PrintError("[KittyCast] " + error.Message);
             if (error.Code == "graphicsStuck")
                 foreach (var step in FreezeHelp.Steps) chat.Print(step);
             return;
@@ -421,7 +423,19 @@ public sealed class Plugin : IDalamudPlugin
         poller.LoggedIn = clientState.IsLoggedIn;
         var now = DateTime.UtcNow;
         while (poller.WentLive.TryDequeue(out var key))
+        {
+            main.RoomWentLive(key); // A158
             if (main.NotifyRoom(key) is not null) notifyGate.WentLive(key, now);
+        }
+        var watching = live.IsWatching;
+        if (main.JoinRoomThatWentLive(PlayState.Busy(condition)) is { } trusted)
+        {
+            if (watching && trusted.Favorite) chat.Print($"[KittyCast] \"{trusted.Room}\", a room you starred, went live, so you're moving there. Take the star off under My rooms to stop this.");
+            else if (watching) chat.Print($"[KittyCast] \"{trusted.Room}\", a room you trust, went live, and the broadcast you were watching has ended, so you're moving there.");
+            else
+            chat.Print($"[KittyCast] \"{trusted.Room}\" went live, so you're joining it: you trust this room. Turn this off in KittyCast's Settings or under My rooms.");
+            log.Information("A trusted room went live; joining it.");
+        }
         foreach (var key in notifyGate.TakeReady(PlayState.Busy(condition), now))
         {
             if (main.NotifyRoom(key) is not { } room) continue; // notify turned off or room forgotten meanwhile

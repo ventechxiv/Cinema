@@ -83,7 +83,8 @@ public sealed class AudioOnlyController
     }
 
     /// <summary>Options for the next session, or new volumes/talk-over for the running one (the mic needs consent to be turned on).</summary>
-    public bool SetOptions(AudioOptions newOptions, bool micConsented = false)
+    /// <param name="label">What is captured with these options, for the indicator of a running session (A155).</param>
+    public bool SetOptions(AudioOptions newOptions, bool micConsented = false, string? label = null)
     {
         if (IpcValidator.ValidateAudio(newOptions) is not null || newOptions.Mode == AudioCaptureMode.CapturedWindow) return false;
         UpdateAudioOnly? update = null;
@@ -94,6 +95,7 @@ public sealed class AudioOnlyController
             if (turningMicOn && !micConsented && IsActiveLocked) return false;
             if (IsActiveLocked && newOptions.IsSilent) return false; // stop instead
             options = newOptions;
+            if (IsActiveLocked && !string.IsNullOrWhiteSpace(label)) sourceLabel = label;
             if (IsActiveLocked) update = new UpdateAudioOnly(activeSession, newOptions);
         }
         if (update is not null) send(update);

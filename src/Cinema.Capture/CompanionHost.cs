@@ -42,6 +42,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
         roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m), LiveFor);
         media = new MediaControls(SendAsync, CapturedProcess, !D3DContext.IsWine);
+        cts.Token.Register(LimitExit);
     }
 
     public async Task<int> RunAsync()
@@ -71,7 +72,8 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
 
         d3d = new D3DContext(welcome.AdapterLuid);
-        d3d.WatchGate(() => _ = SendAsync(new IpcError("graphicsStuck", "The picture froze: the graphics card stopped answering KittyCast. Here is how to clear it:")));
+        d3d.WatchGate(() => _ = SendAsync(new IpcError("graphicsStuck", "The picture froze: the graphics card stopped answering KittyCast. Here is how to clear it:")),
+            () => _ = Task.Run(OnGraphicsLostAsync));
         Log.Info($"Capture device ready on {d3d.AdapterName}{(D3DContext.IsWine ? " (Wine/Proton: watching only, pictures through shared memory)" : "")}.");
         _ = Task.Run(Host.ReportNow); // A76: tell the plugin whether hosting is set up
         CheckDesktopAudioExclusion();
@@ -98,6 +100,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         catch (IOException) { Log.Info("Pipe closed."); }
         catch (InvalidDataException ex) { Log.Error("Protocol error from plugin", ex); }
 
+        LimitExit();
         StopSession(null);
         await StopAudioOnlyAsync(null);
         await StopViewerAsync();
@@ -239,7 +242,7 @@ internal sealed class CompanionHost : IAsyncDisposable
                 LiveViewer created2;
                 try
                 {
-                    created2 = new LiveViewer(d3d!, startWatch, m => _ = SendAsync(m));
+                    created2 = new LiveViewer(d3d!, startWatch, OnWatchMessage);
                     viewer = created2;
                 }
                 finally
@@ -285,10 +288,10 @@ internal sealed class CompanionHost : IAsyncDisposable
                 _ = Task.Run(Host.AllowFirewallAsync);
                 return true;
             case HostStart:
-                _ = Task.Run(() => Host.StartAsync(cts.Token));
+                _ = Host.StartAsync(cts.Token);
                 return true;
             case HostStop:
-                _ = Task.Run(Host.StopAsync);
+                _ = Host.StopAsync();
                 return true;
             // A81: room codes.
             case RoomCodeOpen roomOpen:
@@ -330,7 +333,7 @@ internal sealed class CompanionHost : IAsyncDisposable
                 if (audioOnly is not null && audioOnlyId == request.MediaSessionId)
                 {
                     previous = DetachBroadcasterLocked();
-                    created = new LiveBroadcaster(d3d!, request, m => _ = SendAsync(m));
+                    created = new LiveBroadcaster(d3d!, request, OnLiveStatus);
                     broadcaster = created;
                     audioOnly.Broadcaster = created;
                 }
@@ -338,7 +341,7 @@ internal sealed class CompanionHost : IAsyncDisposable
             else if (session is not null && session.SessionId == request.MediaSessionId)
             {
                 previous = DetachBroadcasterLocked();
-                created = new LiveBroadcaster(d3d!, request, m => _ = SendAsync(m));
+                created = new LiveBroadcaster(d3d!, request, OnLiveStatus);
                 broadcaster = created;
                 session.Broadcaster = created;
                 if (audio is not null) audio.Broadcaster = created;
@@ -511,9 +514,60 @@ internal sealed class CompanionHost : IAsyncDisposable
     private static void EndStuckProcess(string why)
     {
         Log.Error($"{why}. Ending the capture companion so nothing keeps running.");
+        Log.Flush(500);
         using var self = System.Diagnostics.Process.GetCurrentProcess();
         self.Kill();
     }
+
+    /// <summary>A142: a broadcast that failed is over for the plugin, so it must also leave its room and free what it holds.</summary>
+    private void OnLiveStatus(LiveStatus status)
+    {
+        _ = SendAsync(status);
+        if (status.State != Cinema.Shared.Live.LiveState.Failed) return;
+        _ = Task.Run(() =>
+        {
+            LiveBroadcaster? failed = null;
+            lock (sessionGate)
+            {
+                if (broadcaster?.LiveId == status.LiveId) failed = DetachBroadcasterLocked();
+                if (failed is not null) endingLive = EndAsync(failed, "The failed broadcast");
+            }
+        });
+    }
+
+    /// <summary>A142: the same for watching.</summary>
+    private void OnWatchMessage(IpcMessage message)
+    {
+        _ = SendAsync(message);
+        if (message is WatchStatus { State: Cinema.Shared.Live.LiveState.Failed } failed) _ = Task.Run(() => StopViewerAsync(failed.WatchId));
+    }
+
+    /// <summary>A148: the graphics driver was reset or updated. Nothing here can draw any more; a new companion can.</summary>
+    private async Task OnGraphicsLostAsync()
+    {
+        await Task.WhenAny(SendAsync(new IpcError("graphicsLost",
+            "Your graphics card was reset, so sharing, watching and hosting stopped. Close the KittyCast window and open it again to carry on.")), Task.Delay(1000));
+        try { await cts.CancelAsync(); } catch (ObjectDisposedException) { }
+    }
+
+    private int exitLimited;
+
+    /// <summary>
+    /// A149: the companion is ending (the game closed or crashed). It normally takes a second or two; if something hangs, it
+    /// must not live on without the game, still capturing or hosting.
+    /// </summary>
+    private void LimitExit()
+    {
+        if (Interlocked.Exchange(ref exitLimited, 1) != 0) return;
+        new Thread(() =>
+        {
+            Thread.Sleep(ExitLimit);
+            EndStuckProcess($"Still not closed after {ExitLimit.TotalSeconds:0} s");
+        }) { IsBackground = true, Name = "KittyCast exit limit" }.Start();
+    }
+
+    /// <summary>Closing the router's ports alone may take 15 s when it answers slowly.</summary>
+    private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(35);
 
     private async Task OnSessionStopped(CaptureSession origin, StopReason reason, string? detail)
     {

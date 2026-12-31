@@ -91,8 +91,9 @@ internal sealed partial class MainWindow
             Row("Last companion error", companion.LastError ?? "–");
             ImGui.EndTable();
         }
-        if (restarting) ImGui.BeginDisabled();
-        if (Theme.Button(restarting ? "Restarting…" : "Restart companion"))
+        var busy = restarting; // A153: changes while this is drawn
+        ImGui.BeginDisabled(busy);
+        if (Theme.Button(busy ? "Restarting…" : "Restart companion"))
         {
             // Stop() waits for the process to exit; never block the render thread on it.
             restarting = true;
@@ -102,8 +103,8 @@ internal sealed partial class MainWindow
                 finally { restarting = false; }
             });
         }
-        if (restarting && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Restarting…");
-        if (restarting) ImGui.EndDisabled();
+        if (busy && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Restarting…");
+        ImGui.EndDisabled();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stops any capture and relaunches Cinema.Capture.");
     }
 

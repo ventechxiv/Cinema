@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- **Trusted rooms can join by themselves:** a new setting, **Join trusted rooms by themselves**, off by default. When it's on,
+  the Join prompt has a "Join this room by itself next time" box, and My rooms has an **Auto-join** button. You then go
+  straight in when that room goes live (within about a minute), or when its code is posted in FC, party, linkshell or tell chat.
+  It never does this while you share, watch, fight or are in a duty, or for 10 minutes after you leave. If the host makes a new
+  code, it asks again (A158).
+- **Star your favorite rooms:** with that setting on, each room under My rooms has a star. When a starred room goes live, you
+  join it first, and you're moved there even if you're watching a room without a star (A159).
+- **When a broadcast ends**, a trusted room that goes live a minute or more later takes over, so you aren't left in an empty room (A160).
+- **"Went live" is not announced again** after a short internet hiccup (A160).
+- **Watched sound follows your headset:** unplugging it, or picking another output in Windows, no longer silences the
+  stream for good. The sound moves to the new device within a few seconds (A141).
+- **No hidden guests:** a join you cancelled, or one that failed, can't slip into the room later (A142).
+- **The last picture arrives:** when a video is paused or a page finishes loading, you and your viewers see the final
+  picture, not the one just before it (A143).
+- **Going live again right after stopping** works with Host from this PC. It used to fail with "Not hosting" (A144).
+- **Hosting without a home network** says so, instead of blaming the router. PCs that share their connection with Hyper-V can
+  host now (A145).
+- **Router ports are closed** even if you stop while hosting is still opening them (A146).
+- **Sturdier capture helper:** a full disk, a last line from the server, a short server secret or a hanging game can no
+  longer end it or hold it up. If the game crashes, the helper ends with it. If your graphics card is reset, KittyCast says so and
+  you can carry on by reopening its window (A147–A150, A156).
+- **Join prompts hold still:** when a newer invite replaces the one on screen, the buttons wait a second, so you can't join
+  the wrong room by accident. An old "screens placed" message no longer hides the next invite (A151, A152).
+- **Sound only:** the indicator names the new source when you switch while capturing (A155).
+- **Clearer connection message** when a host's server doesn't answer: it used to be cut off in the middle (A157).
+- Smaller fixes for Undo, Redo and Restart companion, and for saving the watch volume (A153, A154).
+
 ## 0.1.0.24 — testing build (2026-12-31)
 
 - **Your crop stays on:** pressing **Refresh** while the window you share is minimised no longer drops the area you

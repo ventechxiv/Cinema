@@ -33,18 +33,18 @@ internal sealed class Upnp
     /// <summary>The LAN address of the physical adapter that has a default gateway, or null.</summary>
     public static IPAddress? FindLanAddress()
     {
+        var found = new List<(string Name, IPAddress Address)>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (nic.OperationalStatus != OperationalStatus.Up) continue;
             if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-            if (Regex.IsMatch(nic.Description + " " + nic.Name, "Tunnel|VPN|WireGuard|TAP|Wintun|NordLynx|Virtual|Hyper-V|VMware|VirtualBox|Tailscale|ZeroTier", RegexOptions.IgnoreCase))
-                continue;
             var props = nic.GetIPProperties();
             if (!props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
             var v4 = props.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
-            if (v4 is not null) return v4.Address;
+            if (v4 is not null) found.Add((nic.Description + " " + nic.Name, v4.Address));
         }
-        return null;
+        var pick = HostPlan.PickAdapter(found.Select(f => f.Name).ToList()); // A145
+        return pick < 0 ? null : found[pick].Address;
     }
 
     /// <summary>Finds the router's WAN service, or null when no router answers (UPnP off or not supported).</summary>

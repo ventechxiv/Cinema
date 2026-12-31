@@ -100,7 +100,7 @@ public class RoomCodeTests
         }
         Assert.Equal("password", IpcValidator.Validate(new RoomCodeOpen("Movie Night", "nothex", Key, Secret)));
         Assert.Equal("room", IpcValidator.Validate(new RoomCodeOpen("", password, Key, Secret)));
-        Assert.Equal("apiSecret", IpcValidator.Validate(new RoomCodeOpen("Movie Night", password, Key, "x")));
+        Assert.Equal("apiSecret", IpcValidator.Validate(new RoomCodeOpen("Movie Night", password, Key, "")));
         Assert.Equal("lastJoiner", IpcValidator.Validate(new RoomCodeStatus(true, null, 1, "bad\u0007name")));
         Assert.Equal("joined", IpcValidator.Validate(new RoomCodeStatus(true, null, -1, null)));
     }

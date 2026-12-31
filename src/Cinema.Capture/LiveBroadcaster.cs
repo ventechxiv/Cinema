@@ -63,6 +63,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private string? detail;
     private long framesSent;
     private long framesDropped;
+    private Task? connecting; // A142
     private Task? videoWorker;
     private Task? audioWorker;
     private Task? statusWorker;
@@ -118,7 +119,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            await room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = false }, timeout.Token);
+            connecting = room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = false }, CancellationToken.None);
+            await connecting.WaitAsync(timeout.Token);
+            if (Volatile.Read(ref disposed) != 0) return;
 
             if (start.Audio)
             {
@@ -153,6 +156,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         catch (Exception ex) when (!stop.IsCancellationRequested || ex is OperationCanceledException)
         {
             var message = ex is OperationCanceledException ? "The server did not answer within 15 seconds." : ex.Message;
+            if (stop.IsCancellationRequested) { Log.Info($"Live {start.LiveId}: going live was cancelled."); return; }
             Log.Error($"Live {start.LiveId}: could not go live", ex);
             SetState(LiveState.Failed, "Could not connect: " + message);
         }
@@ -676,13 +680,12 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         HardwareH264Encoder? running;
         lock (d3d.Gate) { running = encoder; encoder = null; }
         running?.Dispose();
-        try { await room.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (Exception ex) { Log.Warn($"Leaving the room did not finish cleanly: {ex.Message}"); }
+        var left = await RoomExit.LeaveAsync(room, connecting, $"Live {start.LiveId}");
         await ReleaseVideoAsync();
         audioTrack?.Dispose();
         audio?.Dispose();
         priority?.Dispose();
-        room.Dispose();
+        if (left) room.Dispose();
         lock (d3d.Gate) scaler?.Dispose();
         scaler = null;
         stop.Dispose();

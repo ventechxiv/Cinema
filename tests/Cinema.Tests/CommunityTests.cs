@@ -122,8 +122,13 @@ public class CommunityTests
         Assert.False(s.Report("a", new(LiveNowState.Live, 2), 0));
         s.Report("a", new(LiveNowState.Offline), 0);
         Assert.True(s.Report("a", new(LiveNowState.Live, 1), 0));
+        for (var i = 1; i < LiveNowSchedule.GoneAfter; i++) s.Report("a", new(LiveNowState.Unreachable), 0);
+        Assert.False(s.Report("a", new(LiveNowState.Live, 1), 0)); // A160: a hiccup, it was live all along
+        for (var i = 0; i < LiveNowSchedule.GoneAfter; i++) s.Report("a", new(LiveNowState.Unreachable), 0);
+        Assert.True(s.Report("a", new(LiveNowState.Live, 1), 0)); // the host was really away
+        s.Report("a", new(LiveNowState.Offline), 0);
         s.Report("a", new(LiveNowState.Unreachable), 0);
-        Assert.True(s.Report("a", new(LiveNowState.Live, 1), 0));
+        Assert.True(s.Report("a", new(LiveNowState.Live, 1), 0)); // not live before the hiccup
     }
 
     [Theory]

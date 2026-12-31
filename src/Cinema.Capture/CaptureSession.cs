@@ -15,7 +15,7 @@ namespace Cinema.Capture;
 /// </summary>
 internal sealed unsafe class CaptureSession : IDisposable
 {
-    private const int PoolBuffers = 2;
+    private const int PoolBuffers = 3; // one may be held back (A143)
 
     private readonly D3DContext d3d;
     private readonly GraphicsCaptureItem item;
@@ -156,20 +156,37 @@ internal sealed unsafe class CaptureSession : IDisposable
     }
 
     private const int RepeatCheckMs = 100;
+
+    /// <summary>
+    /// A143: the newest picture, left out because it came too soon after the one before. If the source then stands still
+    /// (a video paused, a page done loading) it is the one to show, so it is handed on once its time has come.
+    /// </summary>
+    private volatile Direct3D11CaptureFrame? heldFrame;
+
+    private TimeSpan MinInterval => TimeSpan.FromSeconds(1.0 / options.MaxFps);
+
+    private static TimeSpan QpcNow() => TimeSpan.FromSeconds(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
     private Timer? repeat;
 
     /// <summary>A139: gives the broadcast the last picture again when it needs one and the source delivers none.</summary>
     private void RepeatIfNeeded()
     {
-        if (disposed || Broadcaster is not { NeedsPicture: true }) return;
+        if (disposed || (heldFrame is null && Broadcaster is not { NeedsPicture: true })) return;
         if (!Monitor.TryEnter(gate)) return; // a picture is being handled right now; look again next time
         try
         {
-            if (!disposed && latestSrv is not null) Broadcaster?.OnFrame(latestSrv, latestWidth, latestHeight);
+            if (disposed) return;
+            if (heldFrame is { } last && QpcNow() - last.SystemRelativeTime >= MinInterval)
+            {
+                heldFrame = null;
+                using (last) AcceptLocked(last);
+                return;
+            }
+            if (latestSrv is not null && Broadcaster is { NeedsPicture: true } live) live.OnFrame(latestSrv, latestWidth, latestHeight);
         }
         catch (Exception ex)
         {
-            Log.Error("Repeating the last picture failed", ex);
+            FrameFailed(ex);
         }
         finally
         {
@@ -204,17 +221,20 @@ internal sealed unsafe class CaptureSession : IDisposable
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
+        Direct3D11CaptureFrame? frame = null;
         try
         {
-            using var frame = sender.TryGetNextFrame();
+            frame = sender.TryGetNextFrame();
             if (frame is null) return;
 
             lock (gate)
             {
                 if (disposed) return;
+                heldFrame?.Dispose(); // this one is newer
+                heldFrame = null;
                 Interlocked.Increment(ref sourceFrames);
                 // Frame age on the QPC clock (SystemRelativeTime is QPC-based), for the A/V offset readout.
-                var ageMs = (TimeSpan.FromSeconds(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency) - frame.SystemRelativeTime).TotalMilliseconds;
+                var ageMs = (QpcNow() - frame.SystemRelativeTime).TotalMilliseconds;
                 // Usually negative (~-10…-15 ms): WGC stamps a frame with the vsync it will be shown at, not when it was drawn.
                 if (ageMs is > -1_000 and < 5_000) { videoLatencySumMs += ageMs; videoLatencyCount++; }
 
@@ -225,56 +245,74 @@ internal sealed unsafe class CaptureSession : IDisposable
                     sender.Recreate(d3d.WinRtDevice!, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolBuffers, content);
                 }
 
-                var minInterval = TimeSpan.FromSeconds(1.0 / options.MaxFps);
                 // Allow 10% jitter so a 30 FPS cap on a 60 Hz source is not reduced to 20.
-                if (lastAccepted != TimeSpan.MinValue && frame.SystemRelativeTime - lastAccepted < minInterval * 0.9)
+                if (lastAccepted != TimeSpan.MinValue && frame.SystemRelativeTime - lastAccepted < MinInterval * 0.9)
                 {
                     Interlocked.Increment(ref skippedFrames);
+                    heldFrame = frame;
+                    frame = null;
                     return;
                 }
-                lastAccepted = frame.SystemRelativeTime;
-
-                if (content.Width < CaptureLimits.MinDimension || content.Height < CaptureLimits.MinDimension) return;
-
-                // Keep the whole frame (GPU copy) so a region change can be shown without a new frame.
-                var start = Stopwatch.GetTimestamp();
-                EnsureLatest(content.Width, content.Height);
-                ID3D11Texture2D* texture = null;
-                try
-                {
-                    texture = GraphicsInterop.GetTexture(frame.Surface);
-                    var full = new D3D11_BOX(0, 0, 0, content.Width, content.Height, 1);
-                    lock (d3d.Gate)
-                    {
-                        d3d.Step = "capture: copying the screen";
-                        d3d.Context->CopySubresourceRegion((ID3D11Resource*)latest, 0, 0, 0, 0, (ID3D11Resource*)texture, 0, &full);
-                    }
-                }
-                finally
-                {
-                    if (texture is not null) texture->Release();
-                }
-
-                if (DeliverLocked())
-                {
-                    copyMsTotal += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                    Interlocked.Increment(ref deliveredFrames);
-                }
-
-                // Viewers get every accepted frame, whether or not the local preview took it.
-                Broadcaster?.OnFrame(latestSrv, latestWidth, latestHeight);
+                AcceptLocked(frame);
             }
-        }
-        catch (COMException ex) when (ex.HResult is unchecked((int)0x887A0005) or unchecked((int)0x887A0007))
-        {
-            // DXGI_ERROR_DEVICE_REMOVED / DEVICE_RESET
-            RaiseStopped(StopReason.DeviceLost, "The graphics device was lost.");
         }
         catch (Exception ex)
         {
-            Log.Error("Frame handling failed", ex);
-            RaiseStopped(StopReason.Error, ex.Message);
+            FrameFailed(ex);
         }
+        finally
+        {
+            frame?.Dispose();
+        }
+    }
+
+    private void FrameFailed(Exception ex)
+    {
+        if (ex is COMException { HResult: unchecked((int)0x887A0005) or unchecked((int)0x887A0007) })
+        {
+            // DXGI_ERROR_DEVICE_REMOVED / DEVICE_RESET
+            RaiseStopped(StopReason.DeviceLost, "The graphics device was lost.");
+            return;
+        }
+        Log.Error("Frame handling failed", ex);
+        RaiseStopped(StopReason.Error, ex.Message);
+    }
+
+    /// <summary>Copies a picture and hands it to the preview and the broadcast. Caller holds <c>gate</c> and disposes the frame.</summary>
+    private void AcceptLocked(Direct3D11CaptureFrame frame)
+    {
+        var content = frame.ContentSize;
+        lastAccepted = frame.SystemRelativeTime;
+
+        if (content.Width < CaptureLimits.MinDimension || content.Height < CaptureLimits.MinDimension) return;
+
+        // Keep the whole frame (GPU copy) so a region change can be shown without a new frame.
+        var start = Stopwatch.GetTimestamp();
+        EnsureLatest(content.Width, content.Height);
+        ID3D11Texture2D* texture = null;
+        try
+        {
+            texture = GraphicsInterop.GetTexture(frame.Surface);
+            var full = new D3D11_BOX(0, 0, 0, content.Width, content.Height, 1);
+            lock (d3d.Gate)
+            {
+                d3d.Step = "capture: copying the screen";
+                d3d.Context->CopySubresourceRegion((ID3D11Resource*)latest, 0, 0, 0, 0, (ID3D11Resource*)texture, 0, &full);
+            }
+        }
+        finally
+        {
+            if (texture is not null) texture->Release();
+        }
+
+        if (DeliverLocked())
+        {
+            copyMsTotal += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Interlocked.Increment(ref deliveredFrames);
+        }
+
+        // Viewers get every accepted frame, whether or not the local preview took it.
+        Broadcaster?.OnFrame(latestSrv, latestWidth, latestHeight);
     }
 
     /// <summary>
@@ -489,6 +527,8 @@ internal sealed unsafe class CaptureSession : IDisposable
         {
             pool.FrameArrived -= OnFrameArrived;
             item.Closed -= OnItemClosed;
+            heldFrame?.Dispose();
+            heldFrame = null;
             pool.Dispose();
             memory?.Dispose();
             memory = null;

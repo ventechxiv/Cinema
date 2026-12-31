@@ -543,6 +543,20 @@ the Radio Part 1 checklist below.
    A138: confirm a capture and press Ctrl+Shift+F12 at once, a few times: it always ends with nothing captured.
    A139 (**2nd PC or a friend**): share a paused video and go live: they see it. Crop it: they see the crop.
    A140: paste a room code from someone who hosts from their PC: it says "the host's own PC", no numbers.
+   A141 (**2nd PC or a friend**): watch a stream with sound, unplug the headset (or pick another output in Windows), plug it
+   back in: the sound follows within a few seconds each time.
+   A144: Host from this PC: go live, Stop broadcast, Go live again at once: it goes live.
+   A151: have two room codes posted in a row: the prompt's buttons are grey for a second each time it changes.
+   A153: Decorate: add a screen, press Undo and Redo until each greys out: the window stays as it should.
+   A158 (**2nd PC or a friend**): Settings, turn on **Join trusted rooms by themselves**. A friend posts a room code in FC or party
+   chat: tick "Join this room by itself next time" and Join. Leave, wait 10 minutes, have the code posted again: you join
+   without a prompt and chat says so. Then have the friend stop and go live again without posting anything: you join within
+   about a minute (after a duty, if you're in one). With the setting off, or after the friend presses New room code, it asks.
+   A159 (**two friends' rooms**): star room B under My rooms, with Auto-join on for both. Watch room A, then B goes live: within about
+   a minute you move to B, sound and picture follow, and chat says so. Star A too: watching A, B going live no longer moves you.
+   A160: no stars. Watch A, A stops; more than a minute later B goes live: you move to B. Turn your internet off for a minute while A
+   is live and you're not in it: it isn't joined or announced again.
+   A155: Sound only: switch the source while it captures: the indicator names the new one.
 2. A98: Settings shows your own-server keys as set (if you had any); Cinema.json has
    `LiveApiKeyProtected` / `LiveApiSecretProtected` and no plain `LiveApiKey` / `LiveApiSecret`.
 3. A106 (A96): Host from this PC → Go live without pressing Set up: the status says "Updating the server

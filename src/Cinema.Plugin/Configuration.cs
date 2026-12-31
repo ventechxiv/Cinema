@@ -168,6 +168,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool OfferCodesFromTells { get; set; } = true;
     /// <summary>A100: room and screen codes posted in FC, party, alliance and linkshell chat open the prompt.</summary>
     public bool OfferCodesFromGroups { get; set; } = true;
+    /// <summary>A158: rooms the player marked join by themselves when their code is posted in chat.</summary>
+    public bool AutoJoinTrustedRooms { get; set; }
     /// <summary>Index into the invite lifetimes offered under Share.</summary>
     public int InviteLifetimeIndex { get; set; }
 

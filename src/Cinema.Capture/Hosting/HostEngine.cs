@@ -364,13 +364,20 @@ internal sealed class HostEngine : IAsyncDisposable
 
     // ---------------- Start / stop ----------------
 
-    public async Task StartAsync(CancellationToken companion)
+    /// <summary>Starts hosting off the caller's thread. Requests run in the order they were made (A144).</summary>
+    public Task StartAsync(CancellationToken companion)
     {
         var run = gate.BeginStart(companion);
+        var turn = gate.WaitAsync(run.Token);
+        return Task.Run(() => StartAsync(run, turn));
+    }
+
+    private async Task StartAsync(CancellationTokenSource run, Task turn)
+    {
         var ct = run.Token;
         try
         {
-            await gate.WaitAsync(ct);
+            await turn;
         }
         catch (OperationCanceledException)
         {
@@ -401,7 +408,7 @@ internal sealed class HostEngine : IAsyncDisposable
             router = await Upnp.FindAsync(ct);
             if (router is null)
             {
-                Set(HostState.Failed, HostPlan.NoRouterProblem);
+                Set(HostState.Failed, Upnp.FindLanAddress() is null ? HostPlan.NoNetworkProblem : HostPlan.NoRouterProblem);
                 return;
             }
             var ip = await router.GetExternalAddressAsync(ct);
@@ -421,7 +428,8 @@ internal sealed class HostEngine : IAsyncDisposable
             {
                 // A94: never take over a forward the player (or another program) made; A93: clear our own leftovers.
                 RouterForward? existing = null;
-                try { existing = await router.GetForwardAsync(port, protocol, ct); }
+                var known = false;
+                try { existing = await router.GetForwardAsync(port, protocol, ct); known = true; }
                 catch (UpnpException ex) { Log.Warn($"Hosting: the router could not say what {RouterForwards.Proto(protocol)} {port} forwards to ({ex.Message}); adding ours."); }
                 switch (RouterForwards.Decide(existing, thisPc))
                 {
@@ -435,8 +443,19 @@ internal sealed class HostEngine : IAsyncDisposable
                         await router.RemoveForwardAsync(port, protocol, ct);
                         break;
                 }
-                await AddForwardAsync(port, protocol, ct);
-                opened.Add((port, protocol));
+                // A146: listed first, so that a start interrupted here (the router may already have opened it) still closes it.
+                // Not when the router could not say what is there: that might be somebody else's.
+                if (known) opened.Add((port, protocol));
+                try
+                {
+                    await AddForwardAsync(port, protocol, ct);
+                }
+                catch (UpnpException)
+                {
+                    opened.Remove((port, protocol)); // refused: nothing was opened
+                    throw;
+                }
+                if (!known) opened.Add((port, protocol));
             }
             lastRenewUtc = DateTime.UtcNow;
             var listed = new List<string>();
@@ -481,10 +500,17 @@ internal sealed class HostEngine : IAsyncDisposable
         }
     }
 
-    public async Task StopAsync()
+    /// <summary>Stops hosting off the caller's thread, before any start requested later (A144).</summary>
+    public Task StopAsync()
     {
         gate.CancelStart(); // A95: a start in progress gives up the gate at its next await
-        await gate.WaitAsync();
+        var turn = gate.WaitAsync();
+        return Task.Run(() => StopAsync(turn));
+    }
+
+    private async Task StopAsync(Task turn)
+    {
+        await turn;
         try
         {
             if (state is not (HostState.Running or HostState.Starting or HostState.Failed)) { Report(); return; }
@@ -596,11 +622,26 @@ internal sealed class HostEngine : IAsyncDisposable
         if (job != 0) AssignProcessToJobObject(job, p.Handle);
         var log = new StreamWriter(Path.Combine(LogDir, logName + ".log"), append: false) { AutoFlush = true };
         var sync = new object();
-        void Line(string? l) { if (l is null) return; lock (sync) log.WriteLine(l); }
+        var closed = false; // A147: the last lines can arrive after Exited; writing them to the closed file ended the companion
+        void Line(string? l)
+        {
+            if (l is null) return;
+            lock (sync)
+            {
+                if (closed) return;
+                try { log.WriteLine(l); }
+                catch (IOException) { } // a full disk must not end the companion either
+            }
+        }
         p.OutputDataReceived += (_, e) => Line(e.Data);
         p.ErrorDataReceived += (_, e) => Line(e.Data);
         p.EnableRaisingEvents = true;
-        p.Exited += (_, _) => { lock (sync) log.Dispose(); };
+        p.Exited += (_, _) => { lock (sync)
+            {
+                closed = true;
+                try { log.Dispose(); } catch (IOException) { }
+            }
+        };
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         return p;

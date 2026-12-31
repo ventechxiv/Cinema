@@ -86,13 +86,13 @@ internal sealed partial class MainWindow
         if (!canAdd) ImGui.EndDisabled();
         if (!layout.CanAdd) ImGui.TextColored(Theme.Muted, $"Up to {ScreenLimits.MaxScreensPerLocation} screens per place.");
         else NextOnLine("Undo");
-        if (!layout.CanUndo) ImGui.BeginDisabled();
+        ImGui.BeginDisabled(!layout.CanUndo); // A153: the press may change CanUndo, so the end never asks again
         if (Theme.Button("Undo")) { layout.Undo(); editInProgress = false; }
-        if (!layout.CanUndo) ImGui.EndDisabled();
+        ImGui.EndDisabled();
         ImGui.SameLine();
-        if (!layout.CanRedo) ImGui.BeginDisabled();
+        ImGui.BeginDisabled(!layout.CanRedo);
         if (Theme.Button("Redo")) { layout.Redo(); editInProgress = false; }
-        if (!layout.CanRedo) ImGui.EndDisabled();
+        ImGui.EndDisabled();
     }
 
     /// <summary>A89: copy this place's screens as a code, or paste a friend's.</summary>

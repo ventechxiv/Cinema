@@ -84,18 +84,32 @@ internal sealed class CompanionClient : IDisposable
 
     public void Send(IpcMessage message)
     {
+        // A156: the companion ends itself on a message that breaks the rules, and with it whatever is running.
+        if (IpcValidator.Validate(message) is { } problem)
+        {
+            log.Error("Not sending an invalid {Kind} to the capture companion ({Problem}).", message.GetType().Name, problem);
+            return;
+        }
         Channel<IpcMessage>? box;
         lock (gate) box = outbox;
         box?.Writer.TryWrite(message);
     }
 
-    /// <summary>A134: ends a companion that no longer answers. The connection then closes by itself (<see cref="Disconnected"/>).</summary>
-    public void Kill()
+    /// <summary>A134: ends a companion that no longer answers. The connection then closes by itself (<see cref="Disconnected"/>). False if Windows refused.</summary>
+    public bool Kill()
     {
         lock (gate)
         {
-            try { if (process is { HasExited: false } p) p.Kill(entireProcessTree: true); }
-            catch (Exception ex) { log.Error(ex, "The capture companion could not be ended."); }
+            try
+            {
+                if (process is { HasExited: false } p) p.Kill(entireProcessTree: true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                log.Error(ex, "The capture companion could not be ended.");
+                return false;
+            }
         }
     }
 

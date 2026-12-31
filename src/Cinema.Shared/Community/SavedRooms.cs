@@ -18,6 +18,10 @@ public sealed class SavedRoom
     public DateTime LastJoinedUtc { get; set; }
     /// <summary>A105: tell the player when this room goes live (off by default; room codes only).</summary>
     public bool Notify { get; set; }
+    /// <summary>A158: join by itself when it goes live or this exact code is posted in chat (off by default; room codes only).</summary>
+    public bool AutoJoin { get; set; }
+    /// <summary>A159: starred: among the rooms that join by themselves, this one wins. Does nothing without AutoJoin.</summary>
+    public bool Favorite { get; set; }
     /// <summary>A116: set for invites only: when the invite stops working.</summary>
     public DateTime? ExpiresUtc { get; set; }
     /// <summary>A116: an invite's server address (an expired invite can no longer be read for it).</summary>
@@ -75,6 +79,7 @@ public static class SavedRooms
         // A room code beats an invite: it doesn't expire and can say whether the room is live.
         if (!already || pasted!.RoomCode is not null || entry.IsInvite() || roomCodeDead)
         {
+            if (!SameRoomCode(entry.Code, pasted!.Code)) entry.AutoJoin = false; // A158: a new code or server is asked about again
             entry.Code = pasted!.Code;
             entry.Server = pasted.Invite is null ? "" : pasted.ServerUrl;
             entry.ExpiresUtc = pasted.Invite?.Expires.UtcDateTime;
@@ -90,8 +95,10 @@ public static class SavedRooms
         SavedRoom? dropped = null;
         while (rooms.Count > Max)
         {
-            dropped = rooms[^1];
-            rooms.RemoveAt(rooms.Count - 1);
+            var at = rooms.FindLastIndex(r => !r.Favorite && r != entry); // A159: starred rooms go last
+            if (at < 0) at = rooms.Count - 1;
+            dropped = rooms[at];
+            rooms.RemoveAt(at);
         }
         return new SaveResult(entry, already, dropped);
     }
@@ -117,6 +124,30 @@ public static class SavedRooms
         entry.Host = h;
         return true;
     }
+
+    /// <summary>A158: true when the player chose "join by itself" for exactly this code: same server, room and password.</summary>
+    public static bool IsTrusted(IEnumerable<SavedRoom> rooms, string code) =>
+        rooms.Any(r => r.AutoJoin && !r.IsInvite() && SameRoomCode(r.Code, code));
+
+    /// <summary>A158: sets "join by itself" for a saved room code. False when that code is not saved.</summary>
+    public static bool Trust(IEnumerable<SavedRoom> rooms, string code)
+    {
+        if (rooms.FirstOrDefault(r => !r.IsInvite() && SameRoomCode(r.Code, code)) is not { } room) return false;
+        room.AutoJoin = true;
+        return true;
+    }
+
+    /// <summary>
+    /// A159: which of the trusted rooms that just went live to join: a starred one first. While the player is watching, only a
+    /// starred room may take over, and never from another starred room.
+    /// </summary>
+    /// <param name="current">The saved room being watched, if it is a saved one.</param>
+    public static SavedRoom? PickWentLive(IEnumerable<SavedRoom> wentLive, bool watching, SavedRoom? current) =>
+        wentLive.Where(r => r.AutoJoin && !r.IsInvite() && (!watching || (r.Favorite && current is not { Favorite: true })))
+            .OrderByDescending(r => r.Favorite).FirstOrDefault();
+
+    private static bool SameRoomCode(string a, string b) =>
+        RoomCode.TryParse(a, out var x, out _) && RoomCode.TryParse(b, out var y, out _) && x == y;
 
     public static bool Forget(List<SavedRoom> rooms, string? key) =>
         key is not null && rooms.RemoveAll(r => KeyOf(r) == key) > 0;

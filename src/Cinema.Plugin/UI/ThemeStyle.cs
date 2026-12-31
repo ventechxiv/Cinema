@@ -127,7 +127,7 @@ internal static partial class Theme
     }
 
     /// <summary>A129: a small quiet icon (minimise, lock) that lights up under the mouse.</summary>
-    public static bool IconButton(string id, FontAwesomeIcon icon, float size)
+    public static bool IconButton(string id, FontAwesomeIcon icon, float size, Vector4? colour = null)
     {
         var at = ImGui.GetCursorScreenPos();
         var clicked = ImGui.InvisibleButton(id, new Vector2(size));
@@ -138,7 +138,7 @@ internal static partial class Theme
         var glyph = icon.ToIconString();
         var font = ImGui.GetFontSize() * 0.75f;
         var glyphSize = ImGui.CalcTextSize(glyph) * 0.75f;
-        draw.AddText(ImGui.GetFont(), font, at + (new Vector2(size) - glyphSize) / 2, ImGui.GetColorU32(hovered ? Text : Muted), glyph);
+        draw.AddText(ImGui.GetFont(), font, at + (new Vector2(size) - glyphSize) / 2, ImGui.GetColorU32(colour ?? (hovered ? Text : Muted)), glyph);
         ImGui.PopFont();
         return clicked;
     }

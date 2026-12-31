@@ -34,6 +34,7 @@ public sealed class LiveNowSchedule
         public LiveNowResult Last;
         public long DueMs;
         public int Failures;
+        public LiveNowState LastAnswer; // Live or Offline, whichever the host said last
     }
 
     private readonly Dictionary<string, Entry> rooms = new(StringComparer.Ordinal);
@@ -54,11 +55,18 @@ public sealed class LiveNowSchedule
         return due;
     }
 
-    /// <summary>Records an answer. True when the room just went from not live (Offline or Unreachable) to Live.</summary>
+    /// <summary>A160: a room that was live and then can't be reached counts as ended after this many checks (about 3 minutes).</summary>
+    public const int GoneAfter = 3;
+
+    /// <summary>
+    /// Records an answer. True when the room just went from not live (Offline or Unreachable) to Live. A short hiccup of
+    /// someone's internet while it stays live does not count (A160): that would announce, or join, every live room again.
+    /// </summary>
     public bool Report(string key, LiveNowResult result, long nowMs)
     {
         if (!rooms.TryGetValue(key, out var e)) return false;
         var before = e.Last.State;
+        var hiccup = before == LiveNowState.Unreachable && e.LastAnswer == LiveNowState.Live && e.Failures < GoneAfter;
         e.Last = result;
         switch (result.State)
         {
@@ -74,7 +82,8 @@ public sealed class LiveNowSchedule
                 e.DueMs = nowMs + (long)Every.TotalMilliseconds;
                 break;
         }
-        return result.State == LiveNowState.Live && before is LiveNowState.Offline or LiveNowState.Unreachable;
+        if (result.State is LiveNowState.Live or LiveNowState.Offline) e.LastAnswer = result.State;
+        return result.State == LiveNowState.Live && (before is LiveNowState.Offline or LiveNowState.Unreachable) && !hiccup;
     }
 
     public LiveNowResult StateOf(string key) => rooms.TryGetValue(key, out var e) ? e.Last : default;

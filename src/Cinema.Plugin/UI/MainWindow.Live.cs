@@ -617,6 +617,16 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Muted, "Group chats are Free Company, party, alliance and linkshells. Prompts wait until combat or a duty is over, "
             + "and each person can open at most one every 30 seconds.");
         ImGui.PopTextWrapPos();
+
+        var auto = config.AutoJoinTrustedRooms; // A158
+        if (ImGui.Checkbox("Join trusted rooms by themselves##autoJoin", ref auto)) { config.AutoJoinTrustedRooms = auto; save(); }
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.Muted, auto
+            ? "When a trusted room goes live, or its code is posted in a chat ticked above, you join it without being asked. Trust a room in its Join prompt, "
+              + "or with \"Auto-join\" under My rooms. Its host's server then sees your IP address, as with any join. "
+              + "Not while you share, watch, fight or are in a duty."
+            : "Off: KittyCast always asks first.");
+        ImGui.PopTextWrapPos();
     }
 
     private void DrawEncoderSettings()

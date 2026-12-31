@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using System.Numerics;
 using Cinema.Plugin.Community;
 using Cinema.Shared.Audio;
@@ -63,6 +64,7 @@ internal sealed partial class MainWindow
             savedRoomsChanged = false;
         }
         var watching = live.IsWatching;
+        endedRoom.Update(watching ? watchingKey ?? live.WatchRoom : null, live.WatchStatus?.Broadcaster is not null, DateTime.UtcNow); // A160
         if (watching && live.WatchStatus?.Broadcaster is { } host && SavedRooms.SetHost(config.SavedRooms, watchingKey, host)) save();
         if (wasWatching && !watching) watchingKey = null; // left: the next join may be another room
         wasWatching = watching;
@@ -83,8 +85,62 @@ internal sealed partial class MainWindow
     /// Joins a room code or an invite: from the box on Home, a saved room, a chat prompt (A74, A81) or a
     /// notification (A105). A room code asks the host for a pass first; an invite already holds one.
     /// </summary>
-    public void AcceptInvite(string code)
+    public void AcceptInvite(string code) => AcceptInvite(code, trust: false);
+
+    private readonly AutoJoinGate autoJoinGate = new();
+    private readonly EndedRoom endedRoom = new(); // A160
+    private bool switchingRooms; // A159: the pass being asked for replaces the room being watched
+    private string? trustOnJoin; // A158: "Join this room by itself next time" was ticked for this code; kept once the host lets us in
+
+    /// <summary>A158: whether the Join prompt offers "Join this room by itself next time".</summary>
+    public bool OffersTrust => config.AutoJoinTrustedRooms;
+
+    /// <summary>A158: joins a trusted room (its code was posted in chat, or it went live). False = don't; chat then asks as usual.</summary>
+    /// <param name="switchRooms">A159: leave the room being watched for this one, once its host has let us in.</param>
+    public bool TryAutoJoin(string code, RoomCodeInfo info, bool switchRooms = false)
     {
+        if (!config.AutoJoinTrustedRooms || !SavedRooms.IsTrusted(config.SavedRooms, code)) return false;
+        if (live.IsLive || (live.IsWatching && !switchRooms) || controller.IsActive || audioOnly.IsActive || AutoRun.IsWaiting
+            || roomJoinTask is not null || pendingJoin is not null) return false;
+        var key = SavedRooms.KeyOf(info);
+        if (!autoJoinGate.TryTake(key, DateTime.UtcNow)) return false;
+        AcceptInvite(code, trust: false, byItself: true);
+        switchingRooms = switchRooms && roomJoinTask is not null;
+        return true;
+    }
+
+    /// <summary>A158: a saved room went live (the status check noticed). Remembered only if the player trusts it.</summary>
+    internal void RoomWentLive(string key)
+    {
+        if (config.AutoJoinTrustedRooms && SavedRooms.Find(config.SavedRooms, key) is { AutoJoin: true }) autoJoinGate.WentLive(key);
+    }
+
+    /// <summary>A158: joins a trusted room that went live, once the player is out of combat or the duty and if it is still live. Null = nothing joined.</summary>
+    internal SavedRoom? JoinRoomThatWentLive(bool busy)
+    {
+        if (roomJoinTask is not null || pendingJoin is not null) return null; // finish that join first; these rooms wait
+        var ready = autoJoinGate.TakeReady(busy);
+        if (ready.Count == 0) return null;
+        var now = DateTime.UtcNow;
+        var stillLive = ready.Where(k => k != watchingKey && !autoJoinGate.IsQuiet(k, now) && Poller?.StateOf(k).State == LiveNowState.Live)
+            .Select(k => SavedRooms.Find(config.SavedRooms, k)).OfType<SavedRoom>();
+        var room = SavedRooms.PickWentLive(stillLive, live.IsWatching && !endedRoom.IsOver(now), SavedRooms.Find(config.SavedRooms, watchingKey));
+        return room is not null && RoomCode.TryParse(room.Code, out var info, out _) && TryAutoJoin(room.Code, info!, live.IsWatching) ? room : null;
+    }
+
+    /// <summary>The player leaves the room they are watching.</summary>
+    private void LeaveRoom()
+    {
+        if (watchingKey is { } key) autoJoinGate.Left(key, DateTime.UtcNow);
+        live.StopWatch();
+    }
+
+    /// <param name="trust">A158: also join this room by itself from now on, once this join worked.</param>
+    /// <param name="byItself">Nobody pressed Join (A158): an open window stays on the page it shows.</param>
+    public void AcceptInvite(string code, bool trust, bool byItself = false)
+    {
+        trustOnJoin = trust ? code : null;
+        switchingRooms = false;
         savedMessage = null;
         staleRoomKey = null;
         if (PastedCode.TryParse(code, DateTimeOffset.UtcNow, out var pasted, out var problem))
@@ -97,7 +153,7 @@ internal sealed partial class MainWindow
             watchMessage = "Joining…";
         }
         else watchMessage = problem;
-        Show(MainView.Home);
+        if (!byItself || !IsOpen) Show(MainView.Home);
         IsOpen = true; // starts the companion when the window opens
         if (controller.State == CaptureState.Offline) startCompanion(); // window already open, companion not running
         TryPendingJoin();
@@ -131,6 +187,8 @@ internal sealed partial class MainWindow
     {
         try { SavedRooms.Remember(config.SavedRooms, code, DateTime.UtcNow, roomCodeDead: RoomCodeDead(key)); }
         catch (ArgumentException) { return; } // the invite expired this very moment
+        if (trustOnJoin is { } trusted) SavedRooms.Trust(config.SavedRooms, trusted); // only if it is this very code
+        trustOnJoin = null;
         save();
         savedRoomsChanged = true;
         staleRoomKey = null;
@@ -233,15 +291,14 @@ internal sealed partial class MainWindow
         DrawVolumeRow("watch", volume, muted, v => config.WatchVolume = v, m => config.WatchMuted = m, null);
         if (volume != config.WatchVolume || muted != config.WatchMuted)
         {
-            live.SetWatchVolume(config.WatchVolume, config.WatchMuted);
-            save();
+            live.SetWatchVolume(config.WatchVolume, config.WatchMuted); // saved when the slider is let go (A154)
         }
         if (status is { HasAudio: false, Broadcaster: not null }) ImGui.TextColored(Theme.Muted, "This broadcast has no sound.");
         else if (status is { HasAudio: true, Broadcaster: not null, AudioKbps: > 0 } && (config.ShowAdvanced || status.AudioConcealedPercent >= 2))
             ImGui.TextColored(status.AudioConcealedPercent >= 2 ? Theme.Warn : Theme.Muted, LiveText.AudioHealth(status.AudioKbps, status.AudioConcealedPercent));
 
         DrawCornerScreenOptions(); // A90
-        if (Theme.BigButton("Leave")) live.StopWatch();
+        if (Theme.BigButton("Leave")) LeaveRoom();
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.Muted, "While you watch, your world screens show this broadcast instead of your own preview.");
         ImGui.PopTextWrapPos();
@@ -370,6 +427,21 @@ internal sealed partial class MainWindow
                 _ => (Theme.Muted, "Checking…"),
             };
         Dot(color);
+        if (!room.IsInvite() && config.AutoJoinTrustedRooms) // A159
+        {
+            if (Theme.IconButton("star", FontAwesomeIcon.Star, ImGui.GetTextLineHeight() * 1.3f, room.Favorite ? Theme.Warn : null))
+            {
+                room.Favorite = !room.Favorite;
+                if (room.Favorite) room.AutoJoin = true;
+                save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(room.Favorite
+                    ? "Starred: when this room goes live you join it first, even if you're watching a room without a star."
+                      + (room.AutoJoin ? "" : "\nAuto-join is off for this room, so the star does nothing now.")
+                    : "Star this room: it wins over your other rooms when it goes live, even if you're watching one of them.\nAlso turns on Auto-join for it.");
+            ImGui.SameLine();
+        }
         ImGui.TextUnformatted(SafeLabel(room.Room));
         if (room.Host.Length > 0)
         {
@@ -398,6 +470,18 @@ internal sealed partial class MainWindow
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Shows a notification when this room goes live (not during combat or duties; at most once every 30 minutes)."
                     + (config.NotifyRoomsLive ? "" : "\nNotifications are switched off in Settings."));
+            if (config.AutoJoinTrustedRooms || room.AutoJoin) // A158
+            {
+                ImGui.SameLine();
+                if (Theme.SmallButton(room.AutoJoin ? "Auto-join: on##autoJoin" : "Auto-join: off##autoJoin"))
+                {
+                    room.AutoJoin = !room.AutoJoin;
+                    save();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Joins this room without asking when it goes live, or when its code is posted in chat."
+                        + (config.AutoJoinTrustedRooms ? "" : "\nJoining trusted rooms by themselves is switched off in Settings."));
+            }
         }
         ImGui.SameLine();
         if (Theme.SmallButton("Forget")) forget = room;

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -91,6 +92,27 @@ public static class HostPlan
     public static string NoRouterProblem =>
         $"The router did not answer. Turn on UPnP in its settings, and KittyCast opens the ports itself ({PortList}). "
         + "Opening them by hand isn't enough yet: KittyCast also asks the router for your internet address.";
+
+    /// <summary>A145: this PC has no connection to a home router (offline, or only a VPN), so there is no router to blame.</summary>
+    public const string NoNetworkProblem =
+        "KittyCast found no connection to a home router on this PC. Connect by cable or Wi-Fi, then try again. A VPN alone can't be used for hosting.";
+
+    /// <summary>
+    /// A145: which connected adapter leads to the home router, given their names: a physical one, else Hyper-V's (it takes over
+    /// the PC's own connection when a virtual switch shares it). Never a VPN's. -1 when there is none.
+    /// </summary>
+    public static int PickAdapter(IReadOnlyList<string> names)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        var shared = -1;
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (Regex.IsMatch(names[i], "Tunnel|VPN|WireGuard|TAP|Wintun|NordLynx|VMware|VirtualBox|Tailscale|ZeroTier", options)) continue;
+            if (!Regex.IsMatch(names[i], "Virtual|Hyper-V|vEthernet", options)) return i;
+            if (shared < 0 && Regex.IsMatch(names[i], "Hyper-V|vEthernet", options)) shared = i;
+        }
+        return shared;
+    }
 
     /// <summary>Plain-language reason hosting cannot work with this address, or null when it can.</summary>
     public static string? Problem(IPAddress? ip) => Classify(ip) switch

@@ -37,8 +37,8 @@ internal sealed unsafe class D3DContext : IDisposable
     /// <summary>True while a graphics call has held <see cref="Gate"/> for several seconds.</summary>
     public bool IsStuck => stuck;
 
-    /// <summary>Checks every second that the gate still comes free; logs and reports once when it does not.</summary>
-    public void WatchGate(Action onStuck)
+    /// <summary>Checks every second that the gate still comes free; logs and reports once when it does not. Also notices a lost device (A148).</summary>
+    public void WatchGate(Action onStuck, Action onLost)
     {
         new Thread(() =>
         {
@@ -46,7 +46,15 @@ internal sealed unsafe class D3DContext : IDisposable
             {
                 if (Monitor.TryEnter(Gate, TimeSpan.FromSeconds(4)))
                 {
-                    Monitor.Exit(Gate);
+                    int removed;
+                    try { removed = Device is null ? 0 : (int)Device->GetDeviceRemovedReason(); }
+                    finally { Monitor.Exit(Gate); }
+                    if (removed < 0 || TestLost)
+                    {
+                        Log.Error($"The graphics device was lost (0x{removed:X8}): the driver was reset or updated.");
+                        onLost();
+                        return;
+                    }
                     if (stuck) Log.Warn("The graphics work goes on again.");
                     stuck = false;
                 }
@@ -60,11 +68,20 @@ internal sealed unsafe class D3DContext : IDisposable
             }
         }) { IsBackground = true, Name = "Cinema graphics watch" }.Start();
 #if DEBUG
+        if (int.TryParse(Environment.GetEnvironmentVariable("CINEMA_TEST_LOST"), out var lostAfter))
+            new Thread(() => { Thread.Sleep(lostAfter * 1000); testLost = true; }) { IsBackground = true }.Start();
         // Only in test builds: the probe makes the graphics work hang on purpose.
         if (int.TryParse(Environment.GetEnvironmentVariable("CINEMA_TEST_STALL"), out var after))
             new Thread(() => { Thread.Sleep(after * 1000); lock (Gate) { step = "test stall"; Thread.Sleep(Timeout.Infinite); } }) { IsBackground = true }.Start();
 #endif
     }
+
+#if DEBUG
+    private volatile bool testLost;
+    private bool TestLost => testLost;
+#else
+    private const bool TestLost = false;
+#endif
 
     public D3DContext(long adapterLuid)
     {
@@ -176,7 +193,9 @@ internal sealed unsafe class D3DContext : IDisposable
     {
         watchStop.Cancel();
         (WinRtDevice as IDisposable)?.Dispose();
+        var free = Monitor.TryEnter(Gate, TimeSpan.FromSeconds(2)); // the watch above may be looking at the device
         if (Context is not null) { Context->ClearState(); Context->Flush(); Context->Release(); Context = null; }
         if (Device is not null) { Device->Release(); Device = null; }
+        if (free) Monitor.Exit(Gate);
     }
 }

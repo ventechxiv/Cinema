@@ -107,6 +107,16 @@ unsafe
     Check(hello is Hello h && IpcValidator.TokensMatch(token, h.Token) && h.ProcessId == proc.Id, "handshake token and pid match");
     Write(new Welcome(IpcConstants.ProtocolVersion, luid));
 
+    // CINEMA_TEST_LOST (test builds of the companion only): it takes its graphics device for lost after that many seconds (A148).
+    if (Environment.GetEnvironmentVariable("CINEMA_TEST_LOST") is { Length: > 0 })
+    {
+        Check(ReadUntil(m => m is IpcError { Code: "graphicsLost" }, 20000) is not null, "lost graphics: reported");
+        var left = Stopwatch.StartNew();
+        Check(proc.WaitForExit(15000), $"lost graphics: the helper ends ({left.ElapsedMilliseconds} ms)");
+        Console.WriteLine(failures.Count == 0 ? "ALL CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
+        return failures.Count == 0 ? 0 : 1;
+    }
+
     // ---- A76: easy hosting, end to end on the real router (CINEMA_PROBE_HOST=1; runs alone) ----
     // CINEMA_PROBE_HOST=joins runs only the join check (A126), with CINEMA_PROBE_JOINS joins (default 10).
     var hostMode = Environment.GetEnvironmentVariable("CINEMA_PROBE_HOST");
@@ -1059,7 +1069,7 @@ unsafe
         Write(new UpdateLive(95, new CaptureRegion(20, 20, 200, 240)));
         // A87 first shows the crop inside the old frame with black bars, so the left edge (light grey before) turns black:
         // that is when what was cropped out is gone for viewers. The new picture size follows about two seconds later.
-        var hidden = full is null ? -1 : LeftEdgeBlackAfter(full, 6000);
+        var hidden = full is null ? -1 : LeftEdgeBlackAfter(full.SharedTextureName, 6000);
         Check(hidden >= 0 && hidden < 1000, $"still window: what was cropped out is gone for viewers after {hidden} ms");
         var cropped = ReadUntil(m => m is WatchSurface { WatchId: 95 } w && w.Width < w.Height, 8000) as WatchSurface;
         Check(cropped is not null && full is { } f && f.Width > f.Height, $"still window: a new crop reaches viewers ({cropped?.Width}×{cropped?.Height} after {changed.ElapsedMilliseconds} ms)");
@@ -1075,13 +1085,38 @@ unsafe
         Write(new StopLive(95));
         Write(new StopCapture());
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 95 }, 10000) is not null, "still window: stopped");
+
+        // A143: two changes in quick succession, then nothing: the second one is over the frame limit, but it is what stays.
+        Write(new StartCapture(97, id, new CaptureOptions(false, null, 5)));
+        if (ReadUntil(m => m is CaptureSurface { SessionId: 97 }, 8000) is CaptureSurface last)
+        {
+            LeftEdgeBlackAfter(last.SharedTextureName, 1500); // takes the first pictures
+            StillWindow.Paint(200);
+            Thread.Sleep(50);
+            StillWindow.Paint(0);
+            var shown = LeftEdgeBlackAfter(last.SharedTextureName, 4000);
+            Check(shown >= 0 && shown < 1500, $"last picture: a change right after another still shows ({shown} ms)");
+        }
+        else Check(false, "last picture: the capture started");
+        Write(new StopCapture());
+        ReadUntil(m => m is CaptureStopped { SessionId: 97 }, 10000);
         StillWindow.Close();
+
+        // A142: a server that never answers. The failed attempt must end by itself, without a Stop from the plugin.
+        var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+        Write(new StartWatch(98, $"ws://127.0.0.1:{port}", Pass("probe-silent", false), 1f, true));
+        var gaveUp = ReadUntil(m => m is WatchStatus { WatchId: 98, State: Cinema.Shared.Live.LiveState.Failed }, 25000) as WatchStatus;
+        Check(gaveUp?.Detail is { Length: > 20 } why && !why.EndsWith('…'), $"silent server: the reason is complete (\"{gaveUp?.Detail}\")");
+        Check(ReadUntil(m => m is WatchStatus { WatchId: 98, State: Cinema.Shared.Live.LiveState.Off }, 10000) is not null, "silent server: the attempt is ended by itself");
+        silent.Stop();
     }
 
-    // Milliseconds until the left edge of a watched picture is black, or -1.
-    int LeftEdgeBlackAfter(WatchSurface s, int limitMs)
+    // Milliseconds until the left edge of a shared picture is black, or -1.
+    int LeftEdgeBlackAfter(string name, int limitMs)
     {
-        var shared = (ID3D11Texture2D*)OpenShared(s.SharedTextureName, out var keyed, out var copy);
+        var shared = (ID3D11Texture2D*)OpenShared(name, out var keyed, out var copy);
         D3D11_TEXTURE2D_DESC desc; shared->GetDesc(&desc);
         desc.MiscFlags = 0; desc.BindFlags = 0; desc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING; desc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* staging; Marshal.ThrowExceptionForHR(device->CreateTexture2D(&desc, null, &staging));
@@ -1416,6 +1451,17 @@ internal static unsafe class StillWindow
     }
 
     public static void Close() => closing = true;
+
+    public static void Paint(byte grey)
+    {
+        var dc = Win32.GetDC(hwnd);
+        var brush = Win32.CreateSolidBrush(Win32.RGB(grey, grey, grey));
+        var rect = new RECT { left = 0, top = 0, right = 640, bottom = 360 };
+        Win32.FillRect(dc, &rect, brush);
+        Win32.DeleteObject((HGDIOBJ)brush);
+        Win32.ReleaseDC(hwnd, dc);
+        Win32.GdiFlush();
+    }
 
     [UnmanagedCallersOnly]
     private static LRESULT WndProc(HWND h, uint msg, WPARAM w, LPARAM l) => Win32.DefWindowProcW(h, msg, w, l);

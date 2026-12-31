@@ -25,6 +25,91 @@ public class HomeTests
     }
 
     [Fact]
+    public void Only_the_exact_code_the_player_trusted_joins_by_itself()
+    {
+        var list = new List<SavedRoom>();
+        string code = Code(), newCode = Code();
+        Assert.False(SavedRooms.Trust(list, code)); // not joined yet
+        SavedRooms.Remember(list, code, T0);
+        Assert.False(SavedRooms.IsTrusted(list, code)); // off until chosen
+        Assert.True(SavedRooms.Trust(list, code));
+        Assert.True(SavedRooms.IsTrusted(list, code));
+        Assert.False(SavedRooms.IsTrusted(list, newCode));                                 // same room, other password
+        Assert.False(SavedRooms.IsTrusted(list, Code(server: "wss://198.51.100.9")));      // same name on another server
+        SavedRooms.Remember(list, code, T0.AddHours(1));
+        Assert.True(SavedRooms.IsTrusted(list, code));
+        SavedRooms.Remember(list, newCode, T0.AddHours(2)); // the host made a new code: ask again
+        Assert.False(SavedRooms.IsTrusted(list, newCode));
+        Assert.False(SavedRooms.IsTrusted(list, code));
+    }
+
+    [Fact]
+    public void A_starred_room_wins_and_may_take_over_only_from_rooms_without_a_star()
+    {
+        SavedRoom Room(string name, bool star, bool auto = true) => new() { Code = Code(name), Room = name, AutoJoin = auto, Favorite = star };
+        SavedRoom plain = Room("Plain", false), star = Room("Star", true), star2 = Room("Star 2", true);
+        Assert.Same(star, SavedRooms.PickWentLive([plain, star], watching: false, null));
+        Assert.Same(plain, SavedRooms.PickWentLive([plain], watching: false, null));
+        Assert.Same(star, SavedRooms.PickWentLive([plain, star], watching: true, plain));
+        Assert.Same(star, SavedRooms.PickWentLive([star], watching: true, null)); // watching a room that isn't saved
+        Assert.Null(SavedRooms.PickWentLive([plain], watching: true, null));
+        Assert.Null(SavedRooms.PickWentLive([star2], watching: true, star));
+        Assert.Null(SavedRooms.PickWentLive([Room("No auto-join", true, auto: false)], watching: false, null));
+    }
+
+    [Fact]
+    public void A_full_list_drops_a_room_without_a_star_first()
+    {
+        var list = new List<SavedRoom>();
+        for (var i = 0; i < SavedRooms.Max; i++) SavedRooms.Remember(list, Code($"Room {i}"), T0.AddMinutes(i));
+        list[^1].Favorite = true;
+        Assert.Equal("Room 1", SavedRooms.SaveForLater(list, Code("New"), T0.AddHours(1)).Dropped?.Room);
+        Assert.Contains(list, r => r.Room == "Room 0");
+        Assert.Equal(SavedRooms.Max, list.Count);
+    }
+
+    [Fact]
+    public void A_watched_room_is_over_a_minute_after_its_host_left_but_not_while_waiting_for_one()
+    {
+        var ended = new EndedRoom();
+        ended.Update("a", false, T0);
+        Assert.False(ended.IsOver(T0.AddHours(1))); // nobody was live yet: waiting
+        ended.Update("a", true, T0);
+        ended.Update("a", false, T0.AddSeconds(59));
+        Assert.False(ended.IsOver(T0.AddSeconds(59)));
+        Assert.True(ended.IsOver(T0.AddSeconds(60)));
+        ended.Update("a", true, T0.AddSeconds(61)); // back
+        Assert.False(ended.IsOver(T0.AddSeconds(62)));
+        ended.Update("b", false, T0.AddHours(1));   // another room
+        Assert.False(ended.IsOver(T0.AddHours(2)));
+    }
+
+    [Fact]
+    public void Someone_who_just_left_a_trusted_room_is_not_pulled_back()
+    {
+        var gate = new AutoJoinGate();
+        Assert.True(gate.TryTake("a", T0));
+        Assert.False(gate.TryTake("a", T0.AddSeconds(30)));             // the code posted again and again
+        Assert.True(gate.TryTake("a", T0 + AutoJoinGate.BetweenTries)); // the host stopped and is live again: followed
+        gate.Left("a", T0.AddHours(1));
+        Assert.False(gate.TryTake("a", T0.AddHours(1).AddMinutes(9)));
+        Assert.True(gate.IsQuiet("a", T0.AddHours(1).AddMinutes(9)));
+        Assert.True(gate.TryTake("b", T0.AddHours(1)));
+        Assert.True(gate.TryTake("a", T0.AddHours(1) + AutoJoinGate.AfterLeaving));
+    }
+
+    [Fact]
+    public void A_trusted_room_that_goes_live_waits_for_the_end_of_a_duty()
+    {
+        var gate = new AutoJoinGate();
+        gate.WentLive("a");
+        gate.WentLive("a");
+        Assert.Empty(gate.TakeReady(busy: true));
+        Assert.Equal(["a"], gate.TakeReady(busy: false));
+        Assert.Empty(gate.TakeReady(busy: false));
+    }
+
+    [Fact]
     public void An_invite_is_saved_with_its_expiry_and_removed_when_it_expires()
     {
         var list = new List<SavedRoom>();

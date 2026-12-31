@@ -96,6 +96,8 @@ internal sealed partial class MainWindow
         {
             roomJoinTask = null;
             roomJoinFor = null;
+            var switching = switchingRooms;
+            switchingRooms = false;
             var (token, error, refused) = done.Result;
             var joinedCode = RoomCode.Create(info.ServerUrl, info.Room, info.Password);
             var key = SavedRooms.KeyOf(info);
@@ -107,6 +109,7 @@ internal sealed partial class MainWindow
             else
             {
                 // A102: the host let us in with this code: save (or refresh) the room under My rooms.
+                if (switching) live.StopWatch(); // A159: only now, so a refused join costs nothing
                 var result = live.RequestWatch(info.ServerUrl, token, info.Room, AudioResolver.ClampVolume(config.WatchVolume), config.WatchMuted);
                 if (result == WatchResult.Sent) RememberJoined(joinedCode, key);
                 watchMessage = Describe(result);

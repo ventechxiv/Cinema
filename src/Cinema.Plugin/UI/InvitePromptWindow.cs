@@ -23,6 +23,21 @@ internal sealed class InvitePromptWindow : Window
     /// <summary>A100: the player ignored or closed an offer from this sender (quiets them for a while).</summary>
     public Action<string>? Dismissed { get; set; }
 
+    /// <summary>A151: a newer offer replaces the one shown; its buttons wait a moment, so a click meant for the old one does nothing.</summary>
+    private const long SettleMs = 1000;
+    private long shownAt;
+    private bool trustRoom; // A158
+
+    private void Appear()
+    {
+        layoutResult = null; // A152: what the last screen code did must not cover this offer
+        trustRoom = false;
+        shownAt = Environment.TickCount64;
+        IsOpen = true;
+    }
+
+    private bool Settling => Environment.TickCount64 - shownAt < SettleMs;
+
     public InvitePromptWindow(MainWindow main)
         : base("KittyCast invite###CinemaInvite", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize)
     {
@@ -38,7 +53,7 @@ internal sealed class InvitePromptWindow : Window
         invite = parsed;
         room = null;
         layout = null;
-        IsOpen = true;
+        Appear();
     }
 
     /// <summary>A81: a room code posted in chat.</summary>
@@ -49,7 +64,7 @@ internal sealed class InvitePromptWindow : Window
         room = parsed;
         invite = null;
         layout = null;
-        IsOpen = true;
+        Appear();
     }
 
     /// <summary>A89: a screen code posted in chat. Nothing changes until the player presses Use.</summary>
@@ -58,10 +73,9 @@ internal sealed class InvitePromptWindow : Window
         code = screenCode;
         sender = from;
         layout = parsed;
-        layoutResult = null;
         room = null;
         invite = null;
-        IsOpen = true;
+        Appear();
     }
 
     /// <summary>A100: closing the window without answering counts as dismissing it.</summary>
@@ -69,6 +83,7 @@ internal sealed class InvitePromptWindow : Window
     {
         if (code is not null) Dismissed?.Invoke(sender);
         code = null;
+        layoutResult = null;
     }
 
     public override void PreDraw() => theme.Push();
@@ -104,6 +119,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}.");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
         ImGui.Spacing();
+        ImGui.BeginDisabled(Settling);
         if (Theme.MainButton("Join", 160 * Theme.Scale))
         {
             main.AcceptInvite(code);
@@ -117,6 +133,7 @@ internal sealed class InvitePromptWindow : Window
             code = null;
             IsOpen = false;
         }
+        ImGui.EndDisabled();
     }
 
     private void DrawScreens(ScreenCodeInfo info)
@@ -126,6 +143,7 @@ internal sealed class InvitePromptWindow : Window
         ImGui.Text(label);
         ImGui.TextColored(Theme.Muted, note);
         ImGui.Spacing();
+        ImGui.BeginDisabled(Settling);
         if (Theme.MainButton("Use these screens", 180 * Theme.Scale))
         {
             layoutResult = main.UseScreenCode(info);
@@ -140,6 +158,7 @@ internal sealed class InvitePromptWindow : Window
             layout = null;
             IsOpen = false;
         }
+        ImGui.EndDisabled();
     }
 
     private void DrawRoom(RoomCodeInfo info)
@@ -149,10 +168,17 @@ internal sealed class InvitePromptWindow : Window
         ImGui.Text($"Room \"{MainWindow.SafeLabel(info.Room)}\" on {MainWindow.SafeLabel(host)}");
         ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
+        if (main.OffersTrust)
+        {
+            ImGui.Checkbox("Join this room by itself next time##trust", ref trustRoom);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("When this room goes live, or this code is posted in chat again, you join without being asked.\nTurn it off under My rooms, or for all rooms in Settings.");
+        }
         ImGui.Spacing();
+        ImGui.BeginDisabled(Settling);
         if (Theme.MainButton("Join", 160 * Theme.Scale))
         {
-            main.AcceptInvite(code!);
+            main.AcceptInvite(code!, trustRoom && main.OffersTrust);
             code = null;
             room = null;
             IsOpen = false;
@@ -165,5 +191,6 @@ internal sealed class InvitePromptWindow : Window
             room = null;
             IsOpen = false;
         }
+        ImGui.EndDisabled();
     }
 }

@@ -108,6 +108,7 @@ know-how can still look addresses up:
 | **You host from your PC** (Host from this PC, or a server at home) | Anyone with your room code or invite can find **your home IP address**: the code contains it, or a name that leads to it. They need it to connect. |
 | **Friends join your room** | They connect straight to your PC, so **you could find their IP addresses**. |
 | **You join someone's room** | The host could find **your IP address** in the same way. |
+| **Trusted rooms** | Off by default. If you turn on "Join trusted rooms by themselves" and mark a room, KittyCast connects to that host **without asking** when it goes live or its code is posted in chat, so the host could find **your IP address** then. Only that exact code counts; chat is only looked at on your PC. |
 | **People watching the same room** | They **don't** get each other's IP addresses from KittyCast: everything goes through the host. |
 | **Saved rooms** | For a room saved from a room code, KittyCast asks its host about once a minute, while you're logged in, whether it is live. The host's server sees **your IP address** each time, even if you never join. **Forget** stops it. |
 | **Public certificate log** | Hosting from your PC needs a security certificate for your IP address (or for your server's name). Certificates are listed in public logs and **the entry stays there**. It has no name, character or room of yours, except the server name you chose. |

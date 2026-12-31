@@ -1,9 +1,17 @@
+using System.Collections.Concurrent;
+
 namespace Cinema.Capture;
 
-/// <summary>Logs go to stderr; the plugin forwards them into the Dalamud log.</summary>
+/// <summary>
+/// Logs go to stderr; the plugin forwards them into the Dalamud log. A150: written by a thread of its own. The game reads
+/// them, and while it hangs a full pipe held up whoever logged, for example the emergency stop.
+/// </summary>
 internal static class Log
 {
-    private static readonly object Gate = new();
+    private static readonly BlockingCollection<string> Lines = new(4096);
+    private static int waiting; // lines not written yet
+
+    static Log() => new Thread(WriteLoop) { IsBackground = true, Name = "KittyCast log" }.Start();
 
     public static void Info(string message) => Write("INF", message);
     public static void Warn(string message) => Write("WRN", message);
@@ -11,7 +19,20 @@ internal static class Log
 
     private static void Write(string level, string message)
     {
-        lock (Gate)
-            Console.Error.WriteLine($"{level} {message}");
+        Interlocked.Increment(ref waiting);
+        if (!Lines.TryAdd($"{level} {message}")) Interlocked.Decrement(ref waiting); // nobody reads: losing a line beats waiting
     }
+
+    private static void WriteLoop()
+    {
+        foreach (var line in Lines.GetConsumingEnumerable())
+        {
+            try { Console.Error.WriteLine(line); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // the game is gone
+            Interlocked.Decrement(ref waiting);
+        }
+    }
+
+    /// <summary>Gives the last lines a moment to get out before the process ends.</summary>
+    public static void Flush(int milliseconds) => SpinWait.SpinUntil(() => Volatile.Read(ref waiting) == 0, milliseconds);
 }

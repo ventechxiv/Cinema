@@ -4,6 +4,7 @@ using Cinema.Shared.Ipc;
 using Cinema.Shared.Live;
 using LiveKit.Proto;
 using LiveKit.Rtc;
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using TerraFX.Interop.DirectX;
 using RoomOptions = LiveKit.Rtc.RoomOptions;
@@ -81,6 +82,7 @@ internal sealed class LiveViewer : IAsyncDisposable
     private volatile bool muted;
     private WasapiPlayer? player;
     private BufferedWaveProvider? buffer;
+    private Task? connecting; // A142
     private Task? statusWorker;
     private int disposed;
 
@@ -109,7 +111,9 @@ internal sealed class LiveViewer : IAsyncDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            await room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = true }, timeout.Token);
+            connecting = room.ConnectAsync(start.ServerUrl, start.AccessToken, new RoomOptions { AutoSubscribe = true }, CancellationToken.None);
+            await connecting.WaitAsync(timeout.Token);
+            if (Volatile.Read(ref disposed) != 0) return;
             SetState(LiveState.Live, "Waiting for a broadcast…");
             statusWorker = Task.Run(StatusLoopAsync);
             presenter = new Thread(PresentLoop) { IsBackground = true, Name = "KittyCast watch presenter" };
@@ -120,7 +124,8 @@ internal sealed class LiveViewer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            var message = ex is OperationCanceledException ? "No connection within 15 seconds. Either the server is not running, or the video ports are blocked: when the host broadcasts from their own PC, their router or firewall must let TCP 7881 and UDP 7882 through." : ex.Message;
+            var message = ex is OperationCanceledException ? "No answer within 15 seconds. The host's server is off, or their router or firewall blocks TCP 7881 and UDP 7882." : ex.Message;
+            if (stop.IsCancellationRequested) { Log.Info($"Watch {start.WatchId}: joining was cancelled."); return; }
             Log.Error($"Watch {start.WatchId}: could not join", ex);
             SetState(LiveState.Failed, "Could not connect: " + message);
         }
@@ -136,6 +141,7 @@ internal sealed class LiveViewer : IAsyncDisposable
     {
         lock (gate)
         {
+            if (Volatile.Read(ref disposed) != 0) return; // a join that went through after we gave up on it (A142)
             if (broadcasterIdentity is not null && participant.Identity != broadcasterIdentity) return; // one broadcaster
             if (track.Kind == TrackKind.KindVideo && videoTrackSid is null)
             {
@@ -540,18 +546,18 @@ internal sealed class LiveViewer : IAsyncDisposable
     {
         try
         {
-            EnsurePlayer();
             using var stream = new AudioStream(track, (uint)AudioLimits.SampleRate, (uint)AudioLimits.Channels);
             var bytes = Array.Empty<byte>();
             await foreach (var frameEvent in stream.WithCancellation(ct))
             {
+                FollowOutput();
+                if (buffer is not { } b) continue; // no sound device right now
                 var samples = frameEvent.Frame.Data;
                 if (bytes.Length != samples.Length * 2) bytes = new byte[samples.Length * 2];
                 var gain = muted ? 0f : volume;
                 var output = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(bytes.AsSpan());
                 for (var i = 0; i < samples.Length; i++)
                     output[i] = (short)Math.Clamp(samples[i] * gain, short.MinValue, short.MaxValue);
-                var b = buffer!;
                 // Keep the playback buffer short (A63): it only ever grows when audio arrives in a burst, and
                 // a full buffer would then keep that delay for good. Above the high mark, skip incoming
                 // 10 ms frames until it has drained to the low mark (a brief skip instead of a lasting lag).
@@ -578,19 +584,90 @@ internal sealed class LiveViewer : IAsyncDisposable
         }
     }
 
-    private void EnsurePlayer()
+    private const string NoOutput = "No sound: Windows has no working sound output. It starts by itself when there is one.";
+    private const string UnknownDevice = "default";
+    private readonly OutputFollower follower = new(); // audio loop only
+    private long outputCheckedMs = long.MinValue / 2;
+    private string? outputProblem;
+
+    /// <summary>
+    /// A141: plays on Windows' default output and follows it. Unplugging a headset used to end the sound for good, and a newly
+    /// chosen device was ignored. Called for every 10 ms of sound; looks once a second.
+    /// </summary>
+    private void FollowOutput()
     {
-        lock (gate)
+        var now = Environment.TickCount64;
+        if (now - outputCheckedMs < 1000) return;
+        outputCheckedMs = now;
+
+        var playing = player is { PlaybackState: PlaybackState.Playing };
+        MMDevice? device = null;
+        string? id;
+        try
         {
-            if (player is not null) return;
-            buffer = new BufferedWaveProvider(new WaveFormat(AudioLimits.SampleRate, 16, AudioLimits.Channels), TimeSpan.FromSeconds(1))
+            using var devices = new MMDeviceEnumerator();
+            id = devices.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Console, out device) ? device!.ID : null;
+        }
+        catch (Exception)
+        {
+            if (playing) return; // A160: it works; don't reopen it over one failed question
+            id = UnknownDevice; // Windows (or Wine) cannot say: leave the choice to the player
+        }
+
+        if (!follower.ShouldOpen(playing, id, now))
+        {
+            device?.Dispose();
+            if (!playing && id is null) OutputProblem("there is no output device");
+            return;
+        }
+        WasapiPlayer? opened = null;
+        try
+        {
+            var fresh = new BufferedWaveProvider(new WaveFormat(AudioLimits.SampleRate, 16, AudioLimits.Channels), TimeSpan.FromSeconds(1))
             {
                 DiscardOnBufferOverflow = true,
             };
-            player = new WasapiPlayerBuilder().WithSharedMode().WithLatency(60).Build();
-            player.Init(buffer);
-            player.Play();
+            var builder = new WasapiPlayerBuilder().WithSharedMode().WithLatency(60);
+            if (device is not null) builder = builder.WithDevice(device);
+            opened = builder.Build();
+            opened.Init(fresh);
+            opened.Play();
+            WasapiPlayer? old;
+            lock (gate)
+            {
+                if (Volatile.Read(ref disposed) != 0) { opened.Dispose(); return; }
+                old = player;
+                (player, buffer) = (opened, fresh);
+                if (detail == NoOutput) detail = null;
+            }
+            follower.Opened(id!);
+            outputProblem = null;
+            if (old is not null)
+            {
+                Log.Info($"Watch {start.WatchId}: the sound moved to another output device.");
+                CloseInBackground(old); // closing one that is gone can take a while
+                Report();
+            }
         }
+        catch (Exception ex)
+        {
+            if (opened is not null) CloseInBackground(opened);
+            if (!playing) OutputProblem(ex.Message);
+        }
+    }
+
+    private static void CloseInBackground(WasapiPlayer old) => _ = Task.Run(() =>
+    {
+        try { old.Dispose(); } catch (Exception ex) { Log.Warn("Closing a sound output failed: " + ex.Message); }
+    });
+
+    private void OutputProblem(string why)
+    {
+        if (outputProblem == why) return;
+        outputProblem = why;
+        Log.Warn($"Watch {start.WatchId}: no sound output ({why}); trying again.");
+        lock (gate) detail = NoOutput;
+        Report();
     }
 
     private async Task StatusLoopAsync()
@@ -763,9 +840,7 @@ internal sealed class LiveViewer : IAsyncDisposable
         {
             try { await statusWorker.WaitAsync(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         }
-        try { await room.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (Exception ex) { Log.Warn($"Leaving the room did not finish cleanly: {ex.Message}"); }
-        room.Dispose();
+        if (await RoomExit.LeaveAsync(room, connecting, $"Watch {start.WatchId}")) room.Dispose();
         lock (gate)
         {
             player?.Dispose();

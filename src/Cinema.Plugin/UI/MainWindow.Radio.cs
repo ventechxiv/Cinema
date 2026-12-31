@@ -44,6 +44,10 @@ internal sealed partial class MainWindow
     private AudioOptions RadioOptions(bool micOn) =>
         RadioAudio.Resolve(config.GetRadioPreferences(micOn), controller.AudioApps, out radioProblem);
 
+    /// <summary>A155: changes the running sound and what the indicator says is captured, together.</summary>
+    private bool SetRunningRadio(AudioOptions options, bool micConsented = false) =>
+        audioOnly.SetOptions(options, micConsented, RadioAudio.Describe(options, controller.AudioApps));
+
     // ---------------- Broadcast ----------------
 
     private void DrawRadioBroadcast()
@@ -87,7 +91,7 @@ internal sealed partial class MainWindow
         {
             if (!active) radioMicWanted = micOn;
             else if (micOn) { radioMicConsentChecked = false; openRadioMic = true; }
-            else audioOnly.SetOptions(RadioOptions(micOn: false));
+            else SetRunningRadio(RadioOptions(micOn: false));
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Off by default. Needs its own confirmation every time, and turns off again when the audio capture stops.");
         if (micOn && active) { ImGui.SameLine(); ImGui.TextColored(Theme.Live, "● MIC ON"); }
@@ -139,7 +143,7 @@ internal sealed partial class MainWindow
 
         // Keep the running session's volumes, mic device and talk-over in step with the settings.
         var resolved = RadioOptions(micOn: active ? audioOnly.MicLive : radioMicWanted);
-        if (active && !resolved.IsSilent && resolved != audioOnly.Options) audioOnly.SetOptions(resolved);
+        if (active && !resolved.IsSilent && resolved != audioOnly.Options) SetRunningRadio(resolved);
         if (radioProblem is not null) ImGui.TextColored(Theme.Warn, radioProblem);
 
         ImGui.Spacing();
@@ -343,7 +347,7 @@ internal sealed partial class MainWindow
         if (!radioMicConsentChecked) ImGui.BeginDisabled();
         if (Theme.Button("Turn on", new Vector2(120, 0)))
         {
-            if (!audioOnly.SetOptions(RadioOptions(micOn: true), micConsented: radioMicConsentChecked))
+            if (!SetRunningRadio(RadioOptions(micOn: true), micConsented: radioMicConsentChecked))
                 radioMessage = "The microphone could not be turned on.";
             ImGui.CloseCurrentPopup();
         }

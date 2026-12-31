@@ -39,14 +39,17 @@ try
         exitClock.Restart();
     }
     Log.Info($"Cleanup took {exitClock.ElapsedMilliseconds} ms; exiting at {DateTime.UtcNow:HH:mm:ss.fff}.");
+    Log.Flush(1000);
     return code;
 }
 catch (OperationCanceledException)
 {
+    Log.Flush(1000);
     return 0;
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine($"ERR Fatal: {ex}");
+    Log.Error($"Fatal: {ex}");
+    Log.Flush(1000);
     return 1;
 }
