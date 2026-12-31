@@ -60,7 +60,7 @@ internal sealed class Upnp
         {
             desc = XDocument.Parse(await Http.GetStringAsync(location, ct));
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is HttpRequestException or TaskCanceledException))
+        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Xml.XmlException)) // A165: the last two = garbled
         {
             Log.Warn($"Hosting: the router answered, but its description could not be read ({ex.Message}).");
             return null;

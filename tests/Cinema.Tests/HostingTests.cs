@@ -83,7 +83,7 @@ public class HostingTests
         Assert.Contains("udp_port: 7882", yaml);
         Assert.Contains("node_ip: 203.0.113.7", yaml);
         Assert.Contains("rtc:\n", yaml);
-        Assert.Contains("  ips:\n    includes:\n      - 192.168.0.2/32\n      - 127.0.0.1/32\n  stun_servers:", yaml); // A164: never a VPN's address
+        Assert.Contains("  ips:\n    includes:\n      - 192.168.0.2/32\n  stun_servers:", yaml); // A164/A165: no VPN's address, no 127.0.0.1
         Assert.Contains("  stun_servers:\n    - 127.0.0.1:9\nkeys:", yaml); // A126: in the rtc block, and the only one
         Assert.DoesNotContain(HostPlan.MediaUdpPort.ToString(), HostPlan.NoLookupStunServer);
         Assert.Contains("keys:\n  CINEMA0011AABBCC: " + new string('a', 64) + "\n", yaml);

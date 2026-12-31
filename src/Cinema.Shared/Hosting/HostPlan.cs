@@ -170,8 +170,9 @@ public static class HostPlan
 
     /// <summary>LiveKit's config: local signalling only, media on the forwarded ports, the public IP advertised.</summary>
     /// <param name="lan">
-    /// A164: this PC's home network address. Video is taken there and on 127.0.0.1 only. Left out, LiveKit also attaches to the
-    /// address of a VPN that is on, and guests' video then never arrived although the server was excluded from that VPN.
+    /// A164/A165: this PC's home network address, the only one LiveKit may use. All its addresses are announced as the same
+    /// public one, and it then keeps a single one of them, picked at random at each start. What guests send arrives at the home
+    /// address, so with a VPN's address or 127.0.0.1 in the list it could be ignored. This PC's own broadcast works there too.
     /// </param>
     public static string LiveKitYaml(string key, string secret, IPAddress publicIp, IPAddress lan)
     {
@@ -186,8 +187,7 @@ public static class HostPlan
         sb.Append(CultureInfo.InvariantCulture, $"  udp_port: {MediaUdpPort}\n");
         sb.Append("  use_external_ip: false\n");
         sb.Append(CultureInfo.InvariantCulture, $"  node_ip: {publicIp}\n");
-        sb.Append("  enable_loopback_candidate: true\n");
-        sb.Append(CultureInfo.InvariantCulture, $"  ips:\n    includes:\n      - {lan}/32\n      - 127.0.0.1/32\n");
+        sb.Append(CultureInfo.InvariantCulture, $"  ips:\n    includes:\n      - {lan}/32\n");
         sb.Append("  stun_servers:\n    - " + NoLookupStunServer + "\n");
         // Inline keys: LiveKit refuses a key_file whose Unix permissions it cannot confirm (every file on Windows).
         sb.Append(CultureInfo.InvariantCulture, $"keys:\n  {key}: {secret}\n");
