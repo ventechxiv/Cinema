@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.23 — testing build (2026-12-31)
 
 - **Hosting problems say what to do:** if your router can't be reached from outside, KittyCast now shows the address it
   reports, what to do with one box or two, and which ports hosting uses (TCP 443, TCP 7881 and UDP 7882). The old
