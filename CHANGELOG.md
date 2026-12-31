@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.24 — testing build (2026-12-31)
 
 - **Your crop stays on:** pressing **Refresh** while the window you share is minimised no longer drops the area you
   picked. Viewers could see the whole window before (A136).
