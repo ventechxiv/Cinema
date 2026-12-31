@@ -401,14 +401,14 @@ internal sealed class HostEngine : IAsyncDisposable
             router = await Upnp.FindAsync(ct);
             if (router is null)
             {
-                Set(HostState.Failed, "The router did not answer. Turn on UPnP in the router's settings, or open TCP 443, TCP 7881 and UDP 7882 to this PC by hand.");
+                Set(HostState.Failed, HostPlan.NoRouterProblem);
                 return;
             }
             var ip = await router.GetExternalAddressAsync(ct);
             var kind = HostPlan.Classify(ip);
-            if (HostPlan.Problem(kind) is { } problem)
+            if (HostPlan.Problem(ip) is { } problem)
             {
-                Log.Warn($"Hosting: the router reports a {kind} internet address.");
+                Log.Warn($"Hosting: {router.Router} reports a {kind} internet address ({ip?.ToString() ?? "none"}).");
                 Set(HostState.Failed, problem);
                 return;
             }

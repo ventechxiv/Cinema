@@ -80,15 +80,33 @@ internal sealed class Upnp
 
         var desc = XDocument.Parse(await Http.GetStringAsync(location, ct));
         XNamespace ns = "urn:schemas-upnp-org:device-1-0";
-        var service = desc.Descendants(ns + "service").FirstOrDefault(s =>
-            Regex.IsMatch((string?)s.Element(ns + "serviceType") ?? "", "WAN(IP|PPP)Connection"));
-        if (service is null) return null;
-        var control = new Uri(location, (string?)service.Element(ns + "controlURL") ?? "");
-        if (!IPAddress.TryParse(control.Host, out var controlHost) || !IsLan(controlHost)) return null;
         var device = desc.Descendants(ns + "device").FirstOrDefault();
         var router = $"{(string?)device?.Element(ns + "manufacturer")} {(string?)device?.Element(ns + "modelName")}".Trim();
-        return new Upnp(control, (string)service.Element(ns + "serviceType")!, local, router.Length > 0 ? router : "router");
+        var found = new List<Upnp>();
+        foreach (var service in desc.Descendants(ns + "service"))
+        {
+            var type = (string?)service.Element(ns + "serviceType") ?? "";
+            if (!Regex.IsMatch(type, "WAN(IP|PPP)Connection")) continue;
+            var control = new Uri(location, (string?)service.Element(ns + "controlURL") ?? "");
+            if (!IPAddress.TryParse(control.Host, out var controlHost) || !IsLan(controlHost)) continue;
+            found.Add(new Upnp(control, type, local, router.Length > 0 ? router : "router"));
+            if (found.Count == MaxConnections) break;
+        }
+        if (found.Count <= 1) return found.FirstOrDefault();
+
+        // A135: a box with several internet connections: use the one with a public address, not simply the first.
+        var addresses = await Task.WhenAll(found.Select(async f =>
+        {
+            try { return await f.GetExternalAddressAsync(ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && (ex is IOException or HttpRequestException or TaskCanceledException)) { return null; }
+        }));
+        var pick = HostPlan.PickConnection(addresses);
+        Log.Info($"Hosting: the router lists {found.Count} internet connections ("
+            + string.Join(", ", addresses.Select(a => HostPlan.Classify(a).ToString())) + $"); using number {pick + 1}.");
+        return found[pick];
     }
+
+    private const int MaxConnections = 6;
 
     private static bool IsLan(IPAddress ip) =>
         Cinema.Shared.Hosting.HostPlan.Classify(ip) == Cinema.Shared.Hosting.InternetAddressKind.Private;

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Hosting problems say what to do:** if your router can't be reached from outside, KittyCast now shows the address it
+  reports, what to do with one box or two, and which ports hosting uses (TCP 443, TCP 7881 and UDP 7882). The old
+  message suggested opening the ports by hand, which didn't help (A135).
+- **Routers with several internet connections:** some provider boxes list more than one, and KittyCast only looked at the
+  first. It now picks the one people can reach (A135).
+
 ## 0.1.0.22 — testing build (2026-12-30)
 
 - **Stop really means stopped:** KittyCast now says "Stopping…" until the capture has actually ended, instead of

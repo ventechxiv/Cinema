@@ -68,12 +68,38 @@ public static class HostPlan
         return InternetAddressKind.Public;
     }
 
+    /// <summary>A135: the forwarded ports in words, from the same list hosting opens: "TCP 443, TCP 7881 and UDP 7882".</summary>
+    public static string PortList { get; } =
+        string.Join(", ", Forwards.SkipLast(1).Select(PortName)) + " and " + PortName(Forwards[^1]);
+
+    private static string PortName((int Port, ProtocolType Protocol) f) => $"{RouterForwards.Proto(f.Protocol)} {f.Port}";
+
+    /// <summary>
+    /// A135: which of the router's internet connections to use. Some boxes list several (one for the provider's own
+    /// management or phone service, with a private address): a public one wins, then any usable answer, then the first.
+    /// </summary>
+    public static int PickConnection(IReadOnlyList<IPAddress?> addresses)
+    {
+        for (var i = 0; i < addresses.Count; i++)
+            if (Classify(addresses[i]) == InternetAddressKind.Public) return i;
+        for (var i = 0; i < addresses.Count; i++)
+            if (Classify(addresses[i]) != InternetAddressKind.Invalid) return i;
+        return 0;
+    }
+
+    /// <summary>No router answered over UPnP. Ports opened by hand are not enough: hosting needs the address from the router (A135).</summary>
+    public static string NoRouterProblem =>
+        $"The router did not answer. Turn on UPnP in its settings, and KittyCast opens the ports itself ({PortList}). "
+        + "Opening them by hand isn't enough yet: KittyCast also asks the router for your internet address.";
+
     /// <summary>Plain-language reason hosting cannot work with this address, or null when it can.</summary>
-    public static string? Problem(InternetAddressKind kind) => kind switch
+    public static string? Problem(IPAddress? ip) => Classify(ip) switch
     {
         InternetAddressKind.Public => null,
-        InternetAddressKind.Private => "Your router is behind another router (for example your internet provider's box). "
-            + "Hosting needs the ports opened on that one too, or that box set to bridge mode.",
+        InternetAddressKind.Private => $"Your router reports a private internet address ({ip}), so people outside can't reach this PC. "
+            + "If you have two boxes, set the one from your internet provider to bridge mode. "
+            + "If you have only one, leave its mode alone and ask your provider for a public IPv4 address. "
+            + $"KittyCast then opens the ports itself ({PortList}); opening them by hand isn't enough yet.",
         InternetAddressKind.Shared => "Your internet provider shares one internet address between several customers (CGNAT), "
             + "so nobody outside can reach this PC. Hosting from home cannot work on this connection; ask your provider for a public IPv4 address.",
         _ => "The router did not report a usable internet address.",

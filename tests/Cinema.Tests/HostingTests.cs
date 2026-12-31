@@ -31,11 +31,34 @@ public class HostingTests
     [Fact]
     public void Only_a_public_address_has_no_problem()
     {
-        Assert.Null(HostPlan.Problem(InternetAddressKind.Public));
-        Assert.Contains("CGNAT", HostPlan.Problem(InternetAddressKind.Shared));
-        Assert.NotNull(HostPlan.Problem(InternetAddressKind.Private));
-        Assert.NotNull(HostPlan.Problem(InternetAddressKind.Invalid));
+        Assert.Null(HostPlan.Problem(IPAddress.Parse("203.0.113.7")));
+        Assert.Contains("CGNAT", HostPlan.Problem(IPAddress.Parse("100.64.0.1")));
+        Assert.NotNull(HostPlan.Problem(IPAddress.Parse("10.0.0.5")));
+        Assert.NotNull(HostPlan.Problem(null));
     }
+
+    [Fact]
+    public void Router_problems_name_every_port_and_fit_the_status_message()
+    {
+        Assert.Equal("TCP 443, TCP 7881 and UDP 7882", HostPlan.PortList);
+        var behind = HostPlan.Problem(IPAddress.Parse("192.168.100.200"))!;
+        Assert.Contains("192.168.100.200", behind);
+        foreach (var text in new[] { behind, HostPlan.NoRouterProblem })
+        {
+            Assert.Contains(HostPlan.PortList, text);
+            Assert.Null(IpcValidator.Validate(new HostStatus(HostState.Failed, text, null, -1, true)));
+        }
+    }
+
+    [Theory]
+    [InlineData("10.1.2.3,203.0.113.7", 1)] // the provider's own connection is listed first
+    [InlineData("203.0.113.7,10.1.2.3", 0)]
+    [InlineData("0.0.0.0,192.168.0.2", 1)]
+    [InlineData(",100.64.0.1", 1)]
+    [InlineData(",0.0.0.0", 0)]
+    public void The_public_connection_is_picked_when_a_router_lists_several(string addresses, int expected) =>
+        Assert.Equal(expected, HostPlan.PickConnection(
+            [.. addresses.Split(',').Select(a => a.Length == 0 ? null : IPAddress.Parse(a))]));
 
     [Fact]
     public void New_keys_are_valid_and_different_each_time()
