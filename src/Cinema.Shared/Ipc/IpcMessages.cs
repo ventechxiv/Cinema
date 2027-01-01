@@ -46,6 +46,9 @@ namespace Cinema.Shared.Ipc;
 [JsonDerivedType(typeof(RoomCodeOpen), "roomCodeOpen")]
 [JsonDerivedType(typeof(RoomCodeClose), "roomCodeClose")]
 [JsonDerivedType(typeof(RoomCodeStatus), "roomCodeStatus")]
+[JsonDerivedType(typeof(RoomBans), "roomBans")]
+[JsonDerivedType(typeof(RemoveGuest), "removeGuest")]
+[JsonDerivedType(typeof(GuestRemoved), "guestRemoved")]
 [JsonDerivedType(typeof(StartAudioOnly), "startAudioOnly")]
 [JsonDerivedType(typeof(UpdateAudioOnly), "updateAudioOnly")]
 [JsonDerivedType(typeof(StopAudioOnly), "stopAudioOnly")]
@@ -167,8 +170,10 @@ public sealed record StopLive(int LiveId) : IpcMessage;
 /// <summary>Companion → plugin, on every state change and about once per second while live.</summary>
 /// <param name="ViewerNames">The display names of the others in the room, sorted, at most <see cref="LiveLimits.MaxListedViewers"/>.</param>
 /// <param name="AudioKbps">A108: audio sent over the last stats interval, in kbps (0 when unknown).</param>
+/// <param name="ViewerIds">A167: the server's id for each of <paramref name="ViewerNames"/>, in the same order ("" = can't be removed).</param>
 public sealed record LiveStatus(int LiveId, LiveState State, string? Detail, int Viewers, double SentFps, int Width, int Height,
-    string? Encoder = null, IReadOnlyList<string>? ViewerNames = null, int AudioKbps = 0) : IpcMessage;
+    string? Encoder = null, IReadOnlyList<string>? ViewerNames = null, int AudioKbps = 0,
+    IReadOnlyList<string>? ViewerIds = null) : IpcMessage;
 
 /// <summary>Plugin → companion. Join a room as a viewer.</summary>
 public sealed record StartWatch(int WatchId, string ServerUrl, string AccessToken, float Volume, bool Muted) : IpcMessage;
@@ -243,6 +248,20 @@ public sealed record RoomCodeClose : IpcMessage;
 
 /// <summary>Companion → plugin: whether joins are answered, and the last joiner's name.</summary>
 public sealed record RoomCodeStatus(bool Open, string? Detail, int Joined, string? LastJoiner) : IpcMessage;
+
+// ---------------- Removing and banning guests (A167) ----------------
+
+/// <summary>Plugin → companion: the host's ban list: salted fingerprints only (<see cref="Cinema.Shared.Live.GuestBans"/>).</summary>
+public sealed record RoomBans(string Salt, IReadOnlyList<string> Keys) : IpcMessage;
+
+/// <summary>Plugin → companion: take this guest out of the room being broadcast to, and with <paramref name="Ban"/> keep them out.</summary>
+public sealed record RemoveGuest(int LiveId, string Identity, string Name, bool Ban) : IpcMessage;
+
+/// <summary>Companion → plugin: what came of a <see cref="RemoveGuest"/>.</summary>
+/// <param name="Problem">Null when they are out of the room, otherwise why not.</param>
+/// <param name="BanKeys">For a ban: the fingerprints to save.</param>
+/// <param name="PassOnly">For a ban: they came with an invite, so a room code could still let them in.</param>
+public sealed record GuestRemoved(string Name, bool Ban, string? Problem, IReadOnlyList<string> BanKeys, bool PassOnly) : IpcMessage;
 
 // ---------------- Audio-only sessions (A110, Radio) ----------------
 

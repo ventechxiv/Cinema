@@ -97,7 +97,7 @@ public sealed class Plugin : IDalamudPlugin
         controller.Stopped += OnCaptureStopped;
 
         screens = new ScreenService(pi, clientState, playerState, gameGui, objects, data, config, Save);
-        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting, audioOnly, new Mascots(textures));
+        main = new MainWindow(controller, live, companion, () => receiver, () => watchReceiver, screens, config, Save, StartCompanion, StopCapture, hosting, audioOnly, new Mascots(textures), () => playerState.IsLoaded ? playerState.CharacterName : "");
         MainWindow.DiagnosticLog = m => log.Warning(m); // A83
         windows.AddWindow(main);
         var invitePrompt = new InvitePromptWindow(main);

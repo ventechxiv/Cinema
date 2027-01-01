@@ -30,11 +30,13 @@ internal sealed class RoomJoinService : IAsyncDisposable
     private readonly RoomJoinLimiter limiter = new();
     private readonly RoomJoinLimiter statusLimiter = RoomJoinLimiter.ForStatus(); // A103
     private readonly Func<string, (bool Live, int Viewers)> liveFor;
+    private readonly GuestBans bans; // A167
 
     /// <param name="liveFor">A103: whether this PC is broadcasting live to the room, and how many watch.</param>
-    public RoomJoinService(Action<RoomCodeStatus> report, Func<string, (bool Live, int Viewers)> liveFor)
+    public RoomJoinService(Action<RoomCodeStatus> report, Func<string, (bool Live, int Viewers)> liveFor, GuestBans bans)
     {
         this.report = report;
+        this.bans = bans;
         this.liveFor = liveFor;
     }
 
@@ -168,6 +170,16 @@ internal sealed class RoomJoinService : IAsyncDisposable
             return;
         }
         var name = request!.Name!.Trim();
+        // A167: only now, so that the answer tells nothing to someone without the room code.
+        var address = client == RoomJoinLimiter.Direct ? null : client;
+        var install = GuestBans.IsHex(request.Guest) ? request.Guest : null;
+        if (bans.IsBanned(address, install))
+        {
+            Log.Info($"Room codes: {name} is banned and was not let in.");
+            await ReplyAsync(stream, 410, new(null, RoomCode.BannedText), ct);
+            return;
+        }
+        if (DevToken.IdentityOf(reply.Token) is { } identity) bans.Remember(identity, address, install);
         lock (gate) { joined++; lastJoiner = name; }
         Log.Info($"Room codes: {name} joined with the room code.");
         Report();
@@ -182,7 +194,8 @@ internal sealed class RoomJoinService : IAsyncDisposable
         catch (JsonException) { request = null; }
         RoomCodeOpen? current;
         lock (gate) current = open;
-        var (status, reply) = RoomCode.AnswerStatus(request, current?.Room, current?.Password, liveFor);
+        var (status, reply) = RoomCode.AnswerStatus(request, current?.Room, current?.Password,
+            bans.IsBanned(client == RoomJoinLimiter.Direct ? null : client, null) ? _ => (false, 0) : liveFor); // A167: not live, for them
         if (status == 403) lock (gate) statusLimiter.RecordWrong(client, Environment.TickCount64);
         await WriteAsync(stream, status, reply is null ? "{}"u8.ToArray() : JsonSerializer.SerializeToUtf8Bytes(reply), ct);
     }
@@ -220,7 +233,7 @@ internal sealed class RoomJoinService : IAsyncDisposable
     {
         var reason = status switch
         {
-            200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 411 => "Length Required",
+            200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 410 => "Gone", 411 => "Length Required",
             413 => "Content Too Large", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large", _ => "Service Unavailable",
         };
         var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");

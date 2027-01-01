@@ -462,7 +462,7 @@ unsafe
             var line = File.ReadLines(keysFile).First(l => l.Contains(':'));
             (apiKey, apiSecret) = (line[..line.IndexOf(':')].Trim(), line[(line.IndexOf(':') + 1)..].Trim());
         }
-        var pubToken = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-broadcaster", "Probe broadcaster", true, false, now);
+        var pubToken = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-broadcaster", "Probe broadcaster", true, false, now, null, roomAdmin: true); // A167
         var subToken = Cinema.Shared.Live.DevToken.Mint(apiKey, apiSecret, room, "probe-viewer", "Probe viewer", false, true, now);
         // Optional 5th argument: the public address for invites (e.g. wss://name.duckdns.org). The viewer then
         // joins exactly as a guest does: through an invite code, parsed, over that address.
@@ -642,10 +642,24 @@ unsafe
         if (memSurface is not null) CheckMemoryPictures(memSurface.MemoryName!, memSurface.Width, memSurface.Height, "pictures arrive through shared memory");
         var softStatus = ReadUntil(m => m is LiveStatus { LiveId: 3, SentFps: > 0 }, 4000) as LiveStatus;
         Check(softStatus?.Encoder?.StartsWith("software") == true, $"switched-off hardware encoder means software ({softStatus?.Encoder})");
+
+        // A167: the host bans the viewer: they are out, are told why, and can't come back with the same pass.
+        var viewerAt = softStatus?.ViewerNames?.ToList().IndexOf(viewerName) ?? -1;
+        var viewerId = viewerAt >= 0 && softStatus?.ViewerIds?.Count > viewerAt ? softStatus.ViewerIds[viewerAt] : "";
+        Check(viewerId.Length > 0, "the host gets an id for the viewer");
+        Write(new RoomBans(Cinema.Shared.Live.GuestBans.NewSalt(), []));
+        Write(new RemoveGuest(3, viewerId.Length > 0 ? viewerId : "nobody", viewerName, true));
+        IpcMessage? banned = null, told = null;
+        ReadUntil(m => { if (m is GuestRemoved) banned = m; if (m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Failed }) told = m; return banned is not null && told is not null; }, 8000);
+        Check(banned is GuestRemoved { Ban: true, Problem: null, BanKeys.Count: > 0 }, $"ban confirmed to the host ({(banned as GuestRemoved)?.Problem ?? "no problem"})");
+        Check((told as WatchStatus)?.Detail == Cinema.Shared.Live.LiveText.RemovedByHost, $"the viewer is told that the host removed them ({(told as WatchStatus)?.Detail})");
+        Write(new StartWatch(20, watchUrl, subToken, 1f, true));
+        Check(ReadUntil(m => m is WatchStatus { WatchId: 20, State: Cinema.Shared.Live.LiveState.Failed }, 20000) is not null, "a banned viewer with the old pass is taken out again");
+        Write(new StopWatch(20));
+        ReadUntil(m => m is WatchStatus { WatchId: 20, State: Cinema.Shared.Live.LiveState.Off }, 6000);
+        Write(new RoomBans(Cinema.Shared.Live.GuestBans.NewSalt(), [])); // unban for the parts that follow
         Write(new StopCapture());
         Check(ReadUntil(m => m is CaptureStopped { SessionId: 6 }, 8000) is not null, "software broadcast stopped");
-        Write(new StopWatch(2));
-        Check(ReadUntil(m => m is WatchStatus { WatchId: 2, State: Cinema.Shared.Live.LiveState.Off }, 6000) is not null, "second watch stop acknowledged");
 
         // ---- A110/A111: audio-only sessions (Radio), through the same companion messages the plugin sends ----
         {

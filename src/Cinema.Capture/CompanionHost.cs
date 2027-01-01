@@ -17,6 +17,7 @@ internal sealed class CompanionHost : IAsyncDisposable
     private readonly object sessionGate = new();
     private readonly Hosting.HostEngine host;
     private readonly Hosting.RoomJoinService roomJoins;
+    private readonly Cinema.Shared.Live.GuestBans bans = new(); // A167
     private Hosting.HostEngine Host => host;
     // A71: once the game has refused a shared texture, later capture sessions start in shared-memory mode.
     private volatile bool captureMemory;
@@ -40,7 +41,7 @@ internal sealed class CompanionHost : IAsyncDisposable
         this.token = token;
         this.parentPid = parentPid;
         host = new Hosting.HostEngine(Hosting.HostEngine.DefaultDir, m => _ = SendAsync(m));
-        roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m), LiveFor);
+        roomJoins = new Hosting.RoomJoinService(m => _ = SendAsync(m), LiveFor, bans);
         media = new MediaControls(SendAsync, CapturedProcess, !D3DContext.IsWine);
         cts.Token.Register(LimitExit);
     }
@@ -297,6 +298,13 @@ internal sealed class CompanionHost : IAsyncDisposable
             case RoomCodeOpen roomOpen:
                 roomJoins.Open(roomOpen);
                 return true;
+            // A167: removing and banning guests.
+            case RoomBans roomBans:
+                bans.Set(roomBans.Salt, roomBans.Keys);
+                return true;
+            case RemoveGuest removeGuest:
+                _ = Task.Run(() => RemoveGuestAsync(removeGuest)); // the server may take a moment; "stop" must not wait for it
+                return true;
             case RoomCodeClose:
                 await roomJoins.CloseAsync();
                 return true;
@@ -318,6 +326,18 @@ internal sealed class CompanionHost : IAsyncDisposable
         }
     }
 
+    /// <summary>A167: a ban counts at once, also when taking them out fails (the broadcaster then keeps trying).</summary>
+    private async Task RemoveGuestAsync(RemoveGuest request)
+    {
+        var passOnly = false;
+        var keys = request.Ban ? bans.Ban(request.Identity, out passOnly) : [];
+        LiveBroadcaster? from;
+        lock (sessionGate) from = broadcaster?.LiveId == request.LiveId ? broadcaster : null;
+        var problem = from is null ? "The broadcast has ended." : await from.RemoveAsync(request.Identity);
+        Log.Info($"Guest {(request.Ban ? "banned" : "removed")} by the host{(problem is null ? "" : ": " + problem)}.");
+        await SendAsync(new GuestRemoved(request.Name, request.Ban, problem, keys, passOnly));
+    }
+
     /// <summary>
     /// Publishes the running media session: the screen capture (video) or the audio-only session (A110).
     /// Refused unless it is the session the plugin named.
@@ -333,7 +353,7 @@ internal sealed class CompanionHost : IAsyncDisposable
                 if (audioOnly is not null && audioOnlyId == request.MediaSessionId)
                 {
                     previous = DetachBroadcasterLocked();
-                    created = new LiveBroadcaster(d3d!, request, OnLiveStatus);
+                    created = new LiveBroadcaster(d3d!, request, OnLiveStatus, bans);
                     broadcaster = created;
                     audioOnly.Broadcaster = created;
                 }
@@ -341,7 +361,7 @@ internal sealed class CompanionHost : IAsyncDisposable
             else if (session is not null && session.SessionId == request.MediaSessionId)
             {
                 previous = DetachBroadcasterLocked();
-                created = new LiveBroadcaster(d3d!, request, OnLiveStatus);
+                created = new LiveBroadcaster(d3d!, request, OnLiveStatus, bans);
                 broadcaster = created;
                 session.Broadcaster = created;
                 if (audio is not null) audio.Broadcaster = created;

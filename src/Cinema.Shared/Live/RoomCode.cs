@@ -11,7 +11,8 @@ public sealed record RoomCodeInfo(string ServerUrl, string Room, string Password
 public sealed record RoomJoinRequest(
     [property: JsonPropertyName("room")] string? Room,
     [property: JsonPropertyName("password")] string? Password,
-    [property: JsonPropertyName("name")] string? Name);
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("guest"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Guest = null); // A167: GuestBans.GuestId
 
 /// <summary>The host's answer: a watch-only token, or why not.</summary>
 public sealed record RoomJoinReply(
@@ -42,6 +43,8 @@ public static class RoomCode
     public const string JoinPath = "/cinema/join";
     /// <summary>A103: where saved rooms ask whether the room is live (same companion port as joins).</summary>
     public const string StatusPath = "/cinema/status";
+    /// <summary>A167: what a banned joiner is told, with status 410 (403 would say that the code is old).</summary>
+    public const string BannedText = "The host isn't letting you into this room.";
     public const int PasswordBytes = 16;
     public const int MaxRequestBytes = 2048;
     private const byte Version = 1;

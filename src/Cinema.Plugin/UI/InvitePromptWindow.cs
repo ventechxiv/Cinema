@@ -166,7 +166,7 @@ internal sealed class InvitePromptWindow : Window
         var host = LiveText.ServerLabel(info.ServerUrl, "their own PC"); // A140
         ImGui.TextColored(Theme.Good, $"{MainWindow.SafeLabel(sender)} posted a KittyCast room code.");
         ImGui.Text($"Room \"{MainWindow.SafeLabel(info.Room)}\" on {MainWindow.SafeLabel(host)}");
-        ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (your display name in Settings).");
+        ImGui.TextColored(Theme.Muted, $"You would appear as \"{MainWindow.SafeLabel(main.DisplayNameForRooms)}\" (you can change your name in Settings).");
         ImGui.TextColored(Theme.Muted, "Joining connects you to their server, which sees your IP address.");
         if (main.OffersTrust)
         {

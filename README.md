@@ -21,7 +21,8 @@ In game: `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, 
 2. Copy the whole code, then on KittyCast's **Home** press **Paste**, then **Join**.
 
 Watching only receives: no picture or sound is sent from your PC. The host's server sees your IP address,
-and others see the name in the invite (or your display name, with a room code). Invites
+and others see the name in the invite (or, with a room code, your display name: your
+character's first name unless you change it in Settings). Invites
 made by right-clicking a player say "Guest", unless the host turned on **Use the player's first name in
 right-click invites** in Settings: then the invite carries your character's first name, which the host's
 server and the room see. Your full character name and world are never sent. Their stream also shows on your world screens while you watch.

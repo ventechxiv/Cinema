@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Your name in rooms:** if you haven't typed a display name, others now see your character's first name instead of
+  "KittyCast user". Your surname and world are never sent. To use another name, type it in Settings under **Your name**. To stay
+  "KittyCast user", untick **When empty, use my character's first name** there (A166).
+- **Remove or ban someone:** while you're live, click a name under **Watching** or **In your room**. **Remove from the room** makes
+  them leave, but they can come back. **Ban** also keeps them out of your rooms from then on, until you undo it in Settings
+  under **Banned people**. After a ban, KittyCast suggests a new room code, with a button to make one (A167).
+
 ## 0.1.0.26 — testing build (2026-12-31)
 
 - **Hosting with a VPN on:** when a VPN is running, **Host from this PC** now shows what to change in its app so you can keep

@@ -105,7 +105,8 @@ internal sealed class LiveViewer : IAsyncDisposable
         room.ParticipantConnected += (_, _) => Report(); // A80: the name list follows who comes and goes
         room.Reconnecting += (_, _) => SetState(LiveState.Reconnecting, "Connection lost; reconnecting…");
         room.Reconnected += (_, _) => SetState(LiveState.Live, null);
-        room.Disconnected += (_, reason) => SetState(LiveState.Failed, $"Disconnected from the server ({reason}).");
+        room.Disconnected += (_, reason) => SetState(LiveState.Failed, reason == DisconnectReason.ParticipantRemoved
+            ? LiveText.RemovedByHost : $"Disconnected from the server ({reason}).");
         Report();
         try
         {

@@ -33,6 +33,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     private readonly D3DContext d3d;
     private readonly StartLive start;
     private readonly Action<LiveStatus> report;
+    private readonly GuestBans bans; // A167
     private readonly Room room = new();
     private readonly CancellationTokenSource stop = new();
     // Wait, not DropWrite (A139): only then does TryWrite say false when full, so that the picture's encoder texture is given
@@ -82,8 +83,9 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
     /// </summary>
     private readonly record struct PendingFrame(int Slot, int Width, int Height, long TimestampUs, bool Hardware, HardwareH264Encoder? Encoder);
 
-    public LiveBroadcaster(D3DContext d3d, StartLive start, Action<LiveStatus> report)
+    public LiveBroadcaster(D3DContext d3d, StartLive start, Action<LiveStatus> report, GuestBans bans)
     {
+        this.bans = bans;
         this.d3d = d3d;
         this.start = start;
         this.report = report;
@@ -112,7 +114,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
             Log.Info($"Live {start.LiveId}: the server has our {e.Publication.Kind} track again after reconnecting.");
         };
         room.Disconnected += (_, reason) => SetState(LiveState.Failed, $"Disconnected from the server ({reason}).");
-        room.ParticipantConnected += (_, _) => ReportNow();
+        room.ParticipantConnected += (_, _) => { ReportNow(); RemoveBanned(); };
         room.ParticipantDisconnected += (_, _) => ReportNow();
         ReportNow();
         try
@@ -524,6 +526,7 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
                 lastSent = sent;
                 clock.Restart();
                 ReportNow(fps);
+                RemoveBanned();
                 if (++tick % 5 == 0)
                 {
                     await UpdateAudioStatsAsync();
@@ -633,6 +636,36 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         catch (Exception) { return (true, 0); }
     }
 
+    /// <summary>A167: takes one guest out of the room. Null when they are out, otherwise why not.</summary>
+    public async Task<string?> RemoveAsync(string identity) =>
+        DevToken.RoomOf(start.AccessToken) is not { } roomName ? "The broadcast has no room."
+            : await RoomAdmin.RemoveAsync(start.ServerUrl, start.AccessToken, roomName, identity);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> removalTried = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A167: an invite, or a pass given out before the ban, still opens the server's door, so a banned guest who comes
+    /// in that way is taken out again. At most one try per guest a second.
+    /// </summary>
+    private void RemoveBanned()
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+        try
+        {
+            if (!room.IsConnected) return;
+            var now = Environment.TickCount64;
+            foreach (var identity in room.RemoteParticipants.Values.Select(p => p.Identity).ToList())
+            {
+                if (!bans.IsBannedPass(identity)) continue;
+                if (removalTried.TryGetValue(identity, out var tried) && now - tried < 900) continue;
+                removalTried[identity] = now;
+                Log.Info($"Live {start.LiveId}: a banned guest came in; taking them out.");
+                _ = RemoveAsync(identity);
+            }
+        }
+        catch (Exception ex) { Log.Warn($"Live {start.LiveId}: checking for banned guests failed ({ex.GetType().Name})."); }
+    }
+
     private void SetState(LiveState newState, string? newDetail)
     {
         lock (stateGate)
@@ -652,18 +685,21 @@ internal sealed class LiveBroadcaster : IAsyncDisposable
         lock (stateGate) (s, d) = (state, detail);
         int viewers;
         List<string> names;
+        List<string> ids;
         try
         {
             var others = room.IsConnected ? room.RemoteParticipants.Values.ToList() : [];
             viewers = others.Count;
             // Viewers chose these names (invite or Settings); anything unusable shows as "Guest".
-            names = others.Select(p => p.Name?.Trim() is { } n && LiveText.IsDisplayName(n) ? n : "Guest")
-                .Order(StringComparer.CurrentCultureIgnoreCase).Take(LiveLimits.MaxListedViewers).ToList();
+            var listed = others.Select(p => (Name: p.Name?.Trim() is { } n && LiveText.IsDisplayName(n) ? n : "Guest", Id: GuestBans.IsIdentity(p.Identity) ? p.Identity : ""))
+                .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal).Take(LiveLimits.MaxListedViewers).ToList();
+            names = listed.ConvertAll(p => p.Name);
+            ids = listed.ConvertAll(p => p.Id);
         }
-        catch (Exception) { viewers = 0; names = []; }
+        catch (Exception) { viewers = 0; names = []; ids = []; }
         report(new LiveStatus(start.LiveId, s, LiveText.ShortDetail(d), Math.Clamp(viewers, 0, LiveLimits.MaxViewers),
             double.IsFinite(fps) ? Math.Max(0, fps) : 0, published.W, published.H,
-            LiveText.ShortDetail(AudioOnly ? "audio only" : encoderName.Length > 0 ? encoderName : null), names, audioKbps));
+            LiveText.ShortDetail(AudioOnly ? "audio only" : encoderName.Length > 0 ? encoderName : null), names, audioKbps, ids));
     }
 
     public async ValueTask DisposeAsync()

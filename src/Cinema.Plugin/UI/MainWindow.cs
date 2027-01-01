@@ -37,10 +37,11 @@ internal sealed partial class MainWindow : Window
     public MainWindow(CaptureController controller, LiveController live, CompanionClient companion, Func<SharedTextureReceiver?> receiver,
         Func<SharedTextureReceiver?> watchReceiver, ScreenService screens,
         Configuration config, Action save, Action startCompanion, Action stopCapture, Cinema.Shared.Hosting.HostController hosting,
-        AudioOnlyController audioOnly, Mascots mascots)
+        AudioOnlyController audioOnly, Mascots mascots, Func<string> characterName)
         : base(Title + "###CinemaMain")
     {
         this.controller = controller;
+        this.characterName = characterName;
         this.live = live;
         this.watchReceiver = watchReceiver;
         this.companion = companion;

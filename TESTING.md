@@ -719,3 +719,14 @@ the Radio Part 1 checklist below.
 9. **A listener on a second PC** joins and types `/kittycast player`: they see "The buttons are for whoever is
    sharing." and no buttons, in both sizes, and `/kittycast pause` on their PC does nothing to your music.
 
+### Names, removing and banning (A166–A167), in game
+
+1. **Name:** with nothing typed under Settings → Your name, join a friend's room: they see your character's first name, no
+   surname. Type a name and join again: they see that name. Untick "When empty, use my character's first name": "KittyCast user".
+2. **Remove:** while you're live, click a friend's name on Share or Home → Remove from the room. They leave and are told
+   "The host removed you from the room." They can join again. With Auto-join on, they don't come back by themselves for 10 minutes.
+3. **Ban:** the same with Ban. They leave, and joining again with the room code says "The host isn't letting you into this room."
+   Under the names a warning suggests a new room code: **New room code** makes one (the old one stops working, people watching
+   stay), **Keep this code** closes the warning.
+4. **Unban:** Settings → Banned people → Unban. They can join again.
+5. A friend watching sees names too, but clicking them does nothing.

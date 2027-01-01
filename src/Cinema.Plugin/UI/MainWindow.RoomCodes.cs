@@ -30,7 +30,7 @@ internal sealed partial class MainWindow
     private Task<(string? Token, string? Error, bool Refused)>? roomJoinTask;
     private RoomCodeInfo? roomJoinFor;
 
-    /// <summary>The name room-code joins use (Settings display name, or the generic one).</summary>
+    /// <summary>The name room-code joins use (the Settings display name, the first name or the generic one; A166).</summary>
     public string DisplayNameForRooms => DisplayName;
 
     /// <summary>True for this PC's own current room code (the host posting it should not be prompted).</summary>
@@ -40,6 +40,7 @@ internal sealed partial class MainWindow
     /// <summary>Companion messages for room codes.</summary>
     public bool HandleRoomCode(IpcMessage message)
     {
+        if (message is GuestRemoved removed) { guestResults.Enqueue(removed); return true; } // A167
         if (message is not RoomCodeStatus s) return false;
         roomCodeStatus = s;
         return true;
@@ -64,6 +65,7 @@ internal sealed partial class MainWindow
     /// <summary>Once per frame: keeps the companion's join service in step with the room code; finishes joins.</summary>
     private void UpdateRoomCodes()
     {
+        UpdateGuests(); // A167: before the room code opens, so a banned guest is never let in
         var online = controller.State is not (CaptureState.Offline or CaptureState.Connecting);
         if (!online)
         {
@@ -121,19 +123,19 @@ internal sealed partial class MainWindow
     private void StartRoomJoin(RoomCodeInfo info)
     {
         if (roomJoinTask is not null) return;
-        if (!LiveText.IsDisplayName(config.LiveDisplayName))
-            watchMessage = $"Joining as \"{DisplayName}\". Set your own display name in Settings so others know who you are.";
-        else watchMessage = "Asking the host to let you in…";
+        watchMessage = LiveText.IsDisplayName(config.LiveDisplayName.Trim())
+            ? "Asking the host to let you in…"
+            : $"Joining as \"{SafeLabel(DisplayName)}\". You can change your name in Settings.";
         roomJoinFor = info;
-        roomJoinTask = RequestRoomPassAsync(info, DisplayName);
+        roomJoinTask = RequestRoomPassAsync(info, DisplayName, GuestBans.GuestId(GuestSecret(), info.Room));
     }
 
-    private static async Task<(string? Token, string? Error, bool Refused)> RequestRoomPassAsync(RoomCodeInfo info, string name)
+    private static async Task<(string? Token, string? Error, bool Refused)> RequestRoomPassAsync(RoomCodeInfo info, string name, string guest)
     {
         try
         {
             // A plain body with a length (not chunked): the companion's small server reads it at once.
-            using var content = new ByteArrayContent(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new RoomJoinRequest(info.Room, info.Password, name)));
+            using var content = new ByteArrayContent(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new RoomJoinRequest(info.Room, info.Password, name, guest)));
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
             using var response = await JoinHttp.PostAsync(RoomCode.JoinUri(info.ServerUrl), content);
             RoomJoinReply? reply = null;

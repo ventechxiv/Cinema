@@ -15,7 +15,7 @@ public static class DevToken
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(6);
 
     public static string Mint(string apiKey, string apiSecret, string room, string identity, string displayName,
-        bool canPublish, bool canSubscribe, DateTimeOffset now, TimeSpan? lifetime = null)
+        bool canPublish, bool canSubscribe, DateTimeOffset now, TimeSpan? lifetime = null, bool roomAdmin = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(apiSecret);
@@ -24,7 +24,7 @@ public static class DevToken
         var life = lifetime ?? DefaultLifetime;
         var unsigned = Unsigned(apiKey, room, identity, displayName, canPublish, canSubscribe,
             now.ToUnixTimeSeconds() - 30, // tolerate a little clock skew
-            (now + life).ToUnixTimeSeconds());
+            (now + life).ToUnixTimeSeconds(), roomAdmin);
         return unsigned + "." + Sign(apiSecret, unsigned);
     }
 
@@ -37,8 +37,17 @@ public static class DevToken
     /// the inputs and the signature, and the guest rebuilds the token with this.
     /// </summary>
     public static string Unsigned(string apiKey, string room, string identity, string displayName,
-        bool canPublish, bool canSubscribe, long notBefore, long expires)
+        bool canPublish, bool canSubscribe, long notBefore, long expires, bool roomAdmin = false)
     {
+        var video = new Dictionary<string, object>
+        {
+            ["room"] = room,
+            ["roomJoin"] = true,
+            ["canPublish"] = canPublish,
+            ["canSubscribe"] = canSubscribe,
+            ["canPublishData"] = false,
+        };
+        if (roomAdmin) video["roomAdmin"] = true; // A167: only the broadcaster's own pass; absent from every guest's
         var payload = new Dictionary<string, object>
         {
             ["iss"] = apiKey,
@@ -46,14 +55,7 @@ public static class DevToken
             ["name"] = displayName,
             ["nbf"] = notBefore,
             ["exp"] = expires,
-            ["video"] = new Dictionary<string, object>
-            {
-                ["room"] = room,
-                ["roomJoin"] = true,
-                ["canPublish"] = canPublish,
-                ["canSubscribe"] = canSubscribe,
-                ["canPublishData"] = false,
-            },
+            ["video"] = video,
         };
         var header = Base64Url(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { ["alg"] = "HS256", ["typ"] = "JWT" }));
         var body = Base64Url(JsonSerializer.SerializeToUtf8Bytes(payload));
@@ -70,6 +72,18 @@ public static class DevToken
             using var doc = JsonDocument.Parse(body);
             return doc.RootElement.TryGetProperty("video", out var video) && video.TryGetProperty("room", out var room)
                 && room.ValueKind == JsonValueKind.String ? room.GetString() : null;
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException) { return null; }
+    }
+
+    /// <summary>A167: who a token is for (its "sub" claim), without checking the signature; null if unreadable.</summary>
+    public static string? IdentityOf(string? token)
+    {
+        if (!LooksLikeToken(token)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(InviteCode.FromBase64Url(token!.Split('.')[1]));
+            return doc.RootElement.TryGetProperty("sub", out var sub) && sub.ValueKind == JsonValueKind.String ? sub.GetString() : null;
         }
         catch (Exception ex) when (ex is FormatException or JsonException) { return null; }
     }

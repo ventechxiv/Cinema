@@ -186,6 +186,7 @@ public sealed class LiveController
             watchId = message.WatchId;
             watchState = LiveState.Connecting;
             watchRoom = room;
+            removedByHost = false;
             watchStatus = null;
             watchSurface = null;
         }
@@ -206,6 +207,32 @@ public sealed class LiveController
     }
 
     private int frameMemoryRequestedFor;
+    private bool removedByHost;
+
+    /// <summary>A167: true once after the host took this player out of the room.</summary>
+    public bool TakeRemovedByHost()
+    {
+        lock (gate)
+        {
+            var was = removedByHost;
+            removedByHost = false;
+            return was;
+        }
+    }
+
+    /// <summary>A167: takes a guest out of the room being broadcast to. False when not live.</summary>
+    public bool RemoveGuest(string identity, string name, bool ban)
+    {
+        RemoveGuest message;
+        lock (gate)
+        {
+            if (!IsLiveLocked) return false;
+            message = new RemoveGuest(liveId, identity, name, ban);
+            if (IpcValidator.Validate(message) is not null) return false;
+        }
+        send(message);
+        return true;
+    }
 
     /// <summary>
     /// A70: the game could not open the watched picture's shared texture; asks the companion to send this
@@ -266,6 +293,7 @@ public sealed class LiveController
                     if (s.State is LiveState.Off or LiveState.Failed)
                     {
                         notice = "Stopped watching" + (string.IsNullOrEmpty(s.Detail) ? "." : ": " + LiveText.Explain(s.Detail, watching: true));
+                        removedByHost = s.Detail == LiveText.RemovedByHost;
                         ResetWatchLocked();
                     }
                     else

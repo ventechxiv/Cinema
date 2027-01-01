@@ -92,10 +92,31 @@ public static class LiveText
     /// </summary>
     public static string RightClickGuestName(string characterName, bool useFirstName)
     {
-        if (!useFirstName) return "Guest";
-        var first = characterName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? characterName;
-        return IsDisplayName(first) ? first : "Guest";
+        return useFirstName ? FirstName(characterName) ?? "Guest" : "Guest";
     }
+
+    /// <summary>The first word of a character name, or null when there is none that can be shown.</summary>
+    public static string? FirstName(string? characterName)
+    {
+        var first = characterName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return IsDisplayName(first) ? first : null;
+    }
+
+    /// <summary>
+    /// A166: the name others in a room see: the one typed in Settings, otherwise the character's first name
+    /// (unless switched off), otherwise a generic one. Never the surname or the world.
+    /// </summary>
+    public static string RoomName(string? chosen, string? characterName, bool useFirstName)
+    {
+        var typed = chosen?.Trim();
+        if (IsDisplayName(typed)) return typed!;
+        return (useFirstName ? FirstName(characterName) : null) ?? DefaultRoomName;
+    }
+
+    public const string DefaultRoomName = "KittyCast user";
+
+    /// <summary>A167: why watching ended when the host took this player out (the plugin then doesn't auto-join for a while).</summary>
+    public const string RemovedByHost = "The host removed you from the room.";
 
     /// <summary>Display names shown to others: printable, 1–32 characters.</summary>
     public static bool IsDisplayName(string? name) =>

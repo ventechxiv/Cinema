@@ -176,3 +176,20 @@ public class RightClickGuestNameTests
     public void Unusable_first_names_fall_back_to_guest() =>
         Assert.Equal("Guest", Cinema.Shared.Live.LiveText.RightClickGuestName("  ", useFirstName: true));
 }
+
+/// <summary>A166: the name others in a room see.</summary>
+public class RoomNameTests
+{
+    [Theory]
+    [InlineData("Star", "Mira Starfall", true, "Star")]      // a typed name wins
+    [InlineData(" Star ", "Mira Starfall", true, "Star")]
+    [InlineData("", "Mira Starfall", true, "Mira")]          // never the surname
+    [InlineData("   ", "Mira Starfall", true, "Mira")]
+    [InlineData(null, "Mira Starfall", true, "Mira")]
+    [InlineData("", "Mira Starfall", false, "KittyCast user")]
+    [InlineData("", "", true, "KittyCast user")]             // not logged in
+    [InlineData("", null, true, "KittyCast user")]
+    [InlineData("a\nb", "Mira Starfall", true, "Mira")]
+    public void Typed_then_first_name_then_generic(string? typed, string? character, bool useFirst, string expected) =>
+        Assert.Equal(expected, Cinema.Shared.Live.LiveText.RoomName(typed, character, useFirst));
+}

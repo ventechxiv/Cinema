@@ -136,8 +136,10 @@ public sealed class Configuration : IPluginConfiguration
     public bool LiveUseThisPc { get; set; }
     public string LiveRoom { get; set; } = "";
     public string WatchRoom { get; set; } = "";
-    /// <summary>Name other people in the room see. Empty = a generic name; the character name is never used.</summary>
+    /// <summary>Name other people in the room see. Empty = see <see cref="UseCharacterFirstName"/>.</summary>
     public string LiveDisplayName { get; set; } = "";
+    /// <summary>A166: with no display name set, others see the character's first name. Off = a generic name.</summary>
+    public bool UseCharacterFirstName { get; set; } = true;
     /// <summary>Random per-install id for the server (not derived from the character or the PC).</summary>
     public string LiveIdentity { get; set; } = "";
     public float WatchVolume { get; set; } = 1f;
@@ -162,6 +164,14 @@ public sealed class Configuration : IPluginConfiguration
     public string LastSeenChangelog { get; set; } = "";
     /// <summary>A97: right-click invites name the guest by the player's first name (sent to the server). Off = "Guest".</summary>
     public bool InviteUsesFirstName { get; set; }
+    /// <summary>
+    /// A168: the secret behind the id a host can ban (<see cref="Cinema.Shared.Live.GuestBans.GuestId"/>). Never sent itself. Not
+    /// <see cref="LiveIdentity"/>: everyone watching a broadcast of this player can see that one.
+    /// </summary>
+    public string GuestSecret { get; set; } = "";
+    /// <summary>A167: people this host banned, newest first, and the salt of their fingerprints (made on first use).</summary>
+    public List<Cinema.Shared.Live.BannedGuest> BannedGuests { get; set; } = [];
+    public string BanSalt { get; set; } = "";
     /// <summary>A102, A116: rooms under "My rooms" on Home, newest first, at most 20.</summary>
     public List<Cinema.Shared.Community.SavedRoom> SavedRooms { get; set; } = [];
     /// <summary>A100: a /tell with an invite or code opens the Join prompt.</summary>

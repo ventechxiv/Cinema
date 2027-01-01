@@ -24,8 +24,10 @@ internal sealed partial class MainWindow
     /// <paramref name="total"/> may exceed the names listed (only the first 50 are sent).
     /// A91: <paramref name="host"/>, the one broadcasting, comes first with a star; the companion lists only
     /// the others, so the host is added here and counted.
+    /// A167: with <paramref name="ids"/> (your own room), clicking a name offers to remove or ban them.
     /// </summary>
-    private static void DrawPeople(string heading, IReadOnlyList<string> names, int total, string? host = null, bool hostIsYou = false)
+    private void DrawPeople(string heading, IReadOnlyList<string> names, int total, string? host = null, bool hostIsYou = false,
+        IReadOnlyList<string>? ids = null)
     {
         if (names.Count == 0 && host is null) return;
         ImGui.Spacing();
@@ -49,7 +51,18 @@ internal sealed partial class MainWindow
             Name("★ " + SafeLabel(host) + (hostIsYou ? " (host, you)" : " (host)"), NameColour(host));
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(hostIsYou ? "You are broadcasting to this room." : "Broadcasting to this room.");
         }
-        foreach (var name in names) Name("● " + SafeLabel(name), NameColour(name));
+        var openMenu = false;
+        for (var i = 0; i < names.Count; i++)
+        {
+            Name("● " + SafeLabel(names[i]), NameColour(names[i]));
+            if (ids is null || i >= ids.Count || ids[i].Length == 0 || ids[i] == config.LiveIdentity + "-sub") continue; // not yourself
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                ImGui.SetTooltip("Click to remove or ban");
+            }
+            if (ImGui.IsItemClicked()) (guestMenu, openMenu) = ((ids[i], names[i]), true);
+        }
         var more = total - names.Count;
         if (more > 0)
         {
@@ -57,6 +70,7 @@ internal sealed partial class MainWindow
             ImGui.TextColored(Theme.Muted, $"and {more} more");
         }
         ImGui.SetWindowFontScale(1f);
+        if (ids is not null) DrawGuestMenu(openMenu);
         ImGui.Spacing();
     }
 }

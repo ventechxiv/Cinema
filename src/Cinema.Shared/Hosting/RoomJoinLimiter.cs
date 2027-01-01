@@ -11,6 +11,8 @@ public sealed class RoomJoinLimiter
     public const int PerClientPerMinute = 10;
     public const int WrongPerClientPerMinute = 5;
     public const int AllPerMinute = 300;
+    /// <summary>The client when Caddy named no address (someone on this PC).</summary>
+    public const string Direct = "direct";
     private const int MaxClients = 2000;
     private const long Window = 60_000;
 
@@ -58,7 +60,7 @@ public sealed class RoomJoinLimiter
             var last = h["X-Forwarded-For:".Length..].Split(',').LastOrDefault()?.Trim();
             if (!string.IsNullOrEmpty(last) && last.Length <= 64) return last;
         }
-        return "direct";
+        return Direct;
     }
 
     private (Queue<long> Requests, Queue<long> Wrong) Get(string client, long nowMs)

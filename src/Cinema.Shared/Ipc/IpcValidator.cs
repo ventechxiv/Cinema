@@ -49,7 +49,12 @@ public static class IpcValidator
             : s.Viewers is < 0 or > LiveLimits.MaxViewers || !IsFinite(s.SentFps) || s.SentFps > 1000 ? "stats"
             : s.Width is < 0 or > CaptureLimits.MaxDimension || s.Height is < 0 or > CaptureLimits.MaxDimension ? "size"
             : s.ViewerNames is { } names && (names.Count > LiveLimits.MaxListedViewers || names.Any(n => !LiveText.IsDisplayName(n))) ? "viewerNames"
+            : s.ViewerIds is { } ids && (ids.Count != (s.ViewerNames?.Count ?? 0) || ids.Any(i => i != "" && !GuestBans.IsIdentity(i))) ? "viewerIds"
             : s.AudioKbps is < 0 or > 10_000 ? "audioKbps" : null,
+        RoomBans b => !GuestBans.IsHex(b.Salt) ? "salt" : b.Keys is null || b.Keys.Count > GuestBans.MaxKeys || b.Keys.Any(k => !GuestBans.IsHex(k)) ? "keys" : null,
+        RemoveGuest r => r.LiveId <= 0 ? "liveId" : !GuestBans.IsIdentity(r.Identity) ? "identity" : !LiveText.IsDisplayName(r.Name) ? "name" : null,
+        GuestRemoved g => !LiveText.IsDisplayName(g.Name) ? "name" : !IsShortOrNull(g.Problem) ? "problem"
+            : g.BanKeys is null || g.BanKeys.Count > GuestBans.KeysPerGuest || g.BanKeys.Any(k => !GuestBans.IsHex(k)) || g.Ban != (g.BanKeys.Count > 0) ? "banKeys" : null,
         StartWatch s => s.WatchId <= 0 ? "watchId" : !IsServerUrl(s.ServerUrl) ? "serverUrl"
             : !DevToken.LooksLikeToken(s.AccessToken) ? "accessToken" : !IsVolume(s.Volume) ? "volume" : null,
         SetWatchVolume v => v.WatchId <= 0 ? "watchId" : !IsVolume(v.Volume) ? "volume" : null,

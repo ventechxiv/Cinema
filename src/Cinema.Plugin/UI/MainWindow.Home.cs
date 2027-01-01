@@ -66,6 +66,8 @@ internal sealed partial class MainWindow
         var watching = live.IsWatching;
         endedRoom.Update(watching ? watchingKey ?? live.WatchRoom : null, live.WatchStatus?.Broadcaster is not null, DateTime.UtcNow); // A160
         if (watching && live.WatchStatus?.Broadcaster is { } host && SavedRooms.SetHost(config.SavedRooms, watchingKey, host)) save();
+        // A167: taken out by the host counts as leaving, so Auto-join doesn't walk straight back in.
+        if (live.TakeRemovedByHost() && watchingKey is { } removedFrom) autoJoinGate.Left(removedFrom, DateTime.UtcNow);
         if (wasWatching && !watching) watchingKey = null; // left: the next join may be another room
         wasWatching = watching;
     }
@@ -258,7 +260,7 @@ internal sealed partial class MainWindow
         }
         else if (controller.IsStopping || audioOnly.IsStopping) ImGui.TextColored(Theme.Warn, "Stopping the capture…"); // A134
         if (live.IsLive && live.BroadcastStatus is { State: LiveState.Live } status)
-            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true);
+            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true, status.ViewerIds);
     }
 
     private void DrawNowWatching()
@@ -337,7 +339,7 @@ internal sealed partial class MainWindow
             ImGui.TextColored(Theme.Good, $"{(p.Invite is null ? "Room code" : "Invite")}: room \"{SafeLabel(p.Room)}\" on {SafeLabel(host)}");
             ImGui.TextColored(Theme.Muted, p.Invite is { } invite
                 ? $"You appear as \"{SafeLabel(invite.GuestName)}\". Valid until {invite.Expires.ToLocalTime():g}."
-                : $"You appear as \"{SafeLabel(DisplayName)}\" (your display name in Settings).");
+                : $"You appear as \"{SafeLabel(DisplayName)}\" (you can change your name in Settings).");
         }
         else if (joinProblem is not null) ImGui.TextColored(Theme.Warn, joinProblem);
         ImGui.PopTextWrapPos();

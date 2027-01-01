@@ -16,6 +16,7 @@ internal sealed partial class MainWindow
         Card("setPlayer", DrawPlayerSettings);
         Card("setNotify", DrawNotificationSettings);
         Card("setChat", DrawChatSettings);
+        if (config.BannedGuests.Count > 0) Card("setBans", DrawBans); // A167
         Card("setPrivacy", DrawPrivacySettings);
         Card("setAdvanced", () =>
         {
