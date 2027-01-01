@@ -7,7 +7,7 @@ namespace Cinema.Tests;
 /// <summary>A167: removing and banning guests.</summary>
 public class GuestBansTests
 {
-    private static readonly string Install = GuestBans.GuestId("install-1", "Movies");
+    private static readonly string Install = GuestBans.GuestId("install-1", "wss://a.example");
 
     [Fact]
     public void A_ban_covers_the_pass_the_address_and_the_install()
@@ -76,12 +76,21 @@ public class GuestBansTests
     }
 
     [Fact]
-    public void The_id_a_guest_sends_differs_per_room_and_hides_the_install()
+    public void A_damaged_saved_list_is_cleaned()
+    {
+        Assert.Empty(GuestBans.Clean(null));
+        var one = Assert.Single(GuestBans.Clean([null!, new BannedGuest { Name = null!, Keys = null! }]));
+        Assert.Equal("", one.Name);
+        Assert.Empty(one.Keys);
+    }
+
+    [Fact]
+    public void The_id_a_guest_sends_differs_per_host_and_hides_the_install()
     {
         Assert.True(GuestBans.IsHex(Install));
-        Assert.Equal(Install, GuestBans.GuestId("install-1", "Movies"));
-        Assert.NotEqual(Install, GuestBans.GuestId("install-1", "Music"));
-        Assert.NotEqual(Install, GuestBans.GuestId("install-2", "Movies"));
+        Assert.Equal(Install, GuestBans.GuestId("install-1", "WSS://A.example:443/"));
+        Assert.NotEqual(Install, GuestBans.GuestId("install-1", "wss://b.example"));
+        Assert.NotEqual(Install, GuestBans.GuestId("install-2", "wss://a.example"));
     }
 
     [Fact]
@@ -127,7 +136,9 @@ public class GuestBansTests
         live.OnConnected();
         var token = DevToken.Mint("key", "secret", "r", "a", "n", false, true, DateTimeOffset.UtcNow);
         Assert.Equal(WatchResult.Sent, live.RequestWatch("ws://127.0.0.1:7880", token, "r", 1, false));
+        Assert.Equal("a", live.WatchIdentity);
         live.Handle(new WatchStatus(((StartWatch)sent[^1]).WatchId, LiveState.Failed, LiveText.RemovedByHost, null, 0, false));
+        Assert.Null(live.WatchIdentity); // an invite tried out here may be a friend's next
         Assert.True(live.TakeRemovedByHost());
         Assert.False(live.TakeRemovedByHost());
         live.RequestWatch("ws://127.0.0.1:7880", token, "r", 1, false);

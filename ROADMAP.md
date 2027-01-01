@@ -144,7 +144,8 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 | Open music players in the application sound list before they play (A132) | Built, unit tests. In game: pending |
 | Sound only on a busy PC: more sound kept ready, own sending thread, batches, higher priority while live (A131) | Built, unit tests, probe 2026-12-21. In game: pending |
 | Notices about the home IP address: before first hosting, under the copy buttons, and when your own code appears in group chat (A130) | Built. In game: pending |
-| Room access modes, knock, kick and ban (Community Part 2) | Not started |
+| Remove and ban guests (A167) | Verified in game 2026-12-31 (build before the audit fixes A168–A169) |
+| Room access modes and knock (Community Part 2) | Not started |
 | Host without exposing your home IP (relay or rented server, simple setup). The real fix for A130 | Not started |
 
 ## Phase 6 — Spatial audio · *Not started*

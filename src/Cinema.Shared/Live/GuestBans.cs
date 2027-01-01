@@ -42,10 +42,11 @@ public sealed class GuestBans
         s is { Length: > 0 and <= MaxIdentityLength } && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary>
-    /// What a joiner sends so that a host can ban this install: made from a secret of the install and the room's name,
-    /// so hosts of differently named rooms can't tell that it is the same person.
+    /// What a joiner sends so that a host can ban this install: made from a secret of the install and the host's
+    /// server (A169: not the room's name, which the host can change and another host can copy), so different hosts can't tell from it
+    /// that it is the same person, or use it in each other's rooms.
     /// </summary>
-    public static string GuestId(string secret, string room) => Hash("guest|" + secret + "|" + room);
+    public static string GuestId(string secret, string serverUrl) => Hash("guest|" + secret + "|" + RoomCode.JoinUri(serverUrl).Authority);
 
     /// <param name="kind">"pass", "address" or "install".</param>
     public static string Fingerprint(string salt, string kind, string value) => Hash(salt + "|" + kind + "|" + value);
@@ -117,6 +118,14 @@ public sealed class GuestBans
         var all = newKeys.Concat(old?.Keys ?? []).Distinct().Take(KeysPerGuest * 4).ToList();
         list.Insert(0, new BannedGuest { Name = name, Keys = all, BannedUtc = nowUtc });
         if (list.Count > MaxGuests) list.RemoveRange(MaxGuests, list.Count - MaxGuests);
+    }
+
+    /// <summary>A169: the list as read from the settings file, without what a hand-edited or damaged file can leave in it.</summary>
+    public static List<BannedGuest> Clean(List<BannedGuest>? list)
+    {
+        var ok = (list ?? []).Where(b => b is not null).ToList();
+        foreach (var b in ok) (b.Name, b.Keys) = (b.Name ?? "", b.Keys ?? []);
+        return ok;
     }
 
     /// <summary>Every usable fingerprint in the saved list (a hand-edited file may hold others).</summary>

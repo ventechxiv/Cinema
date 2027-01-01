@@ -331,11 +331,13 @@ internal sealed class CompanionHost : IAsyncDisposable
     {
         var passOnly = false;
         var keys = request.Ban ? bans.Ban(request.Identity, out passOnly) : [];
+        // A169: the host's list is saved before the server is asked, which can take seconds.
+        if (request.Ban) await SendAsync(new GuestRemoved(request.Name, true, null, keys, passOnly));
         LiveBroadcaster? from;
         lock (sessionGate) from = broadcaster?.LiveId == request.LiveId ? broadcaster : null;
         var problem = from is null ? "The broadcast has ended." : await from.RemoveAsync(request.Identity);
         Log.Info($"Guest {(request.Ban ? "banned" : "removed")} by the host{(problem is null ? "" : ": " + problem)}.");
-        await SendAsync(new GuestRemoved(request.Name, request.Ban, problem, keys, passOnly));
+        if (!request.Ban || problem is not null) await SendAsync(new GuestRemoved(request.Name, request.Ban, problem, keys, passOnly));
     }
 
     /// <summary>

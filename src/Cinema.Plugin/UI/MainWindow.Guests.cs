@@ -38,16 +38,16 @@ internal sealed partial class MainWindow
             var name = SafeLabel(r.Name);
             guestMessageIsError = r.Problem is not null;
             guestMessageAt = Environment.TickCount64;
-            if (r.Ban)
+            if (r is { Ban: true, Problem: { } still }) guestMessage = $"{name} is banned, but may still be in the room: {SafeLabel(still)}"; // saved by the first answer
+            else if (r.Ban)
             {
                 GuestBans.Save(config.BannedGuests, r.Name, r.BanKeys, DateTime.UtcNow);
                 save();
                 bansSent = false;
-                guestMessage = $"{name} is banned. Undo it in Settings, under Banned people."
-                    + (r.Problem is { } still ? " They may still be in the room: " + SafeLabel(still) : "");
+                guestMessage = $"{name} is banned. Undo it in Settings, under Banned people.";
                 newCodeAdviceFor = config.LiveRoomPassword;
                 newCodeAdvice = !RoomCode.IsPassword(config.LiveRoomPassword) ? null
-                    : (r.PassOnly ? $"{name} came with an invite, so if they also have your room code, they can still use it."
+                    : (r.PassOnly ? $"KittyCast doesn't know {name}'s internet address (they used an invite, or joined before KittyCast restarted), so your room code can still let them in."
                         : $"{name} might still get back in with your room code, for example with a new internet address.")
                       + " A new code stops that. People already watching stay, but friends need the new code to join again.";
             }

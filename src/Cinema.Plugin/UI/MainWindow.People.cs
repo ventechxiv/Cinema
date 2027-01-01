@@ -55,7 +55,7 @@ internal sealed partial class MainWindow
         for (var i = 0; i < names.Count; i++)
         {
             Name("● " + SafeLabel(names[i]), NameColour(names[i]));
-            if (ids is null || i >= ids.Count || ids[i].Length == 0 || ids[i] == config.LiveIdentity + "-sub") continue; // not yourself
+            if (ids is null || i >= ids.Count || ids[i].Length == 0 || ids[i] == live.WatchIdentity) continue; // not yourself
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);

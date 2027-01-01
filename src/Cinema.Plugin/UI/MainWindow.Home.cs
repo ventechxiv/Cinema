@@ -260,7 +260,7 @@ internal sealed partial class MainWindow
         }
         else if (controller.IsStopping || audioOnly.IsStopping) ImGui.TextColored(Theme.Warn, "Stopping the capture…"); // A134
         if (live.IsLive && live.BroadcastStatus is { State: LiveState.Live } status)
-            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true, status.ViewerIds);
+            DrawPeople($"In your room \"{SafeLabel(live.BroadcastRoom ?? "")}\"", status.ViewerNames ?? [], status.Viewers, liveName, hostIsYou: true, status.ViewerIds);
     }
 
     private void DrawNowWatching()
@@ -460,7 +460,7 @@ internal sealed partial class MainWindow
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(live.IsWatching ? "Leave the room you are watching first."
-                : room.IsInvite() ? "Joins with this invite, under the name in it." : "Joins with this room code, under your display name from Settings.");
+                : room.IsInvite() ? "Joins with this invite, under the name in it." : "Joins with this room code, under your name (change it in Settings).");
         if (!room.IsInvite())
         {
             ImGui.SameLine();

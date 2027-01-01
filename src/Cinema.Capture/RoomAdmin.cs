@@ -18,7 +18,7 @@ internal static class RoomAdmin
         {
             var server = new Uri(serverUrl);
             var uri = new UriBuilder(server) { Scheme = server.Scheme is "wss" or "https" ? "https" : "http", Port = server.Port,
-                Path = "/twirp/livekit.RoomService/RemoveParticipant" }.Uri;
+                Path = server.AbsolutePath.TrimEnd('/') + "/twirp/livekit.RoomService/RemoveParticipant" }.Uri;
             using var request = new HttpRequestMessage(HttpMethod.Post, uri);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Content = new StringContent(JsonSerializer.Serialize(new { room, identity }), Encoding.UTF8, "application/json");

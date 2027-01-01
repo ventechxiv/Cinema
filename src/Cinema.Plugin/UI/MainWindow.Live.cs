@@ -162,6 +162,8 @@ internal sealed partial class MainWindow
         return TryGetKeys(fresh: false, out _, out _, out problem);
     }
 
+    private string liveName = ""; // A169: the name in the pass of the current broadcast; later changes don't reach the room
+
     /// <summary>Broadcaster and viewer use different identities so one PC can watch its own broadcast.</summary>
     private string? MintToken(string room, bool publish)
     {
@@ -169,7 +171,9 @@ internal sealed partial class MainWindow
         {
             if (!TryGetKeys(fresh: true, out var key, out var secret, out _)) return null;
             var identity = config.EnsureLiveIdentity() + (publish ? "-pub" : "-sub");
-            return DevToken.Mint(key, secret, room, identity, DisplayName, publish, !publish, DateTimeOffset.UtcNow,
+            var name = DisplayName;
+            if (publish) liveName = name;
+            return DevToken.Mint(key, secret, room, identity, name, publish, !publish, DateTimeOffset.UtcNow,
                 publish ? TimeSpan.FromHours(24) : null, roomAdmin: publish); // A167: the broadcaster may take guests out, all evening
         }
         catch (ArgumentException)
@@ -244,7 +248,7 @@ internal sealed partial class MainWindow
     /// <summary>Makes a watch-only invite code for one guest and copies it (M3: friends watch without the server keys).</summary>
     /// <summary>Who is watching, by the names their invite or KittyCast gave.</summary>
     private void DrawViewerNames(Cinema.Shared.Ipc.LiveStatus status) =>
-        DrawPeople("Watching", status.ViewerNames ?? [], status.Viewers, DisplayName, hostIsYou: true, status.ViewerIds); // A80, A91: you first, as host
+        DrawPeople("Watching", status.ViewerNames ?? [], status.Viewers, liveName, hostIsYou: true, status.ViewerIds); // A80, A91: you first, as host
 
     /// <summary>The room a right-click invite is for: the one you are live in, else your saved room (A74).</summary>
     public string InviteRoom => live.BroadcastRoom ?? config.LiveRoom;
@@ -595,7 +599,7 @@ internal sealed partial class MainWindow
         var useFirst = config.UseCharacterFirstName;
         if (ImGui.Checkbox("When empty, use my character's first name##nameFromCharacter", ref useFirst)) { config.UseCharacterFirstName = useFirst; save(); }
         ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, $"Others in the room see you as \"{SafeLabel(DisplayName)}\". Your surname and world are never sent. "
+        ImGui.TextColored(Theme.Muted, $"Others will see you as \"{SafeLabel(DisplayName)}\". Your surname and world are never sent. "
             + "A change counts from the next time you join or go live.");
         ImGui.PopTextWrapPos();
     }

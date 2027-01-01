@@ -108,7 +108,7 @@ internet address, so those companies see your guests' IP addresses. A server wit
 ## Room codes (A81)
 
 A room code is one reusable code for a whole group. Share it only with people you trust (see "Whose IP address
-is visible" above). Everyone joins under the display name from their own KittyCast Settings. The host's KittyCast answers the joins:
+is visible" above). Everyone joins under their own name (their character's first name, or the one they typed in Settings). The host's KittyCast answers the joins:
 Caddy passes `https://<server>/cinema/join` to KittyCast's companion on `127.0.0.1:7884`, which checks
 the room's password and hands out a watch-only pass (a fresh identity for every joiner).
 

@@ -173,6 +173,9 @@ public sealed class LiveController
 
     // ---------------- Watching ----------------
 
+    /// <summary>A169: what the server calls this player in the room being watched (null = not watching), so a host watching their own room is not offered to ban themselves.</summary>
+    public string? WatchIdentity { get; private set; }
+
     public WatchResult RequestWatch(string serverUrl, string accessToken, string room, float volume, bool muted)
     {
         StartWatch message;
@@ -186,6 +189,7 @@ public sealed class LiveController
             watchId = message.WatchId;
             watchState = LiveState.Connecting;
             watchRoom = room;
+            WatchIdentity = DevToken.IdentityOf(accessToken);
             removedByHost = false;
             watchStatus = null;
             watchSurface = null;
@@ -331,6 +335,7 @@ public sealed class LiveController
 
     private void ResetWatchLocked()
     {
+        WatchIdentity = null;
         watchState = LiveState.Off;
         watchRoom = null;
         watchStatus = null;

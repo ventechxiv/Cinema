@@ -66,6 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         this.condition = condition;
         this.notifications = notifications;
         config = pi.GetPluginConfig() as Configuration ?? new Configuration();
+        config.BannedGuests = Cinema.Shared.Live.GuestBans.Clean(config.BannedGuests); // A169
         if (config.LoadSecrets()) pi.SavePluginConfig(config); // A98: plain-text keys from older versions are encrypted now
 
         var pluginDir = pi.AssemblyLocation.DirectoryName ?? throw new InvalidOperationException("No plugin directory.");

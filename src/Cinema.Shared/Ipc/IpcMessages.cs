@@ -257,10 +257,13 @@ public sealed record RoomBans(string Salt, IReadOnlyList<string> Keys) : IpcMess
 /// <summary>Plugin → companion: take this guest out of the room being broadcast to, and with <paramref name="Ban"/> keep them out.</summary>
 public sealed record RemoveGuest(int LiveId, string Identity, string Name, bool Ban) : IpcMessage;
 
-/// <summary>Companion → plugin: what came of a <see cref="RemoveGuest"/>.</summary>
+/// <summary>
+/// Companion → plugin: what came of a <see cref="RemoveGuest"/>. A ban is confirmed at once (no problem: save it); if taking them
+/// out then fails, a second one says why (A169).
+/// </summary>
 /// <param name="Problem">Null when they are out of the room, otherwise why not.</param>
 /// <param name="BanKeys">For a ban: the fingerprints to save.</param>
-/// <param name="PassOnly">For a ban: they came with an invite, so a room code could still let them in.</param>
+/// <param name="PassOnly">For a ban: only their pass is known (an invite, or a room-code pass from before the companion restarted), so a room code could still let them in.</param>
 public sealed record GuestRemoved(string Name, bool Ban, string? Problem, IReadOnlyList<string> BanKeys, bool PassOnly) : IpcMessage;
 
 // ---------------- Audio-only sessions (A110, Radio) ----------------

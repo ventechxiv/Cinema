@@ -127,7 +127,7 @@ internal sealed partial class MainWindow
             ? "Asking the host to let you in…"
             : $"Joining as \"{SafeLabel(DisplayName)}\". You can change your name in Settings.";
         roomJoinFor = info;
-        roomJoinTask = RequestRoomPassAsync(info, DisplayName, GuestBans.GuestId(GuestSecret(), info.Room));
+        roomJoinTask = RequestRoomPassAsync(info, DisplayName, GuestBans.GuestId(GuestSecret(), info.ServerUrl));
     }
 
     private static async Task<(string? Token, string? Error, bool Refused)> RequestRoomPassAsync(RoomCodeInfo info, string name, string guest)
@@ -180,7 +180,7 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.TextColored(Theme.Accent, "Room code (for everyone)");
         ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(Theme.Muted, "One code for the whole group. Everyone joins under the name from their own KittyCast Settings.");
+        ImGui.TextColored(Theme.Muted, "One code for the whole group. Everyone joins under their own name (each can change it in their Settings).");
         ImGui.PopTextWrapPos();
 
         if (!RoomCode.IsPassword(config.LiveRoomPassword))

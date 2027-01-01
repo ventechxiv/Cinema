@@ -64,11 +64,12 @@ Privacy is a requirement, not an option.
   - If the host uses an older KittyCast (0.1.0.18 or earlier), older scripts, or a server set up another way
     without the setting in SELF_HOSTING.md, your PC asks servers run by Twilio and Google. The host's server
     decides this, not your KittyCast.
-- Others in the room see your display name and a random id made for this install. If you haven't typed a
+- Others in the room see your display name and a random id (one made for this install while you broadcast; when you watch, a new one each time you
+  join with a room code, or the one in your invite). If you haven't typed a
   display name in Settings, it is your character's **first name** (A166). Type another name, or untick **When empty, use
   my character's first name** to appear as "KittyCast user". Your surname, world and account are never sent.
 - **Bans** (A167): when you join with a room code, KittyCast sends the host an id made from a secret on your PC and the
-  room's name (the secret itself is never sent), so that a host can ban you. Hosts of differently named rooms can't tell from it that you are the same person.
+  address of the host's server (the secret itself is never sent), so that a host can ban you. Different hosts can't tell from it that you are the same person.
   While KittyCast runs, the host's PC remembers which internet address and id each room-code guest used. If the host bans
   someone, it keeps on the host's PC only the name they used, the date and scrambled (hashed) fingerprints of these, never
   the address itself. (Someone who gets hold of the host's settings file could still work an address out from its fingerprint.)
@@ -194,4 +195,4 @@ on your PC; nothing is sent. It keeps a short fingerprint of the codes it alread
   address. A server somewhere else avoids that, but you have to set it up yourself; a simple way is on
   the roadmap (Phase 5).
 - Broadcasts are not recorded or retained by default.
-- Only the data needed for rooms is stored (installation id, display name you choose, room settings).
+- Only the data needed for rooms is stored (installation id, display name you type, room settings).
