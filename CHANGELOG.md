@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.27 — testing build (2026-12-31)
 
 - **Your name in rooms:** if you haven't typed a display name, others now see your character's first name instead of
   "KittyCast user". Your surname and world are never sent. To use another name, type it in Settings under **Your name**. To stay
