@@ -1,0 +1,190 @@
+using System.Net.Http.Headers;
+using System.Text;
+using Cinema.Shared.Broadcast;
+using Cinema.Shared.Hosting;
+using Cinema.Shared.Live;
+using Dalamud.Bindings.ImGui;
+
+namespace Cinema.Plugin.UI;
+
+/// <summary>
+/// A175: going live through the player's own LiveKit Cloud project. Only offered after hosting failed because the
+/// connection has no address of its own (CGNAT), and shown while it is in use.
+/// </summary>
+internal sealed partial class MainWindow
+{
+    private static readonly HttpClient CloudHttp = SafeHttp.Create(TimeSpan.FromSeconds(15), "Online server check", m => DiagnosticLog?.Invoke(m));
+
+    private sealed record CloudEntry(string Url, string Key, string Secret);
+
+    private bool cloudOpen;
+    private string cloudUrl = "", cloudKey = "", cloudSecret = "";
+    private Task<string?>? cloudCheck;
+    private CloudEntry? cloudChecking;
+    private string? cloudMessage;
+    private bool cloudMessageIsError;
+
+    /// <summary>An online server is set up (maybe not used now, see <see cref="UsesCloud"/>).</summary>
+    private bool HasCloud => !config.LiveUseThisPc && CloudServer.IsCloud(config.LiveServerUrl);
+
+    /// <summary>Going live goes through the online server.</summary>
+    private bool UsesCloud => !config.LiveEasyHost && HasCloud;
+
+    private bool ShowCloud => cloudOpen || HasCloud;
+
+    private bool CloudBusy => live.IsLive || AutoRun.IsWaiting;
+
+    /// <summary>The way out, under a hosting error that says this connection shares its address. Nothing for other errors.</summary>
+    private void OfferCloud(string? problem, string id)
+    {
+        if (!HostPlan.IsSharedAddressProblem(problem)) return;
+        if (Theme.Button($"Use an online server instead##cloudOffer-{id}"))
+        {
+            cloudOpen = true;
+            if (view != MainView.Settings) Show(MainView.Settings);
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Free with your own LiveKit account, up to a monthly limit. The steps open in Settings, below Host from this PC.");
+    }
+
+    private void DrawCloudInviteNote()
+    {
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.Accent, "Inviting friends");
+        ImGui.TextColored(Theme.Muted, "Room codes don't work with an online server, so each friend needs their own invite. Make one below, "
+            + "or right-click a player in game and choose Invite to KittyCast.");
+    }
+
+    private void DrawCloud()
+    {
+        ImGui.TextColored(Theme.Accent, "Online server (LiveKit Cloud)");
+        if (HasCloud) DrawCloudInUse();
+        else DrawCloudSetup();
+        if (cloudMessage is not null) ImGui.TextColored(cloudMessageIsError ? Theme.Warn : Theme.Good, cloudMessage);
+    }
+
+    private void DrawCloudInUse()
+    {
+        ImGui.TextColored(UsesCloud ? Theme.Good : Theme.Muted, UsesCloud
+            ? $"You go live through {SafeLabel(LiveText.ServerLabel(config.LiveServerUrl, "your online server"))}."
+            : "Set up, but not used while Broadcast through this PC is on.");
+        if (config.OwnServerKeysUnreadable() || config.LiveApiKey.Length == 0 || config.LiveApiSecret.Length == 0)
+            ImGui.TextColored(Theme.Warn, "Its keys can't be read on this PC. Press Remove, then set it up again.");
+        else if (config.OwnServerKeysNotStored())
+            ImGui.TextColored(Theme.Warn, "This system can't store the keys encrypted, so they work until the game closes and are not saved.");
+        if (UsesCloud && ImGui.CollapsingHeader("How to use it##cloudHow", ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            ImGui.TextWrapped("1. On Share, start your capture or your sound, type a room name and press Go live.");
+            ImGui.TextWrapped("2. Under Invite a viewer on Share, type a friend's name, press Copy invite to clipboard and send it to them privately. Make one for each friend.");
+            ImGui.TextWrapped("3. Your friend pastes it on Home in KittyCast and presses Join. They don't need a LiveKit account.");
+            ImGui.TextWrapped("4. When you're done, press Stop broadcast and ask everyone to leave the room: people who stay in it use up your free minutes.");
+        }
+        DrawCloudAllowance();
+
+        ImGui.BeginDisabled(CloudBusy);
+        if (!UsesCloud)
+        {
+            if (Theme.SmallButton("Use it##cloudUse")) { config.LiveEasyHost = false; save(); }
+            ImGui.SameLine();
+        }
+        if (Theme.SmallButton("Remove##cloudRemove"))
+        {
+            ForgetOwnServer();
+            cloudOpen = true; // still reachable, to set it up again
+            (cloudMessage, cloudMessageIsError) = ("Removed from KittyCast. Your LiveKit account is still there, and so are its keys: delete them on LiveKit's website if you don't need them.", false);
+        }
+        ImGui.EndDisabled();
+        if (CloudBusy) ImGui.TextColored(Theme.Muted, "Stop the broadcast to change this.");
+    }
+
+    private void DrawCloudSetup()
+    {
+        ImGui.TextWrapped("Your internet provider shares your address with other customers, so friends can't reach your PC. "
+            + "With a free LiveKit account of your own, you can go live through LiveKit's servers instead.");
+        ImGui.Spacing();
+        ImGui.TextWrapped("1. Make a free account on LiveKit's website and create a project there. Any name will do.");
+        if (Theme.SmallButton("Open cloud.livekit.io##cloudSite")) Dalamud.Utility.Util.OpenLink(CloudServer.SignUpUrl);
+        ImGui.TextWrapped("2. In that project, open Settings, then API keys, and create a key.");
+        ImGui.TextWrapped("3. Copy the address, key and secret into the boxes below, then press Check and use. Copy the secret straight away: LiveKit shows it only once.");
+
+        var width = 300 * Theme.Scale;
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputTextWithHint("Address (WebSocket URL)##cloudUrl", "wss://your-project.livekit.cloud", ref cloudUrl, LiveLimits.MaxUrlLength);
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputText("API key##cloudKey", ref cloudKey, 128);
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputText("API secret##cloudSecret", ref cloudSecret, 256, ImGuiInputTextFlags.Password);
+
+        ImGui.TextColored(Theme.Warn, "Never share the key or secret: whoever has them controls your LiveKit project.");
+        ImGui.TextColored(Theme.Muted, "Your picture, sound and name in the room then go through LiveKit, an outside company, which also sees the internet "
+            + "address of you and everyone watching. Your friends don't get yours.");
+        DrawCloudAllowance();
+        if (HasOwnServerSettings) ImGui.TextColored(Theme.Warn, "This replaces your own server's settings (under Advanced).");
+
+        var busy = cloudCheck is not null;
+        ImGui.BeginDisabled(busy || CloudBusy);
+        if (Theme.MainButton(busy ? "Asking LiveKit…##cloudSave" : "Check and use##cloudSave")) StartCloudCheck();
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (Theme.SmallButton("Close##cloudClose"))
+        {
+            cloudOpen = false;
+            (cloudCheck, cloudChecking, cloudMessage) = (null, null, null);
+            cloudUrl = cloudKey = cloudSecret = "";
+        }
+    }
+
+    private void DrawCloudAllowance()
+    {
+        var hours = CloudServer.FreeViewerHours(QualityPresets.Get(config.QualityPresetId).TargetKbps);
+        ImGui.TextColored(Theme.Muted, $"Free each month: {CloudServer.FreeMinutes:N0} minutes, counting everyone in the room (about {CloudServer.FreeMinutes / 60} hours shared between you all), "
+            + $"and {CloudServer.FreeGigabytes} GB. At your picture quality that is about {hours} hours for one viewer, or {hours / 5} hours for five. Sound only uses far less. "
+            + "When it runs out, LiveKit stops until next month. Check their website for the current limits.");
+    }
+
+    private void StartCloudCheck()
+    {
+        var (key, secret) = (cloudKey.Trim(), cloudSecret.Trim());
+        cloudMessageIsError = true;
+        if (!CloudServer.TryAddress(cloudUrl, out var url, out cloudMessage)) return;
+        if ((cloudMessage = CloudServer.KeyProblem(key, secret)) is not null) return;
+        cloudChecking = new CloudEntry(url, key, secret);
+        cloudCheck = CheckCloudAsync(cloudChecking);
+    }
+
+    private static async Task<string?> CheckCloudAsync(CloudEntry entry)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, CloudServer.CheckUri(entry.Url));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CloudServer.CheckToken(entry.Key, entry.Secret, DateTimeOffset.UtcNow));
+            request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var response = await CloudHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            return CloudServer.CheckProblem((int)response.StatusCode);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
+        {
+            DiagnosticLog?.Invoke($"Online server check failed ({e.GetType().Name}).");
+            return "Could not reach LiveKit. Check the address and your internet connection.";
+        }
+    }
+
+    /// <summary>Once per frame: a finished check saves the server, or says why not.</summary>
+    private void UpdateCloud()
+    {
+        if (cloudCheck is not { IsCompleted: true } done || cloudChecking is not { } entry) return;
+        (cloudCheck, cloudChecking) = (null, null);
+        var problem = done.IsCompletedSuccessfully ? done.Result : "The check failed. Try again.";
+        if (problem is null && CloudBusy) problem = "You went live meanwhile. Stop the broadcast, then press Check and use again.";
+        (cloudMessage, cloudMessageIsError) = (problem, true);
+        if (problem is not null) return;
+        config.LiveServerUrl = entry.Url;
+        config.LiveApiKey = entry.Key;
+        config.LiveApiSecret = entry.Secret;
+        config.LiveInviteUrl = "";
+        config.LiveUseThisPc = false;
+        config.LiveEasyHost = false;
+        save();
+        cloudUrl = cloudKey = cloudSecret = "";
+        (cloudMessage, cloudMessageIsError) = ("It works. How to use it is above.", false);
+    }
+}

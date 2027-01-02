@@ -732,3 +732,15 @@ the Radio Part 1 checklist below.
    stay), **Keep this code** closes the warning.
 4. **Unban:** Settings → Banned people → Unban. They can join again.
 5. A friend watching sees names too, but clicking them does nothing.
+
+## Online server (A175)
+
+Needs a connection with CGNAT and a free LiveKit Cloud project.
+
+1. On a normal connection, nothing about an online server shows in Settings or on Share.
+2. With CGNAT, **Test hosting now** fails with the shared or private address message, and **Use an online server instead** is under it.
+   Going live on Share shows the same button. Other hosting errors don't.
+3. A wrong secret is refused; the right address, key and secret say "It works".
+4. Go live with picture and sound, then with Sound only. A friend joins with an invite and sees or hears it. Remove and Ban work.
+5. Share offers invites and no room code. Right-click, **Invite to KittyCast** works, and the line fits in chat.
+6. Restart the game: it still goes live through the online server. **Remove** clears it.

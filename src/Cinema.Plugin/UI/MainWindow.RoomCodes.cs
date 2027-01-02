@@ -51,6 +51,7 @@ internal sealed partial class MainWindow
     {
         problem = null;
         if (!RoomCode.IsPassword(config.LiveRoomPassword)) return null;
+        if (UsesCloud) { problem = "Room codes don't work with an online server. Send invites instead."; return null; } // A175
         if (!ServerReady(out problem)) return null;
         if (!LiveText.IsRoomName(config.LiveRoom)) { problem = "Enter a room name first."; return null; }
         if (!LiveText.IsServerUrl(InviteServerUrl, out _))
@@ -76,7 +77,7 @@ internal sealed partial class MainWindow
         else
         {
             RoomCodeOpen? want = null;
-            if (RoomCode.IsPassword(config.LiveRoomPassword) && LiveText.IsRoomName(config.LiveRoom)
+            if (!UsesCloud && RoomCode.IsPassword(config.LiveRoomPassword) && LiveText.IsRoomName(config.LiveRoom)
                 && ServerReady(out _) && TryGetKeys(fresh: false, out var key, out var secret, out _))
                 want = new RoomCodeOpen(config.LiveRoom, config.LiveRoomPassword, key, secret);
             if (want is not null && want != roomCodeSent)

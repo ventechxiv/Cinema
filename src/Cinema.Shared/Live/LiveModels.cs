@@ -131,9 +131,11 @@ public static class LiveText
         var refused = detail.Contains("401", StringComparison.Ordinal)
             || detail.Contains("invalid API key", StringComparison.OrdinalIgnoreCase)
             || detail.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase);
-        if (!refused) return detail;
+        if (!refused)
+            return detail.Contains("429", StringComparison.Ordinal) || detail.Contains("quota", StringComparison.OrdinalIgnoreCase)
+                ? detail + " (If this room is on an online server, its free monthly allowance may be used up.)" : detail;
         return detail + (watching
             ? " (The server refused the pass: if you joined with an invite, ask for a new one; for your own server, check its keys in Settings.)"
-            : " (The server refused your keys: in Settings, press \"Use this PC's KittyCast server\", or enter that server's own key and secret.)");
+            : " (The server refused your keys: in Settings, press \"Use this PC's KittyCast server\", or enter that server's own key and secret. For an online server, set it up again there.)");
     }
 }

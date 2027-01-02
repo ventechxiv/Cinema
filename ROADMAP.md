@@ -145,6 +145,7 @@ without a valid invite cannot subscribe (tested against the real SFU); screen la
 | Sound only on a busy PC: more sound kept ready, own sending thread, batches, higher priority while live (A131) | Built, unit tests, probe 2026-12-21. In game: pending |
 | Notices about the home IP address: before first hosting, under the copy buttons, and when your own code appears in group chat (A130) | Built. In game: pending |
 | Remove and ban guests (A167) | Verified in game 2026-12-31 (build before the audit fixes A168–A169) |
+| Online server for players behind CGNAT: their own LiveKit Cloud project, offered only under that hosting error (A175) | Built, unit tests, key check against a local LiveKit server. Real LiveKit Cloud project and in game: pending |
 | Room access modes and knock (Community Part 2) | Not started |
 | Host without exposing your home IP (relay or rented server, simple setup). The real fix for A130 | Not started |
 

@@ -51,7 +51,8 @@ Privacy is a requirement, not an option.
 - While you edit the capture region, viewers keep the region you last applied; the uncropped source
   is never broadcast.
 - KittyCast has no server of its own and collects nothing. It connects to:
-  - the server you broadcast through: this PC (**Host from this PC**) or your own server's address;
+  - the server you broadcast through: this PC (**Host from this PC**), your own server's address, or your own project at
+    LiveKit Cloud (see "Online server" below);
   - the server in an invite or room code that you join, and, for rooms saved from a room code, that host
     again to ask whether the room is live;
   - with **Host from this PC**: GitHub (to download the two server programs), your router (to open the ports)
@@ -104,6 +105,20 @@ Privacy is a requirement, not an option.
 When you join a room, the host's server receives your display name, your IP address, your Windows version and your
 PC's model name (the streaming software, LiveKit, sends the last two). With Host from this PC, the server's log on the
 host's PC can contain them. That log is replaced each time hosting starts.
+
+## Online server (A175)
+
+If your internet provider shares your address with other customers, KittyCast offers to go live through your own account at
+LiveKit Cloud, an outside company. Nothing is sent there unless you set it up.
+
+- **What LiveKit receives while you use it:** the picture and sound you broadcast, the room's name, each person's name and random id in
+  the room, and the IP address, Windows version and PC model of you and everyone who joins. What it keeps, and for how long, is up
+  to LiveKit's own privacy policy and your project's settings there. KittyCast never asks it to record.
+- Your friends don't get your home IP address this way, and you don't see theirs in KittyCast.
+- Your project's API key and secret are stored like those of an own server (encrypted, see above). The secret itself is never sent:
+  **Check and use** sends LiveKit a one-minute pass made with it.
+- If you join a room on someone's online server, LiveKit sees your IP address and the name in your invite. Its server may also
+  have your PC ask "STUN" servers for your address, as described above.
 
 ## Whose IP address is visible (A130)
 

@@ -74,6 +74,7 @@ internal sealed partial class MainWindow
         UpdateRoomCodes(); // A81
         UpdateCommunity(); // A102, A104, A116
         UpdateHosting();
+        UpdateCloud(); // A175
     }
 
     /// <summary>Once per frame (Plugin.UpdateLive): finishes a waiting Go live, stops hosting after its broadcast, remembers the address.</summary>
@@ -131,6 +132,7 @@ internal sealed partial class MainWindow
             ImGui.PushTextWrapPos(0);
             ImGui.TextColored(state == HostState.Failed ? Theme.Warn : Theme.Muted, SafeLabel(detail));
             ImGui.PopTextWrapPos();
+            if (state == HostState.Failed) OfferCloud(detail, "host"); // A175
         }
         if (state == HostState.Preparing && status!.Percent >= 0)
             ImGui.ProgressBar(status.Percent / 100f, new Vector2(ImGui.GetContentRegionAvail().X, 0), $"{status.Percent}%");
@@ -170,6 +172,7 @@ internal sealed partial class MainWindow
         }
         ImGui.TextColored(Theme.Muted, use
             ? "Going live starts hosting by itself and stopping the broadcast stops it."
+            : UsesCloud ? "Off: you go live through your online server (below)."
             : "Turn this on to go live through your own PC instead of your own server (Advanced).");
 
         if (state == HostState.Running)

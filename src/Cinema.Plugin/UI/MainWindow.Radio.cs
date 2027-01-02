@@ -257,7 +257,13 @@ internal sealed partial class MainWindow
         if (!canGo) ImGui.EndDisabled();
         if (!audioOnly.IsActive) ImGui.TextColored(Theme.Muted, "Start the audio first; going live shares it. It uses the same server and room as Screen + sound.");
         if (AutoRun.IsWaiting) ImGui.TextColored(Theme.Warn, "Starting hosting on this PC… " + SafeLabel(hosting.Status?.Detail ?? ""));
-        else if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
+        else if (liveMessage is not null)
+        {
+            ImGui.TextColored(Theme.Warn, liveMessage);
+            OfferCloud(liveMessage, "radio"); // A175
+        }
+        else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why && why != "audio only")
+            ImGui.TextColored(Theme.Warn, SafeLabel(LiveText.Explain(why, watching: false)));
     }
 
     /// <summary>The Go live dialog's text for an audio-only broadcast (inside the open popup).</summary>

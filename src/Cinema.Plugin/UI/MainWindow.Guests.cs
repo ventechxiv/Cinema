@@ -46,7 +46,7 @@ internal sealed partial class MainWindow
                 bansSent = false;
                 guestMessage = $"{name} is banned. Undo it in Settings, under Banned people.";
                 newCodeAdviceFor = config.LiveRoomPassword;
-                newCodeAdvice = !RoomCode.IsPassword(config.LiveRoomPassword) ? null
+                newCodeAdvice = UsesCloud || !RoomCode.IsPassword(config.LiveRoomPassword) ? null
                     : (r.PassOnly ? $"KittyCast doesn't know {name}'s internet address (they used an invite, or joined before KittyCast restarted), so your room code can still let them in."
                         : $"{name} might still get back in with your room code, for example with a new internet address.")
                       + " A new code stops that. People already watching stay, but friends need the new code to join again.";

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Can't host because your provider shares your internet address (CGNAT)?** When hosting stops with that message, a new button,
+  **Use an online server instead**, gives step-by-step help to go live through a free LiveKit account of your own. It has a monthly limit, and
+  friends join with invites instead of a room code. This is new and not yet tried with a real LiveKit account (A175).
+- The "private internet address" message now says that your provider may be the cause, not only a second router (A175).
+- **Sound only:** if a broadcast fails or ends with a problem, Share now says why (A175).
+
 ## 0.1.0.29 — testing build (2027-01-01)
 
 - **First-person view:** screens you placed stayed hidden if you had been in first person since KittyCast started. They now show

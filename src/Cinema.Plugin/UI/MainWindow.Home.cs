@@ -408,7 +408,7 @@ internal sealed partial class MainWindow
         if (Theme.SmallButton("Copy code##ownRoom")) CopyRoomCode(own.Code!);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(own.Code is null ? "No room code yet: make one under Share, below the Stop broadcast button." : "Anyone with this code can watch your room.");
+            ImGui.SetTooltip(UsesCloud ? "Your online server has no room codes. Send invites: they are under Share." : own.Code is null ? "No room code yet: make one under Share, below the Stop broadcast button." : "Anyone with this code can watch your room.");
         DrawHomeIpLine(); // A130
         if (roomCodeMessage is not null) ImGui.TextWrapped(roomCodeMessage);
     }

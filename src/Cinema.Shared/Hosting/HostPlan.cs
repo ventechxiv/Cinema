@@ -118,15 +118,22 @@ public static class HostPlan
         return shared;
     }
 
+    private const string PrivateStart = "Your router reports a private internet address";
+    private const string SharedStart = "Your internet provider shares one internet address";
+
+    /// <summary>A175: the failure says this connection has no address of its own, so an online server is worth offering.</summary>
+    public static bool IsSharedAddressProblem(string? text) => text is not null
+        && (text.Contains(PrivateStart, StringComparison.Ordinal) || text.Contains(SharedStart, StringComparison.Ordinal));
+
     /// <summary>Plain-language reason hosting cannot work with this address, or null when it can.</summary>
     public static string? Problem(IPAddress? ip) => Classify(ip) switch
     {
         InternetAddressKind.Public => null,
-        InternetAddressKind.Private => $"Your router reports a private internet address ({ip}), so people outside can't reach this PC. "
-            + "If you have two boxes, set the one from your internet provider to bridge mode. "
-            + "If you have only one, leave its mode alone and ask your provider for a public IPv4 address. "
+        InternetAddressKind.Private => PrivateStart + $" ({ip}), so people outside can't reach this PC. "
+            + "If you have only one box, your provider shares one address between customers (CGNAT): ask them for a public IPv4 address. "
+            + "If you have two, set the one from your provider to bridge mode. "
             + $"KittyCast then opens the ports itself ({PortList}); opening them by hand isn't enough yet.",
-        InternetAddressKind.Shared => "Your internet provider shares one internet address between several customers (CGNAT), "
+        InternetAddressKind.Shared => SharedStart + " between several customers (CGNAT), "
             + "so nobody outside can reach this PC. Hosting from home cannot work on this connection; ask your provider for a public IPv4 address.",
         _ => "The router did not report a usable internet address.",
     };

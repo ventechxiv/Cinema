@@ -108,17 +108,22 @@ internal sealed partial class MainWindow
     private bool HasOwnServerSettings => config.LiveServerUrl.Length > 0 || config.LiveApiKey.Length > 0
         || config.LiveApiSecret.Length > 0 || config.LiveInviteUrl.Length > 0 || config.LiveUseThisPc || config.OwnServerKeysUnreadable();
 
+    private void ForgetOwnServer()
+    {
+        config.LiveServerUrl = "";
+        config.ClearOwnServerKeys();
+        config.LiveInviteUrl = "";
+        config.LiveUseThisPc = false;
+        save();
+    }
+
     /// <summary>A92: clears everything entered for your own server in one go (Host from this PC is untouched).</summary>
     private void DrawForgetOwnServer()
     {
         if (!HasOwnServerSettings) return;
         if (Theme.SmallButton("Forget my own server##liveForget"))
         {
-            config.LiveServerUrl = "";
-            config.ClearOwnServerKeys();
-            config.LiveInviteUrl = "";
-            config.LiveUseThisPc = false;
-            save();
+            ForgetOwnServer();
             serverMessage = "Your own server's address and keys are cleared.";
         }
         if (ImGui.IsItemHovered())
@@ -146,7 +151,7 @@ internal sealed partial class MainWindow
             return server is not null;
         }
         (key, secret) = (config.LiveApiKey, config.LiveApiSecret);
-        problem = key.Length == 0 || secret.Length == 0 ? "Set up Host from this PC in Settings, or enter your own server's API key and secret there under Advanced." : null;
+        problem = key.Length == 0 || secret.Length == 0 ? UsesCloud ? "The online server's keys are missing on this PC: enter them again in Settings." : "Set up Host from this PC in Settings, or enter your own server's API key and secret there under Advanced." : null;
         return problem is null;
     }
 
@@ -239,7 +244,11 @@ internal sealed partial class MainWindow
         if (!canGo) ImGui.EndDisabled();
         if (AutoRun.IsWaiting)
             ImGui.TextColored(Theme.Warn, "Starting hosting on this PC… " + SafeLabel(hosting.Status?.Detail ?? ""));
-        else if (liveMessage is not null) ImGui.TextColored(Theme.Warn, liveMessage);
+        else if (liveMessage is not null)
+        {
+            ImGui.TextColored(Theme.Warn, liveMessage);
+            OfferCloud(liveMessage, "share"); // A175
+        }
         else if (live.BroadcastStatus is { State: LiveState.Failed or LiveState.Off } last && last.Detail is { } why)
             ImGui.TextColored(Theme.Warn, MainWindow.SafeLabel(LiveText.Explain(why, watching: false)));
         DrawInvite(config.LiveRoom);
@@ -281,9 +290,10 @@ internal sealed partial class MainWindow
 
     private void DrawInvite(string room)
     {
-        DrawRoomCode(); // A81: one code for the whole group
+        if (UsesCloud) DrawCloudInviteNote(); // A175: nobody answers room codes there
+        else DrawRoomCode(); // A81: one code for the whole group
         ImGui.Spacing();
-        if (!ImGui.CollapsingHeader("Invite a viewer##invite")) return;
+        if (!ImGui.CollapsingHeader("Invite a viewer##invite", UsesCloud ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None)) return;
         ImGui.TextWrapped($"Makes a code that lets one person watch room \"{room}\" on your server until it expires. "
             + "They paste it on Home and never see your server keys.");
 
@@ -349,7 +359,7 @@ internal sealed partial class MainWindow
 
         var source = controller.ActiveSource;
         Uri.TryCreate(config.LiveServerUrl.Trim(), UriKind.Absolute, out var uri);
-        var host = config.LiveEasyHost ? "this PC" : LiveText.ServerLabel(config.LiveServerUrl, "your server") /* A140 */;
+        var host = config.LiveEasyHost ? "this PC" : UsesCloud ? "LiveKit Cloud (your online server)" : LiveText.ServerLabel(config.LiveServerUrl, "your server") /* A140 */;
         if (goLiveAudioOnly)
         {
             DrawGoLiveAudioOnly(host, uri);
