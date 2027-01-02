@@ -737,7 +737,7 @@ the Radio Part 1 checklist below.
 
 Needs a connection with CGNAT and a free LiveKit Cloud project.
 
-1. On a normal connection, nothing about an online server shows in Settings or on Share.
+1. Settings shows a short **Online server** card to everyone (A176). **Set up** opens the steps and **Close** folds them away.
 2. With CGNAT, **Test hosting now** fails with the shared or private address message, and **Use an online server instead** is under it.
    Going live on Share shows the same button. Other hosting errors don't.
 3. A wrong secret is refused; the right address, key and secret say "It works".

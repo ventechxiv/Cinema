@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Online server for everyone:** Settings now has an **Online server** card, whether or not you can host from your PC. You go live
+  through a free LiveKit account of your own, with step-by-step help: no router or firewall setup, and your friends don't get your
+  home IP address. It has a monthly limit, and friends join with invites instead of a room code. Not yet tried with a real LiveKit account (A176).
+
 ## 0.1.0.30 — testing build (2027-01-01)
 
 - **Can't host because your provider shares your internet address (CGNAT)?** When hosting stops with that message, a new button,

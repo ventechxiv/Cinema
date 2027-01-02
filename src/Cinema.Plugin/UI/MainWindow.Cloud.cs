@@ -8,8 +8,8 @@ using Dalamud.Bindings.ImGui;
 namespace Cinema.Plugin.UI;
 
 /// <summary>
-/// A175: going live through the player's own LiveKit Cloud project. Only offered after hosting failed because the
-/// connection has no address of its own (CGNAT), and shown while it is in use.
+/// A175: going live through the player's own LiveKit Cloud project. A176: in everyone's Settings, and offered under a
+/// hosting error that says the connection has no address of its own (CGNAT).
 /// </summary>
 internal sealed partial class MainWindow
 {
@@ -18,6 +18,7 @@ internal sealed partial class MainWindow
     private sealed record CloudEntry(string Url, string Key, string Secret);
 
     private bool cloudOpen;
+    private bool cloudForSharedAddress; // opened from that error, so the steps say why
     private string cloudUrl = "", cloudKey = "", cloudSecret = "";
     private Task<string?>? cloudCheck;
     private CloudEntry? cloudChecking;
@@ -30,8 +31,6 @@ internal sealed partial class MainWindow
     /// <summary>Going live goes through the online server.</summary>
     private bool UsesCloud => !config.LiveEasyHost && HasCloud;
 
-    private bool ShowCloud => cloudOpen || HasCloud;
-
     private bool CloudBusy => live.IsLive || AutoRun.IsWaiting;
 
     /// <summary>The way out, under a hosting error that says this connection shares its address. Nothing for other errors.</summary>
@@ -40,7 +39,7 @@ internal sealed partial class MainWindow
         if (!HostPlan.IsSharedAddressProblem(problem)) return;
         if (Theme.Button($"Use an online server instead##cloudOffer-{id}"))
         {
-            cloudOpen = true;
+            cloudOpen = cloudForSharedAddress = true;
             if (view != MainView.Settings) Show(MainView.Settings);
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Free with your own LiveKit account, up to a monthly limit. The steps open in Settings, below Host from this PC.");
@@ -58,8 +57,17 @@ internal sealed partial class MainWindow
     {
         ImGui.TextColored(Theme.Accent, "Online server (LiveKit Cloud)");
         if (HasCloud) DrawCloudInUse();
-        else DrawCloudSetup();
+        else if (cloudOpen) DrawCloudSetup();
+        else DrawCloudIntro();
         if (cloudMessage is not null) ImGui.TextColored(cloudMessageIsError ? Theme.Warn : Theme.Good, cloudMessage);
+    }
+
+    /// <summary>A176: closed, for everyone: what it is and what it costs them, so they can choose between this and hosting.</summary>
+    private void DrawCloudIntro()
+    {
+        ImGui.TextColored(Theme.Muted, "Another way to go live, if you can't or don't want to host from this PC. Your stream goes through a free LiveKit account of your own: "
+            + "no router or firewall setup, and your friends don't get your home IP address. It has a monthly limit, and friends join with invites, not a room code.");
+        if (Theme.Button("Set up an online server##cloudSetup")) cloudOpen = true;
     }
 
     private void DrawCloudInUse()
@@ -98,8 +106,8 @@ internal sealed partial class MainWindow
 
     private void DrawCloudSetup()
     {
-        ImGui.TextWrapped("Your internet provider shares your address with other customers, so friends can't reach your PC. "
-            + "With a free LiveKit account of your own, you can go live through LiveKit's servers instead.");
+        ImGui.TextWrapped((cloudForSharedAddress ? "Your internet provider seems to share your address with other customers, so friends can't reach your PC. " : "")
+            + "With a free LiveKit account of your own, you can go live through LiveKit's servers instead of this PC.");
         ImGui.Spacing();
         ImGui.TextWrapped("1. Make a free account on LiveKit's website and create a project there. Any name will do.");
         if (Theme.SmallButton("Open cloud.livekit.io##cloudSite")) Dalamud.Utility.Util.OpenLink(CloudServer.SignUpUrl);
@@ -118,6 +126,7 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Muted, "Your picture, sound and name in the room then go through LiveKit, an outside company, which also sees the internet "
             + "address of you and everyone watching. Your friends don't get yours.");
         DrawCloudAllowance();
+        if (config.LiveEasyHost) ImGui.TextColored(Theme.Muted, "This turns off Broadcast through this PC. You can switch back any time.");
         if (HasOwnServerSettings) ImGui.TextColored(Theme.Warn, "This replaces your own server's settings (under Advanced).");
 
         var busy = cloudCheck is not null;
@@ -127,7 +136,7 @@ internal sealed partial class MainWindow
         ImGui.SameLine();
         if (Theme.SmallButton("Close##cloudClose"))
         {
-            cloudOpen = false;
+            cloudOpen = cloudForSharedAddress = false;
             (cloudCheck, cloudChecking, cloudMessage) = (null, null, null);
             cloudUrl = cloudKey = cloudSecret = "";
         }

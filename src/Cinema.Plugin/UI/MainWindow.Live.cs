@@ -151,7 +151,7 @@ internal sealed partial class MainWindow
             return server is not null;
         }
         (key, secret) = (config.LiveApiKey, config.LiveApiSecret);
-        problem = key.Length == 0 || secret.Length == 0 ? UsesCloud ? "The online server's keys are missing on this PC: enter them again in Settings." : "Set up Host from this PC in Settings, or enter your own server's API key and secret there under Advanced." : null;
+        problem = key.Length == 0 || secret.Length == 0 ? UsesCloud ? "The online server's keys are missing on this PC: enter them again in Settings." : "Set up Host from this PC or an online server in Settings, or enter your own server's API key and secret there under Advanced." : null;
         return problem is null;
     }
 
@@ -160,7 +160,7 @@ internal sealed partial class MainWindow
     {
         if (!config.LiveEasyHost && config.LiveServerUrl.Trim().Length == 0)
         {
-            problem = "Set up Host from this PC in Settings first (or your own server, under Advanced there).";
+            problem = "Set up Host from this PC or an online server in Settings first.";
             return false;
         }
         if (!LiveText.IsServerUrl(ConnectUrl, out problem)) { problem = "Streaming server: " + problem + " (Settings, Advanced)"; return false; }

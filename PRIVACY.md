@@ -108,8 +108,8 @@ host's PC can contain them. That log is replaced each time hosting starts.
 
 ## Online server (A175)
 
-If your internet provider shares your address with other customers, KittyCast offers to go live through your own account at
-LiveKit Cloud, an outside company. Nothing is sent there unless you set it up.
+Instead of hosting from your PC, you can go live through your own account at LiveKit Cloud, an outside company. Nothing is
+sent there unless you set it up.
 
 - **What LiveKit receives while you use it:** the picture and sound you broadcast, the room's name, each person's name and random id in
   the room, and the IP address, Windows version and PC model of you and everyone who joins. What it keeps, and for how long, is up
