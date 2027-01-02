@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.28 — testing build (2027-01-01)
 
 - **Invisible screens in windowed mode:** screens you placed could disappear when the game window didn't start at the top-left
   corner of your desktop, for example in windowed mode or on a second monitor. They now show wherever the window is (A170).
