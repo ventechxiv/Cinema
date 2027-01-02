@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.33 — testing build (2027-01-02)
 
 - **Your own server:** the **Use this PC's KittyCast server** button now only shows if you set up a server by hand on this PC. Once your
   address and keys are filled in, KittyCast says they are saved and that you can go live (A178).
