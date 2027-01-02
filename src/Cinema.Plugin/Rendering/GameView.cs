@@ -1,5 +1,6 @@
 using System.Numerics;
 using Cinema.Shared.Screens;
+using Dalamud.Interface.Utility;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Kernel;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
@@ -157,6 +158,8 @@ internal sealed unsafe class GameView
         if (objects.LocalPlayer is not { } player) return candidate; // keep the last decision
         var probe = player.Position + new Vector3(0, 1.2f, 0);
         if (!gameGui.WorldToScreen(probe, out var expected, out var inView) || !inView) return candidate;
+        // A170: Dalamud answers in desktop pixels (it adds the game window's position); ours start at the window's corner.
+        expected = ScreenMath.DesktopToWindow(expected, ImGuiHelpers.MainViewport.Pos);
 
         var best = -1;
         var bestError = float.MaxValue;

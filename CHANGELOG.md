@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Invisible screens in windowed mode:** screens you placed could disappear when the game window didn't start at the top-left
+  corner of your desktop, for example in windowed mode or on a second monitor. They now show wherever the window is (A170).
+- The capture indicator and the corner screen now first appear on the game window in that case too (A171).
+
 ## 0.1.0.27 — testing build (2026-12-31)
 
 - **Your name in rooms:** if you haven't typed a display name, others now see your character's first name instead of

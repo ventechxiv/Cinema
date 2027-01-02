@@ -96,6 +96,12 @@ public static class ScreenMath
     }
 
     /// <summary>
+    /// A170: a desktop position as pixels from the game window's top-left corner. They differ when the window
+    /// does not start at (0, 0): windowed mode, or the game on a second monitor.
+    /// </summary>
+    public static Vector2 DesktopToWindow(Vector2 desktop, Vector2 windowPosition) => desktop - windowPosition;
+
+    /// <summary>
     /// Projects a world point with a row-vector view-projection matrix to pixels.
     /// Returns false when the point is behind the camera.
     /// </summary>

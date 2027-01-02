@@ -43,7 +43,8 @@ internal sealed class CaptureIndicatorWindow : Window
         // ImGui may only be queried during a frame, so the default position is set here, not in the constructor.
         if (!positioned)
         {
-            Position = new Vector2(ImGui.GetMainViewport().Size.X / 2 - 180, 12);
+            var game = ImGui.GetMainViewport();
+            Position = game.Pos + new Vector2(game.Size.X / 2 - 180, 12); // A171: on the game window, wherever it is
             PositionCondition = ImGuiCond.FirstUseEver;
             positioned = true;
         }

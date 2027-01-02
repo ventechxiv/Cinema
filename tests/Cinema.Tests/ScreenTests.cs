@@ -118,6 +118,20 @@ public class ScreenMathTests
     }
 
     [Fact]
+    public void The_camera_check_matches_when_the_game_window_is_not_at_the_desktop_corner()
+    {
+        // A170: in windowed mode Dalamud's WorldToScreen includes the window's position.
+        var window = new Vector2(310, 145);
+        var viewport = new Vector2(1600, 900);
+        var proj = Matrix4x4.CreatePerspectiveFieldOfView(1f, 16f / 9f, 0.1f, 100f);
+        Assert.True(ScreenMath.Project(new Vector3(1, 0.5f, -5), proj, viewport, out var ours, out _));
+        var fromDalamud = ours + window;
+        Assert.True(Vector2.Distance(ours, fromDalamud) > 60f); // what hid every screen
+        Assert.True(Vector2.Distance(ours, ScreenMath.DesktopToWindow(fromDalamud, window)) < 1e-2f);
+        Assert.Equal(ours, ScreenMath.DesktopToWindow(ours, Vector2.Zero)); // borderless: nothing changes
+    }
+
+    [Fact]
     public void RigidView_restores_depth_when_the_view_column_is_zero()
     {
         // Reversed-Z perspective (near → 1, far → 0), like the game's.

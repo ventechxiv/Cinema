@@ -51,8 +51,9 @@ internal sealed class CornerScreenWindow : Window
         // ImGui may only be queried during a frame, so the first placement is worked out here.
         if (!placed)
         {
-            var (pos, size) = CornerLayout.Default(ImGui.GetMainViewport().Size);
-            Position = pos;
+            var game = ImGui.GetMainViewport();
+            var (pos, size) = CornerLayout.Default(game.Size);
+            Position = game.Pos + pos; // A171: on the game window, wherever it is
             PositionCondition = ImGuiCond.FirstUseEver;
             Size = size;
             SizeCondition = ImGuiCond.FirstUseEver;
