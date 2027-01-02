@@ -2,6 +2,7 @@ using System.Numerics;
 using Cinema.Plugin.Rendering;
 using Cinema.Shared.Screens;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 
 namespace Cinema.Plugin.UI;
@@ -55,7 +56,7 @@ internal sealed class CornerScreenWindow : Window
             var (pos, size) = CornerLayout.Default(game.Size);
             Position = game.Pos + pos; // A171: on the game window, wherever it is
             PositionCondition = ImGuiCond.FirstUseEver;
-            Size = size;
+            Size = size / ImGuiHelpers.GlobalScale; // A173: Dalamud multiplies it by the interface scale
             SizeCondition = ImGuiCond.FirstUseEver;
             placed = true;
         }

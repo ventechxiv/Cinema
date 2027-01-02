@@ -423,7 +423,9 @@ Turn Cinema off and on in Dalamud first. Use an ordinary zone first (e.g. a city
 8. Open a game window (character, map) over the screen: the screen is not drawn over it. Cinema's
    own window stays on top of the screen.
 9. With a screen visible, resize the game window or switch windowed ↔ borderless: the game keeps
-   rendering normally and the screen is still in place.
+   rendering normally and the screen is still in place. Repeat with Dalamud's multi-monitor windows on,
+   in windowed mode away from the top-left corner and on a second monitor (A170): off, this can't fail.
+   Also reload the plugin while in first person: the screen still shows (A172).
 10. Change the resolution or the upscaling setting (dynamic resolution / FSR / DLSS) and check
     the red view in item 7 still lines up with walls.
 11. Teleport away: screens are gone and "Here" changes. Come back: they return. In housing: place a

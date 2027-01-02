@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **First-person view:** screens you placed stayed hidden if you had been in first person since KittyCast started. They now show
+  there too (A172).
+- **Corner screen:** with a larger Dalamud interface scale, it could first open partly past the right edge (A173).
+- **Media player:** outside the game window, it now stays on the monitor when it grows from small to large (A174).
+
 ## 0.1.0.28 — testing build (2027-01-01)
 
 - **Invisible screens in windowed mode:** screens you placed could disappear when the game window didn't start at the top-left

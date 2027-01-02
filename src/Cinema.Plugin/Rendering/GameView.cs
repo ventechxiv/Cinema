@@ -97,12 +97,12 @@ internal sealed unsafe class GameView
         if (++framesSinceCheck >= RecheckFrames || candidate < 0)
         {
             framesSinceCheck = 0;
-            candidate = PickProjection(candidates, viewport);
+            candidate = PickProjection(candidates, viewport, rigidView);
         }
         if (candidate < 0)
         {
             Status = float.IsNaN(LastMatchError)
-                ? "Waiting for the camera check (stand somewhere your character is on screen)."
+                ? "Waiting for the camera check."
                 : $"Camera projection not recognised (closest {LastMatchError:0.0} px off). Screens are hidden rather than drawn in the wrong place.";
             HiddenFrames++;
             return false;
@@ -153,11 +153,25 @@ internal sealed unsafe class GameView
     }
 
     /// <summary>Compares each candidate with the game's WorldToScreen for a point at the player's chest.</summary>
-    private int PickProjection(Matrix4x4[] candidates, Vector2 viewport)
+    private int PickProjection(Matrix4x4[] candidates, Vector2 viewport, Matrix4x4 rigidView)
     {
         if (objects.LocalPlayer is not { } player) return candidate; // keep the last decision
         var probe = player.Position + new Vector3(0, 1.2f, 0);
-        if (!gameGui.WorldToScreen(probe, out var expected, out var inView) || !inView) return candidate;
+        if (!gameGui.WorldToScreen(probe, out var expected, out var inView) || !inView)
+        {
+            // A172: in first person the character is never on screen, so the first check uses a point ahead of the
+            // camera. Once a matrix is confirmed it is kept, as before.
+            if (candidate >= 0) return candidate;
+            var found = false;
+            foreach (var ahead in ScreenMath.PointsAhead(rigidView))
+            {
+                if (!gameGui.WorldToScreen(ahead, out expected, out inView) || !inView) continue;
+                probe = ahead;
+                found = true;
+                break;
+            }
+            if (!found) return candidate;
+        }
         // A170: Dalamud answers in desktop pixels (it adds the game window's position); ours start at the window's corner.
         expected = ScreenMath.DesktopToWindow(expected, ImGuiHelpers.MainViewport.Pos);
 

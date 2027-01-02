@@ -132,6 +132,33 @@ public class ScreenMathTests
     }
 
     [Fact]
+    public void The_camera_check_has_a_point_in_view_without_the_character()
+    {
+        // A172: first person. One point is in front whichever way the camera looks, and it is not the centre,
+        // where every projection agrees.
+        var viewport = new Vector2(1920, 1080);
+        var view = Matrix4x4.CreateLookAt(new Vector3(6, 3, 8), new Vector3(-20, 1, 4), Vector3.UnitY);
+        var proj = Matrix4x4.CreatePerspectiveFieldOfView(1f, 16f / 9f, 0.1f, 100f);
+        var other = Matrix4x4.CreatePerspectiveFieldOfView(1.2f, 16f / 9f, 0.1f, 100f);
+        var mirrored = view * Matrix4x4.CreateScale(1, 1, -1); // looks along +Z instead
+        var flipped = Matrix4x4.CreateScale(1, 1, -1) * proj;
+        foreach (var (v, p) in new[] { (view, proj), (mirrored, flipped) })
+        {
+            var seen = ScreenMath.PointsAhead(v).Where(x => ScreenMath.Project(x, v * p, viewport, out _, out _)).ToArray();
+            var point = Assert.Single(seen);
+            ScreenMath.Project(point, v * p, viewport, out var px, out _);
+            Assert.InRange(px.X, 0, viewport.X);
+            Assert.InRange(px.Y, 0, viewport.Y);
+            Assert.True(Vector2.Distance(px, viewport / 2) > 100);
+        }
+        var ahead = ScreenMath.PointsAhead(view)[0];
+        ScreenMath.Project(ahead, view * proj, viewport, out var right, out _);
+        ScreenMath.Project(ahead, view * other, viewport, out var wrong, out _);
+        Assert.True(Vector2.Distance(right, wrong) > 3f); // a wrong projection is still refused
+        Assert.Empty(ScreenMath.PointsAhead(new Matrix4x4()));
+    }
+
+    [Fact]
     public void RigidView_restores_depth_when_the_view_column_is_zero()
     {
         // Reversed-Z perspective (near → 1, far → 0), like the game's.

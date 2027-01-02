@@ -86,11 +86,29 @@ internal sealed class PlayerWindow : Window
     public override void Draw()
     {
         position = ImGui.GetWindowPos();
-        var viewport = ImGui.GetWindowViewport();
-        screen = (viewport.Pos, viewport.Size);
+        screen = ScreenAround(position + ImGui.GetWindowSize() / 2);
         if (config.CatEars) Theme.CatEars(position, lastSize.X, (config.PlayerMinimised ? PillHeight / 2 : 16 * Theme.Scale) + 4 * Theme.Scale);
         if (config.PlayerMinimised) DrawPill();
         else DrawFull();
+    }
+
+    /// <summary>
+    /// The area to stay inside: the game window, or (A174) the monitor when the player was dragged out of the game.
+    /// Out there the window's own viewport is only as large as the window, so it says nothing about the edges.
+    /// </summary>
+    private static unsafe (Vector2 Position, Vector2 Size) ScreenAround(Vector2 middle)
+    {
+        var game = ImGui.GetMainViewport();
+        var own = ImGui.GetWindowViewport();
+        if (own.ID == game.ID) return (game.Pos, game.Size);
+        ref var monitors = ref ImGui.GetPlatformIO().Monitors;
+        for (var i = 0; i < monitors.Size; i++)
+        {
+            var m = monitors.Data[i];
+            var end = m.WorkPos + m.WorkSize;
+            if (middle.X >= m.WorkPos.X && middle.Y >= m.WorkPos.Y && middle.X < end.X && middle.Y < end.Y) return (m.WorkPos, m.WorkSize);
+        }
+        return (own.Pos, own.Size);
     }
 
     private void DrawPill()

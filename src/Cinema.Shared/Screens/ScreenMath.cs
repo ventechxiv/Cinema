@@ -96,6 +96,18 @@ public static class ScreenMath
     }
 
     /// <summary>
+    /// A172: points 5 units ahead of the camera for checking a camera matrix when the character is not on screen.
+    /// Off centre on purpose: the exact centre lands in the same place with any projection. There is one for each
+    /// direction a camera may look along (-Z or +Z); only the one in front can be seen. Empty for a broken matrix.
+    /// </summary>
+    public static Vector3[] PointsAhead(Matrix4x4 rigidView)
+    {
+        if (!Matrix4x4.Invert(rigidView, out var camera)) return [];
+        Vector3[] points = [Vector3.Transform(new Vector3(1, 0.5f, -5), camera), Vector3.Transform(new Vector3(1, 0.5f, 5), camera)];
+        return points.All(p => float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z)) ? points : [];
+    }
+
+    /// <summary>
     /// A170: a desktop position as pixels from the game window's top-left corner. They differ when the window
     /// does not start at (0, 0): windowed mode, or the game on a second monitor.
     /// </summary>
