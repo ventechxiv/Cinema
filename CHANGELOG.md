@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.30 — testing build (2027-01-01)
 
 - **Can't host because your provider shares your internet address (CGNAT)?** When hosting stops with that message, a new button,
   **Use an online server instead**, gives step-by-step help to go live through a free LiveKit account of your own. It has a monthly limit, and

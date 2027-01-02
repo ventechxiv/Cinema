@@ -531,7 +531,7 @@ description and lease). **2nd PC** = needs a second PC or a friend running Kitty
 the Radio Part 1 checklist below.
 
 **A. Your PC: start-up and settings**
-1. A99: the companion's log line says "Cinema.Capture 0.1.0.29 starting." and matches the plugin version.
+1. A99: the companion's log line says "Cinema.Capture 0.1.0.30 starting." and matches the plugin version.
    A133: on a PC without the firewall rules, press **2. Allow through the Windows firewall**. The button greys out while
    waiting; No shows a reason and brings the button back; Yes shows **Broadcast through this PC**.
    A134 (**2nd PC**): go live with a window, join a friend's stream (its picture moves), then Stop broadcast and Stop
