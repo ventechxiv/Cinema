@@ -111,4 +111,43 @@ public class CloudServerTests
         Assert.Equal("wss://my-longer-project-name-ab12cd34.livekit.cloud", invite!.ServerUrl);
         Assert.True(code.Length < 400, code.Length.ToString());
     }
+
+    private const string Url = "wss://my-room-ab12cd34.livekit.cloud";
+    private const string Key = "APIab12CD34ef56";
+
+    [Theory]
+    [InlineData("LIVEKIT_URL=" + Url + "\nLIVEKIT_API_KEY=" + Key + "\nLIVEKIT_API_SECRET=" + Secret)]
+    [InlineData("LIVEKIT_URL=\"" + Url + "\"\r\nLIVEKIT_API_KEY=\"" + Key + "\"\r\nLIVEKIT_API_SECRET=\"" + Secret + "\"\r\n")]
+    [InlineData("WebSocket URL\n" + Url + "\nAPI key\n" + Key + "\nAPI secret\n" + Secret)]
+    [InlineData("{\"url\":\"" + Url + "/\",\"apiKey\":\"" + Key + "\",\"apiSecret\":\"" + Secret + "\"}")]
+    public void Copied_block_fills_in_all_three(string text) =>
+        Assert.Equal((Url, Key, Secret), CloudServer.FindPasted(text));
+
+    [Fact]
+    public void Copied_parts_are_told_apart()
+    {
+        Assert.Equal((Url, null, null), CloudServer.FindPasted(" " + Url + " "));
+        Assert.Equal((Url, null, null), CloudServer.FindPasted("my-room-ab12cd34.livekit.cloud"));
+        Assert.Equal((null, Key, null), CloudServer.FindPasted(Key));
+        Assert.Equal((null, null, Secret), CloudServer.FindPasted(Secret + "\n"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("hello there, API key and API secret")]
+    [InlineData("LIVEKIT_API_KEY= LIVEKIT_API_SECRET=••••••••••••")]
+    [InlineData("https://cloud.livekit.io/projects/p_ab12cd34ef/settings/keys")]
+    [InlineData("wss://my-room.livekit.cloud.example.com")]
+    [InlineData("https://example.com/my-room.livekit.cloud")]
+    [InlineData("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJBUElhYjEyQ0QzNGVmNTYifQ.abcdefghijklmnopqrstuvwxyz0123456789ABCD")]
+    public void Nothing_is_guessed_from_other_text(string? text) => Assert.Equal((null, null, null), CloudServer.FindPasted(text));
+
+    [Fact]
+    public void Two_keys_or_secrets_are_not_picked_from()
+    {
+        Assert.Equal((null, null, null), CloudServer.FindPasted(Key + " APIzz99YY88xx77 " + Secret + " " + Secret.ToUpperInvariant()));
+        Assert.Equal((null, Key, null), CloudServer.FindPasted(Key + " " + Key)); // the same one twice is fine
+        Assert.Equal((null, null, null), CloudServer.FindPasted(new string('a', 30_000)));
+    }
 }

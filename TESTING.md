@@ -740,7 +740,8 @@ Needs a connection with CGNAT and a free LiveKit Cloud project.
 1. Settings shows a short **Online server** card to everyone (A176). **Set up** opens the steps and **Close** folds them away.
 2. With CGNAT, **Test hosting now** fails with the shared or private address message, and **Use an online server instead** is under it.
    Going live on Share shows the same button. Other hosting errors don't.
-3. A wrong secret is refused; the right address, key and secret say "It works".
+3. **Open my API keys** opens LiveKit's keys page (signed in). **Paste what I copied** fills in the address, key and secret, together
+   or one at a time, and says what is missing (A177). A wrong secret is refused; the right address, key and secret say "It works".
 4. Go live with picture and sound, then with Sound only. A friend joins with an invite and sees or hears it. Remove and Ban work.
 5. Share offers invites and no room code. Right-click, **Invite to KittyCast** works, and the line fits in chat.
 6. Restart the game: it still goes live through the online server. **Remove** clears it.

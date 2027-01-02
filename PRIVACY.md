@@ -116,7 +116,8 @@ sent there unless you set it up.
   to LiveKit's own privacy policy and your project's settings there. KittyCast never asks it to record.
 - Your friends don't get your home IP address this way, and you don't see theirs in KittyCast.
 - Your project's API key and secret are stored like those of an own server (encrypted, see above). The secret itself is never sent:
-  **Check and use** sends LiveKit a one-minute pass made with it.
+  **Check and use** sends LiveKit a one-minute pass made with it. **Paste what I copied** reads your clipboard once, when you
+  press it, and only to fill in the boxes on your PC.
 - If you join a room on someone's online server, LiveKit sees your IP address and the name in your invite. Its server may also
   have your PC ask "STUN" servers for your address, as described above.
 

@@ -111,8 +111,15 @@ internal sealed partial class MainWindow
         ImGui.Spacing();
         ImGui.TextWrapped("1. Make a free account on LiveKit's website and create a project there. Any name will do.");
         if (Theme.SmallButton("Open cloud.livekit.io##cloudSite")) Dalamud.Utility.Util.OpenLink(CloudServer.SignUpUrl);
-        ImGui.TextWrapped("2. In that project, open Settings, then API keys, and create a key.");
-        ImGui.TextWrapped("3. Copy the address, key and secret into the boxes below, then press Check and use. Copy the secret straight away: LiveKit shows it only once.");
+        ImGui.TextColored(Theme.Muted, "You can ignore \"Build an agent\" there: that is for AI voice bots.");
+        ImGui.TextWrapped("2. Open your API keys there and create a new key. Any name will do.");
+        if (Theme.SmallButton("Open my API keys##cloudKeysPage")) Dalamud.Utility.Util.OpenLink(CloudServer.KeysUrl);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("If it opens something else: on LiveKit's website, open Settings, then API keys.");
+        ImGui.TextWrapped("3. Copy the address (WebSocket URL), the key and the secret, together or one at a time, and press this after each copy:");
+        if (Theme.Button("Paste what I copied##cloudPaste")) PasteCloud();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Looks at what you copied last, once, and fills in the boxes below. Nothing is sent until you press Check and use.");
+        ImGui.TextColored(Theme.Muted, "No secret to be seen? LiveKit shows it only when the key is made. Create another key and copy its secret straight away.");
+        ImGui.TextWrapped("4. Press Check and use.");
 
         var width = 300 * Theme.Scale;
         ImGui.SetNextItemWidth(width);
@@ -148,6 +155,28 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Muted, $"Free each month: {CloudServer.FreeMinutes:N0} minutes, counting everyone in the room (about {CloudServer.FreeMinutes / 60} hours shared between you all), "
             + $"and {CloudServer.FreeGigabytes} GB. At your picture quality that is about {hours} hours for one viewer, or {hours / 5} hours for five. Sound only uses far less. "
             + "When it runs out, LiveKit stops until next month. Check their website for the current limits.");
+    }
+
+    /// <summary>A177: fills in what the clipboard holds. Read only when the button is pressed.</summary>
+    private void PasteCloud()
+    {
+        var (url, key, secret) = CloudServer.FindPasted(ImGui.GetClipboardText());
+        cloudMessageIsError = true;
+        if (url is null && key is null && secret is null)
+        {
+            cloudMessage = "There is no LiveKit address, key or secret in what you copied. Copy one of them on LiveKit's website, then press the button again.";
+            return;
+        }
+        // Never empties a box: the secret may have been copied first, and LiveKit won't show it again.
+        cloudUrl = url ?? cloudUrl;
+        cloudKey = key ?? cloudKey;
+        cloudSecret = secret ?? cloudSecret;
+        var missing = new List<string>();
+        if (cloudUrl.Trim().Length == 0) missing.Add("the address");
+        if (cloudKey.Trim().Length == 0) missing.Add("the API key");
+        if (cloudSecret.Trim().Length == 0) missing.Add("the API secret");
+        cloudMessageIsError = false;
+        cloudMessage = missing.Count == 0 ? "All three are filled in. Press Check and use." : $"Got it. Still to copy: {string.Join(" and ", missing)}.";
     }
 
     private void StartCloudCheck()

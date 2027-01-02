@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Online server, easier setup:** **Open my API keys** takes you to the right page on LiveKit's website, and **Paste what I copied** puts the
+  address, key and secret in the right boxes for you. The steps also say what to skip, and what to do if you can't see the secret (A177).
+
 ## 0.1.0.31 — testing build (2027-01-01)
 
 - **Online server for everyone:** Settings now has an **Online server** card, whether or not you can host from your PC. You go live

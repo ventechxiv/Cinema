@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Cinema.Shared.Live;
 
@@ -9,6 +10,9 @@ namespace Cinema.Shared.Live;
 public static class CloudServer
 {
     public const string SignUpUrl = "https://cloud.livekit.io";
+
+    /// <summary>A177: the API keys page of the project last used ("p_" is LiveKit's own stand-in for it); asks to sign in first when needed.</summary>
+    public const string KeysUrl = "https://cloud.livekit.io/projects/p_/settings/keys";
     private const string HostSuffix = ".livekit.cloud";
 
     /// <summary>LiveKit's free plan, per calendar month (livekit.com/pricing, January 2027). At the limit it stops; it doesn't charge.</summary>
@@ -36,6 +40,29 @@ public static class CloudServer
         url = "wss://" + new Uri(typed).Host;
         return true;
     }
+
+    /// <summary>
+    /// A177: finds the address, key and secret in whatever was copied from LiveKit's site: one of them, or a block with all three
+    /// (such as LIVEKIT_URL=… lines). A part that isn't there, or that there are several of, is null: nothing is guessed.
+    /// </summary>
+    public static (string? Url, string? Key, string? Secret) FindPasted(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 20_000) return default;
+        var url = Only(PastedAddress.Matches(text).Select(m => TryAddress(m.Value, out var found, out _) ? found : null));
+        var rest = PastedAddress.Replace(text, " ");
+        return (url, Only(PastedKey.Matches(rest).Select(m => m.Value)), Only(PastedSecret.Matches(rest).Select(m => m.Value)));
+
+        static string? Only(IEnumerable<string?> found)
+        {
+            var different = found.OfType<string>().Distinct(StringComparer.Ordinal).Take(2).ToArray();
+            return different.Length == 1 ? different[0] : null;
+        }
+    }
+
+    private const RegexOptions Plain = RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture;
+    private static readonly Regex PastedAddress = new(@"(?<![\w.@/-])((wss|https)://)?[a-z0-9][a-z0-9-]*\.livekit\.cloud(?![\w.-]*\w)", Plain | RegexOptions.IgnoreCase);
+    private static readonly Regex PastedKey = new(@"(?<![\w.-])API[A-Za-z0-9]{8,28}(?![\w-]|\.\w)", Plain);
+    private static readonly Regex PastedSecret = new(@"(?<![\w.-])[A-Za-z0-9]{32,128}(?![\w-]|\.\w)", Plain);
 
     /// <summary>What is wrong with the pasted keys, as far as can be told without asking LiveKit; null when they look right.</summary>
     public static string? KeyProblem(string key, string secret)
