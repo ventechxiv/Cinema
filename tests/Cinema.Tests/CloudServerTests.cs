@@ -78,8 +78,11 @@ public class CloudServerTests
     [Fact]
     public void Free_hours_follow_the_bitrate()
     {
-        Assert.Equal(18, CloudServer.FreeViewerHours(6_000));
-        Assert.Equal(0, CloudServer.FreeViewerHours(0));
+        Assert.Equal(18, CloudServer.FreeHours(6_000, 1)); // data runs out first
+        Assert.Equal(3, CloudServer.FreeHours(6_000, 5));
+        Assert.Equal(41, CloudServer.FreeHours(800, 1)); // minutes run out first
+        Assert.Equal(13, CloudServer.FreeHours(800, 5));
+        Assert.Equal(0, CloudServer.FreeHours(0, 1));
     }
 
     [Theory]

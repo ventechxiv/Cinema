@@ -49,6 +49,17 @@ internal sealed partial class MainWindow
     private string? localServerProblem;
     private long? localServerReadAt; // null = never read (a long.MinValue start overflowed the age check and never read; A59)
 
+    private bool serverFolder;
+    private long? serverFolderCheckedAt;
+
+    /// <summary>A178: the hosting scripts were used on this PC, even if their files are damaged now (the button then says so).</summary>
+    private bool HasServerFolder()
+    {
+        if (serverFolderCheckedAt is { } at && Environment.TickCount64 - at <= 5000) return serverFolder;
+        serverFolderCheckedAt = Environment.TickCount64;
+        return serverFolder = Directory.Exists(LocalServerFolder);
+    }
+
     private LocalServer? ReadLocalServer(bool fresh, out string? problem)
     {
         if (fresh || localServerReadAt is not { } readAt || Environment.TickCount64 - readAt > 5000)
@@ -96,6 +107,7 @@ internal sealed partial class MainWindow
         var server = ReadLocalServer(fresh: true, out var problem);
         if (server is null) return problem;
         config.LiveUseThisPc = true;
+        cloudMessage = null;
         config.LiveServerUrl = "ws://127.0.0.1:7880";
         config.LiveInviteUrl = $"wss://{server.Domain}.duckdns.org";
         // No copy of the keys in the settings file: they are read from the server's folder when needed.
@@ -114,6 +126,7 @@ internal sealed partial class MainWindow
         config.ClearOwnServerKeys();
         config.LiveInviteUrl = "";
         config.LiveUseThisPc = false;
+        cloudMessage = null;
         save();
     }
 
@@ -497,7 +510,17 @@ internal sealed partial class MainWindow
     {
         ImGui.TextColored(Theme.Accent, "Your own server (advanced)");
         ImGui.TextWrapped("Or point KittyCast at a LiveKit server you run yourself (see SELF_HOSTING.md).");
+        // A179: a friend typed LiveKit Cloud's address and keys here, where nothing checks them or explains the next step.
+        ImGui.TextColored(Theme.Muted, HasCloud ? "These are your online server's details. Its steps are in the Online server card above." : "For a free LiveKit account, use the Online server card above instead: it checks your keys.");
+        if (Theme.SmallButton("Go to Online server##cloudGo")) OpenCloud();
+        if (CloudBusy) ImGui.TextColored(Theme.Muted, StopToChange); // A181: invites and the room follow these settings
+        ImGui.BeginDisabled(CloudBusy);
+        DrawOwnServerFields();
+        ImGui.EndDisabled();
+    }
 
+    private void DrawOwnServerFields()
+    {
         if (config.LiveEasyHost)
         {
             ImGui.TextColored(Theme.Muted, "Not used while you broadcast through this PC (Host from this PC, above).");
@@ -507,7 +530,7 @@ internal sealed partial class MainWindow
         {
             var url = config.LiveServerUrl;
             ImGui.SetNextItemWidth(300);
-            if (ImGui.InputTextWithHint("Server address##liveUrl", "ws://127.0.0.1:7880", ref url, LiveLimits.MaxUrlLength)) config.LiveServerUrl = url;
+            if (ImGui.InputTextWithHint("Server address##liveUrl", "ws://127.0.0.1:7880", ref url, LiveLimits.MaxUrlLength)) (config.LiveServerUrl, cloudMessage) = (url, null);
             if (ImGui.IsItemDeactivatedAfterEdit()) save();
             if (config.LiveServerUrl.Length > 0 && !LiveText.IsServerUrl(config.LiveServerUrl, out var urlProblem))
                 ImGui.TextColored(Theme.Warn, urlProblem!);
@@ -555,13 +578,17 @@ internal sealed partial class MainWindow
                 ImGui.Checkbox("Show##showSecret", ref showSecret);
             }
 
-            if (Theme.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
-            if (HasOwnServerSettings)
+            if (!config.LiveUseThisPc && ServerReady(out _) && !config.OwnServerKeysNotStored())
+                ImGui.TextColored(Theme.Good, "Saved as you type, nothing to press here. Go live on Share.");
+
+            // A178: only where the hosting scripts set up a server. Others took it for a Save button.
+            if (HasServerFolder())
             {
-                ImGui.SameLine();
-                DrawForgetOwnServer();
+                if (Theme.SmallButton("Use this PC's KittyCast server")) serverMessage = UseThisPcServer() ?? "Filled in from this PC's KittyCast server.";
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("For a server set up with tools/hosting (SELF_HOSTING.md): this PC connects directly, invites use your public wss:// name.");
+                if (HasOwnServerSettings) ImGui.SameLine();
             }
+            DrawForgetOwnServer();
             if (serverMessage is not null) ImGui.TextColored(Theme.Muted, serverMessage);
 
             var inviteUrl = config.LiveInviteUrl;

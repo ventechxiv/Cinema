@@ -54,7 +54,7 @@ Steps (PowerShell; add `-ExecutionPolicy Bypass` to `powershell -File` if script
 4. Each time you host: `tools\hosting\Start-CinemaServer.ps1`. It updates DuckDNS, asks the router to
    forward TCP 443, TCP 7881 and UDP 7882 to this PC **only while it runs**, and starts LiveKit and
    Caddy. Ctrl+C stops both and removes the forwards.
-5. In KittyCast → Settings → Advanced → Your own server: **Use this PC's KittyCast server** (your game connects to
+5. In KittyCast → Settings → Advanced → Your own server: **Use this PC's KittyCast server** (shown once the server is installed; your game connects to
    `ws://127.0.0.1:7880`; invites carry `wss://<name>.duckdns.org`). Go live, then **Invite a viewer**.
 
 ## Whose IP address is visible (A130)

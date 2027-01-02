@@ -422,7 +422,8 @@ public class LiveFailureHintTests
     {
         var text = LiveText.Explain(Refused, watching: false);
         Assert.StartsWith(Refused, text);
-        Assert.Contains("Use this PC's KittyCast server", text);
+        Assert.Contains("address, key and secret belong together", text);
+        Assert.DoesNotContain("Use this PC's", text); // A178: most players don't have that button
     }
 
     [Fact]

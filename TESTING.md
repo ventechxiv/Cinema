@@ -745,3 +745,11 @@ Needs a connection with CGNAT and a free LiveKit Cloud project.
 4. Go live with picture and sound, then with Sound only. A friend joins with an invite and sees or hears it. Remove and Ban work.
 5. Share offers invites and no room code. Right-click, **Invite to KittyCast** works, and the line fits in chat.
 6. Restart the game: it still goes live through the online server. **Remove** clears it.
+
+## Small capture indicator (A180)
+
+1. Settings, Privacy, **Small capture indicator** on, then share: the full bar shows for about 5 seconds, then a dot and **Capturing**.
+2. Going live opens it again for a moment, then it says **LIVE** (Sound only: **ON AIR**). With the microphone on it also says **MIC ON**.
+3. Point at it: the full bar opens and **Stop** works with one click. Move the mouse away: it shrinks again.
+4. Put it at the right edge of the screen: it opens to the left, and returns to the same place. Dragging works in both forms.
+5. Setting off: the full bar all the time, as before.

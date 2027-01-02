@@ -165,17 +165,22 @@ internal sealed partial class MainWindow
 
         // Step 3: use it.
         var use = config.LiveEasyHost;
+        // A181: not between the Go live question and the end of the broadcast, or it would go somewhere the question didn't name.
+        ImGui.BeginDisabled(CloudBusy);
         if (ImGui.Checkbox("Broadcast through this PC##hostUse", ref use))
         {
             config.LiveEasyHost = use;
+            cloudMessage = null;
             save();
         }
+        ImGui.EndDisabled();
+        if (CloudBusy) ImGui.TextColored(Theme.Muted, StopToChange);
         ImGui.TextColored(Theme.Muted, use
             ? "Going live starts hosting by itself and stopping the broadcast stops it."
             : UsesCloud ? "Off: you go live through your online server (below)."
             : "Turn this on to go live through your own PC instead of your own server (Advanced).");
 
-        if (state == HostState.Running)
+        if (state is HostState.Running or HostState.Starting)
         {
             if (Theme.SmallButton("Stop hosting##hostStop")) { AutoRun.Forget(); hosting.Stop(); }
             if (live.IsLive) { ImGui.SameLine(); ImGui.TextColored(Theme.Muted, "(viewers will be disconnected)"); }

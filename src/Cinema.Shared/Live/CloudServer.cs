@@ -97,12 +97,13 @@ public static class CloudServer
     public static string? CheckProblem(int status) => status switch
     {
         200 => null,
-        401 or 403 => "LiveKit didn't accept these. Check that the address, key and secret are all from the same project, and that your PC's clock is right.",
+        401 or 403 => "LiveKit didn't accept these. Check that the secret is the one made with that key, that the address is from the same project, and that your PC's clock is right.",
         429 => "LiveKit is refusing requests right now. This month's free allowance may be used up.",
         >= 500 => "LiveKit has a problem right now. Try again in a few minutes.",
         _ => $"LiveKit gave an answer KittyCast doesn't know ({status}). Check the address.",
     };
 
-    /// <summary>Hours one viewer can watch at this bitrate before the free data is used up.</summary>
-    public static int FreeViewerHours(int kbps) => kbps <= 0 ? 0 : (int)(FreeGigabytes * 8_000_000L / kbps / 3600);
+    /// <summary>Hours of broadcast with this many viewers until the free data or the free minutes run out, whichever is first.</summary>
+    public static int FreeHours(int kbps, int viewers) => kbps <= 0 || viewers <= 0 ? 0
+        : (int)Math.Min(FreeGigabytes * 8_000_000.0 / kbps / 3600 / viewers, FreeMinutes / 60.0 / (viewers + 1)); // the broadcaster's minutes count too
 }

@@ -190,6 +190,8 @@ public sealed class Configuration : IPluginConfiguration
 
     // Privacy
     public bool IndicatorLocked { get; set; }
+    /// <summary>A180: a dot and a word until pointed at. There is no setting that hides it.</summary>
+    public bool IndicatorSmall { get; set; }
 
     // A90: corner screen (picture-in-picture that stays on screen while you move)
     public bool CornerScreen { get; set; }

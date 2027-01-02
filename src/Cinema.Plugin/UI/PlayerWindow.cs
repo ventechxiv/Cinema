@@ -96,19 +96,15 @@ internal sealed class PlayerWindow : Window
     /// The area to stay inside: the game window, or (A174) the monitor when the player was dragged out of the game.
     /// Out there the window's own viewport is only as large as the window, so it says nothing about the edges.
     /// </summary>
-    private static unsafe (Vector2 Position, Vector2 Size) ScreenAround(Vector2 middle)
+    internal static unsafe (Vector2 Position, Vector2 Size) ScreenAround(params Vector2[] points)
     {
         var game = ImGui.GetMainViewport();
         var own = ImGui.GetWindowViewport();
         if (own.ID == game.ID) return (game.Pos, game.Size);
         ref var monitors = ref ImGui.GetPlatformIO().Monitors;
-        for (var i = 0; i < monitors.Size; i++)
-        {
-            var m = monitors.Data[i];
-            var end = m.WorkPos + m.WorkSize;
-            if (middle.X >= m.WorkPos.X && middle.Y >= m.WorkPos.Y && middle.X < end.X && middle.Y < end.Y) return (m.WorkPos, m.WorkSize);
-        }
-        return (own.Pos, own.Size);
+        var areas = new (Vector2, Vector2)[monitors.Size];
+        for (var i = 0; i < areas.Length; i++) areas[i] = (monitors.Data[i].WorkPos, monitors.Data[i].WorkSize);
+        return Cinema.Shared.Capture.Screens.Choose(areas, points) ?? (own.Pos, own.Size);
     }
 
     private void DrawPill()

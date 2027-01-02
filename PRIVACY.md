@@ -8,7 +8,7 @@ Privacy is a requirement, not an option.
   with its own confirmation, see "Streaming" below).
 - Capture never starts when the game or plugin starts. It starts only after you pick a source and
   tick the confirmation — every time.
-- While capturing, an indicator is always visible (it has no close button) and Windows shows its
+- While capturing, an indicator is always visible (it has no close button; a setting can make it small, never hide it) and Windows shows its
   own yellow capture border around the source.
 - Stop any time: Stop button, `/cinema stop`, or **Ctrl+Shift+F12** system-wide.
 - Capture stops automatically if the source closes, the game exits, or the plugin unloads.
@@ -146,8 +146,8 @@ risk is someone flooding your connection to knock you offline.
 - If a room code gets out, press **New room code**. The old one stops working, but people who saw it may still have
   your IP address. Restarting your router sometimes gets you a new one, depending on your provider.
 - An invite can't be cancelled by itself: it works until it expires, so choose a short time.
-- To keep your home IP address out of codes, use a server that isn't at your home (see SELF_HOSTING.md). There is
-  no simple built-in way yet; it is on the roadmap.
+- To keep your home IP address out of codes, go live through an online server instead (Settings, **Online server**;
+  see above), or a server of your own that isn't at your home (SELF_HOSTING.md).
 
 KittyCast tells you this too: once before you first host from your PC, under the copy buttons, and once per code
 when your own room code appears in FC, linkshell, party or alliance chat. For that last one it only looks at chat
@@ -208,7 +208,6 @@ on your PC; nothing is sent. It keeps a short fingerprint of the codes it alread
 ## Later phases (commitments)
 
 - Today, if you host from your PC (or a server at home), your room codes and invites contain your home IP
-  address. A server somewhere else avoids that, but you have to set it up yourself; a simple way is on
-  the roadmap (Phase 5).
+  address. An online server (Settings) avoids that.
 - Broadcasts are not recorded or retained by default.
 - Only the data needed for rooms is stored (installation id, display name you type, room settings).

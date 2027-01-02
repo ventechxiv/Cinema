@@ -31,18 +31,56 @@ internal sealed partial class MainWindow
     /// <summary>Going live goes through the online server.</summary>
     private bool UsesCloud => !config.LiveEasyHost && HasCloud;
 
+    private string StopToChange => live.IsLive ? "Stop the broadcast to change this." : "Hosting is starting. To change this, stop hosting first (Settings, Host from this PC).";
+
+    /// <summary>Live, or about to be: where the broadcast goes must not change now.</summary>
     private bool CloudBusy => live.IsLive || AutoRun.IsWaiting;
 
     /// <summary>The way out, under a hosting error that says this connection shares its address. Nothing for other errors.</summary>
     private void OfferCloud(string? problem, string id)
     {
-        if (!HostPlan.IsSharedAddressProblem(problem)) return;
+        if (UsesCloud || !HostPlan.IsSharedAddressProblem(problem)) return;
+        if (HasCloud)
+        {
+            // A179: already set up, so one press is enough.
+            ImGui.BeginDisabled(CloudBusy);
+            if (Theme.Button($"Use my online server instead##cloudOffer-{id}")) UseCloud();
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Turns off Broadcast through this PC. You then go live through your online server.");
+            return;
+        }
         if (Theme.Button($"Use an online server instead##cloudOffer-{id}"))
         {
-            cloudOpen = cloudForSharedAddress = true;
-            if (view != MainView.Settings) Show(MainView.Settings);
+            cloudForSharedAddress = true;
+            OpenCloud();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Free with your own LiveKit account, up to a monthly limit. The steps open in Settings, below Host from this PC.");
+    }
+
+    private int cloudScrollFrames;
+
+    /// <summary>Opens the steps and moves the page to them (A179: they were easy to miss below the button).</summary>
+    private void OpenCloud()
+    {
+        cloudOpen = true;
+        cloudScrollFrames = 3; // the cards above only know their height after they were drawn once
+        if (view != MainView.Settings) Show(MainView.Settings);
+    }
+
+    private void UseCloud()
+    {
+        config.LiveEasyHost = false;
+        save();
+        liveMessage = null; // the hosting error is dealt with
+        (cloudMessage, cloudMessageIsError) = ("Your online server is used now. Go live on Share.", false);
+    }
+
+    private void DrawCloudCard()
+    {
+        Card("setCloud", DrawCloud);
+        if (cloudScrollFrames <= 0) return;
+        cloudScrollFrames--;
+        ImGui.SetScrollHereY(0); // to the top of the last item, so after the card
     }
 
     private void DrawCloudInviteNote()
@@ -75,8 +113,8 @@ internal sealed partial class MainWindow
         ImGui.TextColored(UsesCloud ? Theme.Good : Theme.Muted, UsesCloud
             ? $"You go live through {SafeLabel(LiveText.ServerLabel(config.LiveServerUrl, "your online server"))}."
             : "Set up, but not used while Broadcast through this PC is on.");
-        if (config.OwnServerKeysUnreadable() || config.LiveApiKey.Length == 0 || config.LiveApiSecret.Length == 0)
-            ImGui.TextColored(Theme.Warn, "Its keys can't be read on this PC. Press Remove, then set it up again.");
+        if (config.LiveApiKey.Length == 0 || config.LiveApiSecret.Length == 0)
+            ImGui.TextColored(Theme.Warn, "Its key or secret is missing, or can't be read on this PC. Press Remove, then set it up again.");
         else if (config.OwnServerKeysNotStored())
             ImGui.TextColored(Theme.Warn, "This system can't store the keys encrypted, so they work until the game closes and are not saved.");
         if (UsesCloud && ImGui.CollapsingHeader("How to use it##cloudHow", ImGuiTreeNodeFlags.DefaultOpen))
@@ -91,8 +129,7 @@ internal sealed partial class MainWindow
         ImGui.BeginDisabled(CloudBusy);
         if (!UsesCloud)
         {
-            if (Theme.SmallButton("Use it##cloudUse")) { config.LiveEasyHost = false; save(); }
-            ImGui.SameLine();
+            if (Theme.MainButton("Use my online server##cloudUse")) UseCloud();
         }
         if (Theme.SmallButton("Remove##cloudRemove"))
         {
@@ -101,7 +138,7 @@ internal sealed partial class MainWindow
             (cloudMessage, cloudMessageIsError) = ("Removed from KittyCast. Your LiveKit account is still there, and so are its keys: delete them on LiveKit's website if you don't need them.", false);
         }
         ImGui.EndDisabled();
-        if (CloudBusy) ImGui.TextColored(Theme.Muted, "Stop the broadcast to change this.");
+        if (CloudBusy) ImGui.TextColored(Theme.Muted, StopToChange);
     }
 
     private void DrawCloudSetup()
@@ -118,7 +155,7 @@ internal sealed partial class MainWindow
         ImGui.TextWrapped("3. Copy the address (WebSocket URL), the key and the secret, together or one at a time, and press this after each copy:");
         if (Theme.Button("Paste what I copied##cloudPaste")) PasteCloud();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Looks at what you copied last, once, and fills in the boxes below. Nothing is sent until you press Check and use.");
-        ImGui.TextColored(Theme.Muted, "No secret to be seen? LiveKit shows it only when the key is made. Create another key and copy its secret straight away.");
+        ImGui.TextColored(Theme.Muted, "No secret to be seen? LiveKit shows it only when the key is made. Create another key, and copy both the new key and its secret straight away.");
         ImGui.TextWrapped("4. Press Check and use.");
 
         var width = 300 * Theme.Scale;
@@ -147,13 +184,14 @@ internal sealed partial class MainWindow
             (cloudCheck, cloudChecking, cloudMessage) = (null, null, null);
             cloudUrl = cloudKey = cloudSecret = "";
         }
+        if (CloudBusy) ImGui.TextColored(Theme.Muted, StopToChange);
     }
 
     private void DrawCloudAllowance()
     {
-        var hours = CloudServer.FreeViewerHours(QualityPresets.Get(config.QualityPresetId).TargetKbps);
+        var kbps = QualityPresets.Get(config.QualityPresetId).TargetKbps;
         ImGui.TextColored(Theme.Muted, $"Free each month: {CloudServer.FreeMinutes:N0} minutes, counting everyone in the room (about {CloudServer.FreeMinutes / 60} hours shared between you all), "
-            + $"and {CloudServer.FreeGigabytes} GB. At your picture quality that is about {hours} hours for one viewer, or {hours / 5} hours for five. Sound only uses far less. "
+            + $"and {CloudServer.FreeGigabytes} GB. At your picture quality that is about {CloudServer.FreeHours(kbps, 1)} hours with one viewer, or {CloudServer.FreeHours(kbps, 5)} hours with five. Sound only uses far less. "
             + "When it runs out, LiveKit stops until next month. Check their website for the current limits.");
     }
 
@@ -164,7 +202,7 @@ internal sealed partial class MainWindow
         cloudMessageIsError = true;
         if (url is null && key is null && secret is null)
         {
-            cloudMessage = "There is no LiveKit address, key or secret in what you copied. Copy one of them on LiveKit's website, then press the button again.";
+            cloudMessage = "KittyCast can't tell a LiveKit address, key or secret from what you copied: there is none, or there are several. Copy them one at a time.";
             return;
         }
         // Never empties a box: the secret may have been copied first, and LiveKit won't show it again.
@@ -215,6 +253,7 @@ internal sealed partial class MainWindow
         if (problem is null && CloudBusy) problem = "You went live meanwhile. Stop the broadcast, then press Check and use again.";
         (cloudMessage, cloudMessageIsError) = (problem, true);
         if (problem is not null) return;
+        config.ClearOwnServerKeys(); // also forgets that older ones could not be read
         config.LiveServerUrl = entry.Url;
         config.LiveApiKey = entry.Key;
         config.LiveApiSecret = entry.Secret;
@@ -223,6 +262,8 @@ internal sealed partial class MainWindow
         config.LiveEasyHost = false;
         save();
         cloudUrl = cloudKey = cloudSecret = "";
+        liveMessage = null; // the hosting error that led here
+        goLiveChecked = false; // a Go live question that is open now names another server: agree again
         (cloudMessage, cloudMessageIsError) = ("It works. How to use it is above.", false);
     }
 }

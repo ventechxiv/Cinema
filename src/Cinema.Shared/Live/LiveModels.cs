@@ -136,6 +136,6 @@ public static class LiveText
                 ? detail + " (If this room is on an online server, its free monthly allowance may be used up.)" : detail;
         return detail + (watching
             ? " (The server refused the pass: if you joined with an invite, ask for a new one; for your own server, check its keys in Settings.)"
-            : " (The server refused your keys: in Settings, press \"Use this PC's KittyCast server\", or enter that server's own key and secret. For an online server, set it up again there.)");
+            : " (The server refused your keys: in Settings, check that its address, key and secret belong together. If you are not sure, make a new key and enter its key and secret.)");
     }
 }

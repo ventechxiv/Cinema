@@ -8,7 +8,7 @@ namespace Cinema.Plugin.UI;
 
 /// <summary>
 /// Persistent "you are capturing" indicator. Shown whenever capture is active, even with the
-/// main window closed; it has no close button.
+/// main window closed; it has no close button. A180: it can be small, never hidden (<see cref="SmallIndicator"/>).
 /// </summary>
 internal sealed class CaptureIndicatorWindow : Window
 {
@@ -33,7 +33,37 @@ internal sealed class CaptureIndicatorWindow : Window
         ShowCloseButton = false;
     }
 
-    public override bool DrawConditions() => controller.IsActive || audioOnly.IsActive || live.IsLive || controller.IsStopping || audioOnly.IsStopping;
+    public override bool DrawConditions()
+    {
+        var shown = controller.IsActive || audioOnly.IsActive || live.IsLive || controller.IsStopping || audioOnly.IsStopping;
+        if (!shown) small.Reset();
+        return shown;
+    }
+
+    private readonly SmallIndicator small = new();
+
+    /// <summary>A180: whether to draw the small form now. Also keeps the bar's right end, with Stop, on the screen.</summary>
+    private bool DrawSmall()
+    {
+        var active = controller.IsActive || audioOnly.IsActive || live.IsLive;
+        var label = SmallIndicator.Label(live.IsLive, live.BroadcastState, live.IsLive ? live.LiveMode == Cinema.Shared.Ipc.LiveMode.AudioOnly : audioOnly.IsActive,
+            audioOnly.IsActive ? audioOnly.MicLive : controller.MicLive);
+        // Also while a button in it is held down, or pressing Stop would close the bar before the click counts.
+        var pointed = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem | ImGuiHoveredFlags.AllowWhenBlockedByPopup);
+        var isSmall = small.IsSmall(config.IndicatorSmall, label, !active || live.BroadcastState == LiveState.Reconnecting, pointed, Environment.TickCount64);
+
+        var pos = ImGui.GetWindowPos();
+        var width = ImGui.GetWindowWidth();
+        var row = ImGui.GetWindowHeight() / 2; // the row Stop is on (A188)
+        // The screen under its right end, where Stop is: a bar left across two screens stays there.
+        // If that end is on no screen, the screen its left end is on (A187), so it is pulled back there.
+        var (screenPos, screenSize) = PlayerWindow.ScreenAround(pos + new Vector2(width - 1, row), pos + new Vector2(1, row));
+        var x = small.PlaceX(pos.X, width, isSmall, ImGui.IsMouseDown(ImGuiMouseButton.Left), screenPos.X, screenPos.X + screenSize.X);
+        if (x != pos.X) ImGui.SetWindowPos(pos with { X = x });
+
+        if (isSmall) ImGui.TextColored(Theme.Live, label);
+        return isSmall;
+    }
 
     private bool positioned;
     private readonly Theme.Scope theme = new();
@@ -59,6 +89,7 @@ internal sealed class CaptureIndicatorWindow : Window
         var pulse = 0.55f + 0.45f * MathF.Abs(MathF.Sin((float)ImGui.GetTime() * 2.5f));
         ImGui.TextColored(Theme.Live with { W = pulse }, "●");
         ImGui.SameLine();
+        if (DrawSmall()) return;
         if (!controller.IsActive && !audioOnly.IsActive && !live.IsLive)
         {
             ImGui.TextUnformatted("KittyCast is stopping the capture…"); // A134: stays until it is confirmed
@@ -94,7 +125,7 @@ internal sealed class CaptureIndicatorWindow : Window
             ImGui.TextColored(Theme.Live, text);
         }
         ImGui.SameLine();
-        if (Theme.StopSmallButton("Stop##indicator")) stop();
+        if (Theme.StopSmallButton("Stop##indicator") && small.StopReady(Environment.TickCount64)) stop();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stop capturing now (also: /kittycast stop, or Ctrl+Shift+F12 anywhere).");
     }
 }

@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Accent, "Settings");
         Card("setName", DrawNameSettings);
         Card("setHost", DrawHostSettings);
-        Card("setCloud", DrawCloud); // A175, A176
+        DrawCloudCard(); // A175, A176
         Card("setPlayer", DrawPlayerSettings);
         Card("setNotify", DrawNotificationSettings);
         Card("setChat", DrawChatSettings);
@@ -56,6 +56,10 @@ internal sealed partial class MainWindow
         ImGui.TextColored(Theme.Accent, "Privacy");
         var indicatorLocked = config.IndicatorLocked;
         if (ImGui.Checkbox("Lock the capture indicator in place", ref indicatorLocked)) { config.IndicatorLocked = indicatorLocked; save(); }
+        var indicatorSmall = config.IndicatorSmall; // A180
+        if (ImGui.Checkbox("Small capture indicator##indicatorSmall", ref indicatorSmall)) { config.IndicatorSmall = indicatorSmall; save(); }
+        ImGui.TextColored(Theme.Muted, "Shrinks the bar to a dot and a word, such as LIVE. Point at it for the full bar with the Stop button. "
+            + "It also opens by itself for a few seconds when something changes, and stays open if there's a problem.");
         ImGui.TextWrapped("The capture indicator is always shown while capturing and cannot be hidden. Capture never starts automatically, and nothing is recorded or saved.");
         ImGui.TextColored(Theme.Muted, "Emergency stop hotkey: Ctrl+Shift+F12 (system-wide, held by the companion).");
         ImGui.TextColored(Theme.Muted, "Capture stops automatically when the source closes, the game exits, or the plugin unloads.");

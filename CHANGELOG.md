@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Your own server:** the **Use this PC's KittyCast server** button now only shows if you set up a server by hand on this PC. Once your
+  address and keys are filled in, KittyCast says they are saved and that you can go live (A178).
+- **Online server:** the button under the hosting error now takes you straight to the steps, or switches to your online server if it's
+  already set up. **Your own server** under Advanced points there too, so you only have to enter your details in one place (A179).
+- **Small capture indicator:** a new setting under **Privacy** shrinks the bar that shows while you share to a dot and a word, such as
+  **LIVE**. Point at it to get the full bar with the Stop button. It can't be hidden completely (A180).
+- **Going live:** where your broadcast goes can't be changed by accident while you're live or while hosting is starting, and **Stop hosting**
+  now also works while it's still starting (A181, A184).
+- **Fixes:** the capture bar's Stop button stays on the screen, the free hours shown for an online server are right at every quality, and
+  several messages are clearer (A182–A188).
+
 ## 0.1.0.32 — testing build (2027-01-02)
 
 - **Online server, easier setup:** **Open my API keys** takes you to the right page on LiveKit's website, and **Paste what I copied** puts the
