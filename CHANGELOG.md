@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.31 — testing build (2027-01-01)
 
 - **Online server for everyone:** Settings now has an **Online server** card, whether or not you can host from your PC. You go live
   through a free LiveKit account of your own, with step-by-step help: no router or firewall setup, and your friends don't get your
