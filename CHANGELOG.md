@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.29 — testing build (2027-01-01)
 
 - **First-person view:** screens you placed stayed hidden if you had been in first person since KittyCast started. They now show
   there too (A172).
