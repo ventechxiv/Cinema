@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0.32 — testing build (2027-01-02)
 
 - **Online server, easier setup:** **Open my API keys** takes you to the right page on LiveKit's website, and **Paste what I copied** puts the
   address, key and secret in the right boxes for you. The steps also say what to skip, and what to do if you can't see the secret (A177).
